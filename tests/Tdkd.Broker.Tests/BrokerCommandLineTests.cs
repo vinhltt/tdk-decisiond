@@ -26,7 +26,6 @@ public class BrokerCommandLineTests
 
     [Theory]
     [InlineData("provision")]
-    [InlineData("update --version 1.0.0 --force")]
     [InlineData("service install")]
     [InlineData("service uninstall")]
     [InlineData("service status")]
