@@ -1,8 +1,6 @@
 using System.Runtime.Versioning;
 using System.Text;
-using Tdkd.Broker.Tests.Daemon;
 using Tdkd.Contracts;
-using Tdkd.Contracts.Protocol;
 using Tdkd.TestSupport.Pty;
 using Tdkd.TestSupport.Upstream;
 
@@ -13,7 +11,6 @@ namespace Tdkd.Broker.Tests.Commands;
 public sealed class FirstUseTests
 {
     private const string Endpoint = "sample-gw";
-    private const string Path = "/v1/systemone";
 
     [Fact]
     public async Task From_setup_to_lock_the_upstream_gets_the_key_and_nothing_else_shows_it()
@@ -44,21 +41,42 @@ public sealed class FirstUseTests
             [world.TypePassphrase(), world.TypeSecret($"Key for {Endpoint}", key)],
             "key", "add", "--profile", CommandWorld.Profile, "--provider", Endpoint);
 
-        // The published program returns once the daemon serves; the one from the build tree stays until lock.
-        var unlocked = world.RunInTerminalAsync(redirect: false, [world.TypePassphrase()], "unlock");
-        await WaitForSocketAsync(world.SocketPath, unlocked);
-        var status = await ForwardAsync(world.SocketPath);
-        var locked = await world.RunWithoutTerminalAsync("lock");
+        var broker = await RunningProgram.UnlockAsync(world);
+        var status = await broker.ForwardAsync(Endpoint);
+        var screen = await broker.LockAsync();
 
         Assert.Equal(200, status);
-        var request = Assert.Single(upstream.Requests);
-        Assert.Equal($"Bearer {key.Value}", request.Headers["Authorization"]);
-        Assert.Equal((ExitCodes.Success, ""), (locked.ExitCode, locked.StandardError));
-        var (exitCode, screen) = await unlocked;
-        Assert.Equal(ExitCodes.Success, exitCode);
+        Assert.Equal($"Bearer {key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
         Assert.Contains($"{Endpoint}  {upstream.Origin}  key from the vault", screen);
-        Assert.False(File.Exists(world.SocketPath));
         RequireNoSecretInFiles(world);
+    }
+
+    [Fact]
+    public async Task A_change_while_the_broker_runs_counts_only_after_the_next_unlock()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker serves only on Linux yet");
+        await using var upstream = await FakeUpstream.StartAsync();
+        using var world = new CommandWorld();
+        var (first, second) = (world.NewSecret(), world.NewSecret());
+        world.WithProfile(CommandWorld.Endpoint(Endpoint, first, upstream.Origin));
+
+        var broker = await RunningProgram.UnlockAsync(world);
+        await broker.ForwardAsync(Endpoint);
+        var changed = await world.RunAsync(
+            world.UserWithPassphrase.Answers("Replace it?", "y").Types($"Key for {Endpoint}", second),
+            "key", "add", "--profile", CommandWorld.Profile, "--provider", Endpoint);
+        var listed = await world.RunAsync(world.UserWithPassphrase, "key", "list");
+        await broker.ForwardAsync(Endpoint);
+        await broker.LockAsync();
+        broker = await RunningProgram.UnlockAsync(world);
+        await broker.ForwardAsync(Endpoint);
+        await broker.LockAsync();
+
+        Assert.Contains("The running broker still uses the old settings", changed.Output);
+        Assert.DoesNotContain("running broker", listed.Output);
+        Assert.Equal(
+            [$"Bearer {first.Value}", $"Bearer {first.Value}", $"Bearer {second.Value}"],
+            upstream.Requests.Select(request => request.Headers["Authorization"]));
     }
 
     private static async Task RequireSuccessAsync(CommandWorld world, PtyStep[] steps, params string[] args)
@@ -67,65 +85,11 @@ public sealed class FirstUseTests
         Assert.True(exitCode == ExitCodes.Success, $"{args[0]} ended with {exitCode}:\n{output}");
     }
 
-    private static async Task WaitForSocketAsync(string path, Task<(int ExitCode, string Output)> unlock)
-    {
-        for (var attempt = 0; attempt < 600 && !File.Exists(path); attempt++)
-        {
-            Assert.False(unlock.IsCompleted && !File.Exists(path), "Unlock ended without a broker");
-            await Task.Delay(50, TestContext.Current.CancellationToken);
-        }
-
-        Assert.True(File.Exists(path), "The broker did not start");
-    }
-
-    private static async Task<int> ForwardAsync(string socketPath)
-    {
-        using var client = BrokerSocketClient.Create(socketPath);
-        using var request = new HttpRequestMessage(HttpMethod.Post, BrokerProtocol.ForwardPath)
-        {
-            Content = new StringContent("""{"model":"sample-1"}""", Encoding.UTF8, "application/json"),
-            Headers =
-            {
-                { BrokerProtocol.VersionHeader, BrokerProtocol.Version },
-                { BrokerProtocol.ProfileHeader, CommandWorld.Profile },
-                { BrokerProtocol.BindingHeader, Endpoint },
-                { BrokerProtocol.UpstreamMethodHeader, "POST" },
-                { BrokerProtocol.UpstreamPathHeader, Path },
-            },
-        };
-
-        // The socket file exists a moment before the broker listens on it.
-        for (var attempt = 0; ; attempt++)
-        {
-            try
-            {
-                using var response = await client.SendAsync(Copy(request), TestContext.Current.CancellationToken);
-                return (int)response.StatusCode;
-            }
-            catch (HttpRequestException) when (attempt < 100)
-            {
-                await Task.Delay(50, TestContext.Current.CancellationToken);
-            }
-        }
-    }
-
-    /// <summary>A request can be sent only once.</summary>
-    private static HttpRequestMessage Copy(HttpRequestMessage request)
-    {
-        var copy = new HttpRequestMessage(request.Method, request.RequestUri) { Content = request.Content };
-        foreach (var (name, values) in request.Headers)
-        {
-            copy.Headers.TryAddWithoutValidation(name, values);
-        }
-
-        return copy;
-    }
-
     private static void RequireNoSecretInFiles(CommandWorld world)
     {
         string[] folders =
         [
-            System.IO.Path.GetDirectoryName(world.Paths.ConfigFile)!, world.Paths.DataDirectory, world.Paths.StateDirectory,
+            Path.GetDirectoryName(world.Paths.ConfigFile)!, world.Paths.DataDirectory, world.Paths.StateDirectory,
         ];
         foreach (var file in folders.SelectMany(folder => Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)))
         {

@@ -1,0 +1,369 @@
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Text;
+using Tdkd.Contracts;
+using Tdkd.TestSupport.Pty;
+using Tdkd.Vault;
+using Tdkd.Vault.Payload;
+
+namespace Tdkd.Broker.Tests.Commands;
+
+public sealed class KeyCommandTests : IDisposable
+{
+    private readonly CommandWorld _world = new();
+
+    public void Dispose() => _world.Dispose();
+
+    [Fact]
+    public async Task The_first_key_becomes_the_default_provider_and_only_its_hint_is_shown()
+    {
+        _world.WithProfile();
+        var key = _world.NewSecret();
+
+        var first = await AddAsync("openrouter", _world.UserWithPassphrase.Types("Key for openrouter", key));
+        var second = await AddAsync("OpenAI", _world.UserWithPassphrase.Types("Key for openai", _world.NewSecret()));
+        var list = await _world.RunAsync(_world.UserWithPassphrase, "key", "list");
+
+        var hint = $"sk-sample-…{key.Value[^4..]}";
+        Assert.Equal((ExitCodes.Success, ExitCodes.Success), (first.ExitCode, second.ExitCode));
+        Assert.Contains($"Saved the key of openrouter in profile sample-dev: {hint}", first.Output);
+        Assert.Contains("openrouter is now the default provider of sample-dev, because it is the first one", first.Output);
+        Assert.Contains("tdkd-broker unlock", first.Output);
+        Assert.DoesNotContain("default", second.Output);
+        Assert.Contains($"sample-dev  openrouter  local-vault  {hint}", list.Output);
+        Assert.Contains("sample-dev  openai      local-vault", list.Output);
+        _world.Read(payload =>
+        {
+            var profile = payload.Profiles[0];
+            Assert.Equal("openrouter", profile.DefaultBinding);
+            Assert.True(((StoredKey)profile.FindBinding("openrouter")!.Key!).Matches(key.Bytes));
+            return true;
+        });
+    }
+
+    [Fact]
+    public async Task A_key_that_could_not_be_sent_is_refused_at_the_prompt()
+    {
+        _world.WithProfile();
+        var key = _world.NewSecret();
+        var user = _world.UserWithPassphrase
+            .Types("Key for openrouter", () => "")
+            .Types("Key for openrouter", () => "sample key")
+            .Types("Key for openrouter", () => "sk-sämple")
+            .Types("Key for openrouter", () => new string('a', 4097))
+            .Types("Key for openrouter", key);
+
+        var result = await AddAsync("openrouter", user);
+
+        Assert.Equal(ExitCodes.Success, result.ExitCode);
+        Assert.Equal(4, result.User.Screen.Split("visible ASCII characters without spaces").Length - 1);
+        Assert.True(_world.Read(payload => ((StoredKey)payload.Profiles[0].Bindings[0].Key!).Matches(key.Bytes)));
+    }
+
+    [Fact]
+    public async Task Replacing_a_key_needs_a_yes_and_keeps_the_other_settings()
+    {
+        var old = CommandWorld.Provider("openrouter", _world.NewSecret());
+        old.AllowedModels = ["sample-1"];
+        old.Budget = new BudgetLimit(5, null);
+        _world.WithProfile(old);
+        var key = _world.NewSecret();
+
+        var declined = await AddAsync("openrouter", _world.UserWithPassphrase.Answers("already has a key", "n"));
+        var replaced = await AddAsync(
+            "openrouter", _world.UserWithPassphrase.Answers("already has a key", "y").Types("Key for openrouter", key));
+
+        Assert.Equal((ExitCodes.InvalidUsage, ExitCodes.Success), (declined.ExitCode, replaced.ExitCode));
+        _world.Read(payload =>
+        {
+            var binding = Assert.Single(payload.Profiles[0].Bindings);
+            Assert.True(((StoredKey)binding.Key!).Matches(key.Bytes));
+            Assert.Equal(["sample-1"], binding.AllowedModels!);
+            Assert.Equal(new BudgetLimit(5, null), binding.Budget);
+            return true;
+        });
+    }
+
+    [Fact]
+    public async Task An_endpoint_can_get_a_new_key_without_being_declared_again()
+    {
+        _world.WithProfile(CommandWorld.Endpoint("sample-gw", key: null));
+        var key = _world.NewSecret();
+
+        var result = await AddAsync("sample-gw", _world.UserWithPassphrase.Types("Key for sample-gw", key));
+
+        Assert.Equal(ExitCodes.Success, result.ExitCode);
+        _world.Read(payload =>
+        {
+            var binding = Assert.Single(payload.Profiles[0].Bindings);
+            Assert.Equal("https://sample.example", binding.Endpoint!.Origin.ToString());
+            Assert.True(((StoredKey)binding.Key!).Matches(key.Bytes));
+            return true;
+        });
+    }
+
+    [Fact]
+    public async Task A_name_that_is_no_provider_is_explained_and_not_repeated()
+    {
+        _world.WithProfile();
+        var pasted = _world.NewSecret().Value;
+
+        var result = await AddAsync(pasted, _world.UserWithPassphrase);
+
+        Assert.Equal(ExitCodes.InvalidUsage, result.ExitCode);
+        Assert.Contains("openrouter", result.Error);
+        Assert.Contains("tdkd-broker endpoint add", result.Error);
+    }
+
+    [Fact]
+    public async Task Cloudflare_needs_an_account_id_which_can_be_typed_or_given()
+    {
+        _world.WithProfile();
+
+        var typed = await AddAsync(
+            "cloudflare",
+            _world.UserWithPassphrase.Answers("Account id for cloudflare", "sample/../id").Answers("Account id", " 0123abcd ")
+                .Types("Key for cloudflare", _world.NewSecret()));
+        var afterTyped = AccountId();
+        var kept = await AddAsync(
+            "cloudflare", _world.UserWithPassphrase.Answers("already has a key", "y").Types("Key for cloudflare", _world.NewSecret()));
+        var afterKept = AccountId();
+        var given = await AddAsync(
+            "cloudflare",
+            _world.UserWithPassphrase.Answers("already has a key", "y").Types("Key for cloudflare", _world.NewSecret()),
+            "--account-id", "4567cdef");
+
+        Assert.All([typed, kept, given], result => Assert.Equal(ExitCodes.Success, result.ExitCode));
+        Assert.Equal(("0123abcd", "0123abcd", "4567cdef"), (afterTyped, afterKept, AccountId()));
+
+        string? AccountId() => _world.Read(payload => payload.Profiles[0].Bindings[0].AccountId);
+    }
+
+    [Theory]
+    [InlineData("openrouter --account-id 0123abcd", ExitCodes.InvalidUsage, "only for a provider whose address contains one")]
+    [InlineData("cloudflare --account-id a/b", ExitCodes.InvalidUsage, "not valid")]
+    [InlineData("openrouter --key-env SAMPLE_KEY", ExitCodes.InvalidUsage, "only for --source env")]
+    [InlineData("openrouter --pass-env HOME", ExitCodes.InvalidUsage, "only for --source exec")]
+    [InlineData("openrouter --source env", ExitCodes.InvalidUsage, "needs --key-env")]
+    [InlineData("openrouter --source env --key-env LD_PRELOAD", ExitCodes.UnsafeEnvironment, "refused")]
+    [InlineData("openrouter --source env --key-env https_proxy", ExitCodes.UnsafeEnvironment, "refused")]
+    [InlineData("openrouter --source env --key-env 1SAMPLE", ExitCodes.InvalidUsage, "letters, digits and underscores")]
+    [InlineData("openrouter --source env --key-env SAMPLE-KEY", ExitCodes.InvalidUsage, "letters, digits and underscores")]
+    [InlineData("openrouter --source env --key-env SAMPLE --pass-env HOME", ExitCodes.InvalidUsage, "only for --source exec")]
+    [InlineData("openrouter --source exec", ExitCodes.InvalidUsage, "needs the helper after --")]
+    [InlineData("openrouter --source exec --pass-env DOTNET_ROOT -- /bin/sh", ExitCodes.UnsafeEnvironment, "refused")]
+    [InlineData("openrouter --source exec -- sh", ExitCodes.InvalidUsage, "absolute path")]
+    [InlineData("openrouter --source exec -- /nonexistent/sample", ExitCodes.InvalidUsage, "no program")]
+    [InlineData("openrouter --source exec -- /usr", ExitCodes.InvalidUsage, "no program")]
+    public async Task What_cannot_work_is_refused_before_the_passphrase(string options, int exitCode, string reason)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The paths are those of a Unix system");
+
+        var result = await AddAsync(options.Split(' ')[0], new UserAtTerminal(), options.Split(' ')[1..]);
+
+        Assert.Equal((exitCode, ""), (result.ExitCode, result.Output));
+        Assert.Contains(reason, result.Error);
+    }
+
+    [Fact]
+    public async Task A_key_from_a_variable_stores_only_the_name()
+    {
+        _world.WithProfile();
+
+        var result = await AddAsync("openrouter", _world.UserWithPassphrase, "--source", "env", "--key-env", "SAMPLE_KEY");
+        var list = await _world.RunAsync(_world.UserWithPassphrase, "key", "list");
+        var compare = await _world.RunAsync(_world.UserWithPassphrase, "key", "compare", "openrouter", "--profile", "sample-dev");
+
+        Assert.Equal(ExitCodes.Success, result.ExitCode);
+        Assert.Contains("tdkd-broker unlock --key-env SAMPLE_KEY", result.Output);
+        Assert.Contains("env SAMPLE_KEY  -", list.Output);
+        Assert.Equal(ExitCodes.InvalidUsage, compare.ExitCode);
+        Assert.Contains("not in the vault", compare.Error);
+        Assert.Equal("SAMPLE_KEY", _world.Read(payload => ((EnvironmentKey)payload.Profiles[0].Bindings[0].Key!).Variable));
+    }
+
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task A_helper_is_stored_as_the_user_saw_and_confirmed_it()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The helper is a shell script");
+        _world.WithProfile();
+        var helper = CreateHelper("helper");
+        var link = _world.PathOf("link");
+        File.CreateSymbolicLink(link, helper);
+        string[] source =
+            ["--source", "exec", "--pass-env", "HOME", "--pass-env", "HOME", "--pass-env", "SAMPLE_TOKEN", "--", link, "show", "a \"b\"\u001b[2J"];
+
+        var declined = await AddAsync("openrouter", _world.UserWithPassphrase.Answers("Let the broker run it?", ""), source);
+        var afterDeclined = _world.Read(payload => payload.Profiles[0].Bindings.Count);
+        var added = await AddAsync("openrouter", _world.UserWithPassphrase.Answers("Let the broker run it?", "y"), source);
+        var list = await _world.RunAsync(_world.UserWithPassphrase, "key", "list");
+
+        var digest = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(helper)));
+        Assert.Equal((ExitCodes.InvalidUsage, 0), (declined.ExitCode, afterDeclined));
+        Assert.Equal(ExitCodes.Success, added.ExitCode);
+        Assert.Contains($"  Program:   {helper}", added.User.Screen);
+        Assert.Contains($"  SHA-256:   {digest}", added.User.Screen);
+        Assert.Contains("  Arguments: \"show\" \"a \\\"b\\\"\\u{1b}[2J\"", added.User.Screen);
+        Assert.Contains("  Variables: HOME, SAMPLE_TOKEN", added.User.Screen);
+        Assert.Contains($"exec {helper}", list.Output);
+        _world.Read(payload =>
+        {
+            var key = Assert.IsType<HelperKey>(payload.Profiles[0].Bindings[0].Key);
+            Assert.Equal((helper, digest), (key.FileName, key.Sha256));
+            Assert.Equal(["show", "a \"b\"\u001b[2J"], key.Arguments);
+            Assert.Equal(["HOME", "SAMPLE_TOKEN"], key.PassedVariables);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(UnixFileMode.GroupWrite, UnixFileMode.None)]
+    [InlineData(UnixFileMode.OtherWrite, UnixFileMode.None)]
+    [InlineData(UnixFileMode.None, UnixFileMode.GroupWrite)]
+    [InlineData(UnixFileMode.None, UnixFileMode.OtherWrite)]
+    [InlineData(UnixFileMode.None, UnixFileMode.OtherWrite | UnixFileMode.StickyBit)]
+    [UnsupportedOSPlatform("windows")]
+    public async Task A_helper_that_other_users_can_replace_is_refused(UnixFileMode onFile, UnixFileMode onDirectory)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The helper is a shell script");
+        var helper = CreateHelper("bin", "helper");
+        var directory = Path.GetDirectoryName(helper)!;
+        File.SetUnixFileMode(helper, File.GetUnixFileMode(helper) | onFile);
+        File.SetUnixFileMode(directory, File.GetUnixFileMode(directory) | onDirectory);
+
+        var result = await AddAsync("openrouter", new UserAtTerminal(), "--source", "exec", "--", helper);
+
+        Assert.Equal(ExitCodes.InvalidUsage, result.ExitCode);
+        Assert.Contains($"Other users can change {(onFile == UnixFileMode.None ? directory : helper)}", result.Error);
+        Assert.Contains("chmod go-w", result.Error);
+    }
+
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task A_helper_is_refused_when_a_directory_further_up_is_open_or_when_it_cannot_run()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The helper is a shell script");
+        var deep = CreateHelper("open", "private", "helper");
+        var open = _world.PathOf("open");
+        File.SetUnixFileMode(open, File.GetUnixFileMode(open) | UnixFileMode.OtherWrite);
+        var plain = CreateHelper("plain");
+        File.SetUnixFileMode(plain, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+        var replaceable = await AddAsync("openrouter", new UserAtTerminal(), "--source", "exec", "--", deep);
+        var notExecutable = await AddAsync("openrouter", new UserAtTerminal(), "--source", "exec", "--", plain);
+
+        Assert.Contains($"Other users can change {open}", replaceable.Error);
+        Assert.Contains("is not executable", notExecutable.Error);
+    }
+
+    [Fact]
+    public async Task Removing_a_key_says_that_it_still_works_and_clears_the_default()
+    {
+        _world.WithProfile(
+            CommandWorld.Provider("openrouter", _world.NewSecret()), CommandWorld.Endpoint("sample-gw", _world.NewSecret()));
+
+        var declined = await RemoveAsync("openrouter", _world.UserWithPassphrase.Answers("Remove the key of openrouter", "n"));
+        var provider = await RemoveAsync("openrouter", _world.UserWithPassphrase.Answers("Remove the key of openrouter", "y"));
+        var endpoint = await RemoveAsync("sample-gw", _world.UserWithPassphrase.Answers("Remove the key of sample-gw", "y"));
+        var again = await RemoveAsync("sample-gw", _world.UserWithPassphrase);
+
+        Assert.Equal(ExitCodes.InvalidUsage, declined.ExitCode);
+        Assert.Equal(ExitCodes.Success, provider.ExitCode);
+        Assert.Contains("until you revoke it at its provider", provider.User.Screen);
+        Assert.Contains("openrouter was the default provider of sample-dev, which has none now", provider.Output);
+        Assert.Contains("sample-gw stays declared and is called without a key", endpoint.Output);
+        Assert.Contains("has no key", again.Error);
+        _world.Read(payload =>
+        {
+            var binding = Assert.Single(payload.Profiles[0].Bindings);
+            Assert.Equal(("sample-gw", null, null), (binding.Name, binding.Key, payload.Profiles[0].DefaultBinding));
+            return true;
+        });
+    }
+
+    [Fact]
+    public async Task Comparing_tells_only_whether_the_keys_match()
+    {
+        var key = _world.NewSecret();
+        _world.WithProfile(CommandWorld.Provider("openrouter", key));
+        var before = File.ReadAllBytes(_world.VaultFile);
+
+        var same = await CompareAsync(() => key.Value);
+        var other = await CompareAsync(() => _world.NewSecret().Value);
+        var part = await CompareAsync(() => key.Value[..^1]);
+        var nothing = await CompareAsync(() => "");
+
+        Assert.Equal("The keys match.", same.Output.Trim());
+        Assert.All([other, part, nothing], result => Assert.Equal("The keys do not match.", result.Output.Trim()));
+        Assert.All([same, other, part, nothing], result => Assert.Equal((ExitCodes.Success, ""), (result.ExitCode, result.Error)));
+        Assert.Equal(before, File.ReadAllBytes(_world.VaultFile));
+
+        Task<CommandResult> CompareAsync(Func<string> typed) => _world.RunAsync(
+            _world.UserWithPassphrase.Types("Key to compare", typed), "key", "compare", "openrouter", "--profile", "sample-dev");
+    }
+
+    [Fact]
+    public async Task Without_keys_the_list_says_how_to_add_one()
+    {
+        _world.WithProfile(CommandWorld.Endpoint("sample-gw", key: null));
+
+        var result = await _world.RunAsync(_world.UserWithPassphrase, "key", "list", "--profile", "sample-dev");
+
+        Assert.Equal(ExitCodes.Success, result.ExitCode);
+        Assert.Contains("tdkd-broker key add", result.Output);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Every_key_command_works_in_a_terminal(bool redirect)
+    {
+        Assert.SkipUnless(PtyHarness.IsSupported, "No terminal harness on this system");
+        _world.WithProfile();
+        var key = _world.NewSecret();
+
+        (string[] Args, PtyStep[] Steps, string Expected)[] commands =
+        [
+            (["key", "add", "--profile", "sample-dev", "--provider", "openrouter"],
+                [_world.TypePassphrase(), _world.TypeSecret("Key for openrouter", key)], "Saved the key of openrouter"),
+            (["key", "add", "--profile", "sample-dev", "--provider", "openai", "--source", "env", "--key-env", "SAMPLE_KEY"],
+                [_world.TypePassphrase()], "from the variable SAMPLE_KEY"),
+            (["key", "add", "--profile", "sample-dev", "--provider", "gemini", "--source", "exec", "--", "/bin/sh", "-c", "sample"],
+                [_world.TypePassphrase(), PtyStep.TypeText("[y/N] ", "y\n")], "now gets its key from /"),
+            (["key", "list"], [_world.TypePassphrase()], $"sk-sample-…{key.Value[^4..]}"),
+            (["key", "compare", "openrouter", "--profile", "sample-dev"],
+                [_world.TypePassphrase(), _world.TypeSecret("Key to compare", key)], "The keys match."),
+            (["key", "rm", "openrouter", "--profile", "sample-dev"],
+                [_world.TypePassphrase(), PtyStep.TypeText("[y/N] ", "y\n")], "Removed the key of openrouter"),
+        ];
+        foreach (var (args, steps, expected) in commands)
+        {
+            var (exitCode, output) = await _world.RunInTerminalAsync(redirect, steps, args);
+
+            Assert.True(exitCode == ExitCodes.Success, $"{string.Join(' ', args)} ended with {exitCode}:\n{output}");
+            Assert.Contains(expected, output);
+        }
+    }
+
+    private Task<CommandResult> AddAsync(string provider, UserAtTerminal user, params string[] more) =>
+        _world.RunAsync(user, ["key", "add", "--profile", CommandWorld.Profile, "--provider", provider, .. more]);
+
+    private Task<CommandResult> RemoveAsync(string name, UserAtTerminal user) =>
+        _world.RunAsync(user, "key", "rm", name, "--profile", CommandWorld.Profile);
+
+    [UnsupportedOSPlatform("windows")]
+    private string CreateHelper(params string[] path)
+    {
+        const UnixFileMode onlyOwner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        var file = _world.PathOf(path);
+        for (var depth = 1; depth < path.Length; depth++)
+        {
+            Directory.CreateDirectory(_world.PathOf(path[..depth]), onlyOwner);
+        }
+
+        File.WriteAllText(file, "#!/bin/sh\necho sample\n", Encoding.ASCII);
+        File.SetUnixFileMode(file, onlyOwner);
+        return file;
+    }
+}
