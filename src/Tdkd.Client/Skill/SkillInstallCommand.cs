@@ -19,7 +19,7 @@ internal static class SkillInstallCommand
         };
         var force = new Option<bool>("--force")
         {
-            Description = "Overwrite skill files that were edited by hand",
+            Description = "Overwrite skill files that differ from this version's files, whether edited by hand or written by another version of tdkd",
         };
 
         var command = new Command("install", "Write the skill into the folder where an agent looks for skills")

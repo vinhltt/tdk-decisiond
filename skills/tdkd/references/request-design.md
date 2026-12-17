@@ -17,8 +17,8 @@ A request is one judgment about some content. Provider-independent, it has a `ki
 ```
 
 - Field names use snake case. An unknown field is an error, so a typing mistake is not silently ignored.
-- `state` is a JSON string, object or array, and not empty. Use an object with named fields when the content has parts, for example `{"claim": "...", "excerpt": "..."}`.
-- `model` is an optional field with a model id. Leave it out to use the default of the provider.
+- `state` is a JSON string, object or array. A string must not be empty. Use an object with named fields when the content has parts, for example `{"claim": "...", "excerpt": "..."}`.
+- `model` is an optional field with a model id; `tdkd decide` has no `--model` flag. Leave it out to use the default of the provider.
 - Send it with `tdkd decide` on standard input, or with `--request-file <path>`. The size limit is 10 MiB, far more than a question needs.
 
 The shortcuts build the same request: `tdkd is`, `tdkd choose` and `tdkd score` take `--question`, `--option` and `--state-file`. The file becomes a string state. Without `--state-file`, the question is sent as the state too, because providers refuse a request without content.
@@ -28,7 +28,7 @@ The shortcuts build the same request: `tdkd is`, `tdkd choose` and `tdkd score` 
 - Send only what a person would need to answer quickly: the item and the excerpt it points to, under named fields.
 - Each question gets its own state. Questions cannot see each other or each other's answers.
 - Leave out what would steer the answer, such as a recommended option, the severity of a finding or a verdict that was already reached.
-- Redact before writing the file: secrets, tokens, personal data, names of customers.
+- Redact the whole request, not only the state: the question and the option names and descriptions leave this machine too. Remove secrets, tokens, personal data and names of customers.
 
 ## Noul
 
@@ -49,7 +49,13 @@ A choice picks one of several options. It takes 2 to 255 options, and the answer
 
 ### Companion noul
 
-A choice always names an option, even when none fits. For a decision that matters, ask a second call with the same state: a noul such as "At least one of these options fits the excerpt." Read the two together: a pick with a noul that answers `false` is not a settled pick.
+A choice always names an option, even when none fits. For a decision that matters, ask a second call: a noul such as "At least one of the listed options fits the excerpt." A noul carries no `options` and cannot see the choice, so put the options in its state:
+
+```json
+{"excerpt": "...", "options": ["Retry only on timeouts", "Retry on any network error"]}
+```
+
+Read the two together: a pick with a noul that answers `false` is not a settled pick.
 
 ## Score
 
@@ -57,6 +63,11 @@ A score places the content on an ordered scale. It takes 2 to 10 levels. Give th
 
 - Name a level by what it looks like in content, such as "Does not mention error handling" and "Handles every error the excerpt shows".
 - `answer` is the expected level counted from 0, and it may fall between two levels. `probabilities` is keyed by level number.
+
+## Running the command
+
+- Quote the text of `--question` and `--option` in single quotes. The shell expands `$` and backticks inside double quotes before `tdkd` runs, which can send the value of a variable. When a text holds a single quote or such characters, send the request with `tdkd decide --request-file`.
+- A call can wait through several rate-limit pauses of up to 30 seconds each. Give the command a timeout of several minutes; a call you cut off may still use budget.
 
 ## Reading the probability
 

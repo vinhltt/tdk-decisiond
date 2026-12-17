@@ -83,7 +83,7 @@ internal static class SkillInstaller
                 ExitCodes.InvalidUsage,
                 $"nothing was written, because {SafeText.OneLine(string.Join(", ", kept))} in {SafeText.OneLine(folder)} "
                 + (kept.Count == 1 ? "is" : "are")
-                + " not the same as this version's file (edited by hand, from another version, or a link). "
+                + " not the same as this version's file: edited by hand, written by another version of tdkd, or a link. "
                 + "Run the command again with --force to replace them");
         }
 

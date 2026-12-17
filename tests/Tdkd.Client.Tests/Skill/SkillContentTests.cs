@@ -116,6 +116,26 @@ public partial class SkillContentTests
     }
 
     [Fact]
+    public void Each_row_of_the_command_table_lists_exactly_the_flags_of_its_command()
+    {
+        var rows = Section(Read("SKILL.md"), AgentSection).Split('\n')
+            .Where(line => line.StartsWith("| `tdkd ", StringComparison.Ordinal))
+            .Select(line => line.Split('|').Select(cell => cell.Trim()).ToList())
+            .ToList();
+        var commands = ClientCommandLine.CreateRoot().Subcommands.Where(command => command.Name != "skill").ToList();
+
+        Assert.Equal(commands.Select(command => command.Name).Order(), rows.Select(row => row[1].Trim('`').Split(' ')[1]).Order());
+        foreach (var row in rows)
+        {
+            var command = commands.Single(item => item.Name == row[1].Trim('`').Split(' ')[1]);
+            var listed = InlineCode().Matches(row[2]).Select(match => match.Groups["code"].Value);
+            var actual = command.Options.Select(option => option.Name).Where(name => !BuiltInFlags.Contains(name));
+
+            Assert.Equal(actual.Order(), listed.Order());
+        }
+    }
+
+    [Fact]
     public void Commands_of_the_broker_are_never_in_a_runnable_example()
     {
         foreach (var file in Directory.EnumerateFiles(Folder, "*.md", SearchOption.AllDirectories))
