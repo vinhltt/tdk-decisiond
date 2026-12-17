@@ -12,27 +12,44 @@ permissions:
 
 jobs:
   live-providers:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    name: live-providers (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # A platform is added with one line as soon as its broker can be unlocked.
+        include:
+          - { platform: linux-x64, runner: ubuntu-24.04 }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: Report which providers can be tested
-        # Only whether a key exists reaches the script, never the key.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Publish the native programs and build the tests
+        run: eng/ci/live-providers.sh prepare "${{ matrix.platform }}"
+      - name: Store the keys in private files
+        # The only step that sees the keys. One that does not exist is empty here, and its provider is skipped.
         env:
-          OPENROUTER: ${{ secrets.TDKD_TEST_OPENROUTER != '' }}
-          TYPESAFE: ${{ secrets.TDKD_TEST_TYPESAFE != '' }}
-          OPENAI: ${{ secrets.TDKD_TEST_OPENAI != '' }}
-          GEMINI: ${{ secrets.TDKD_TEST_GEMINI != '' }}
-          VERCEL_AI_GATEWAY: ${{ secrets.TDKD_TEST_VERCEL_AI_GATEWAY != '' }}
-          CLOUDFLARE: ${{ secrets.TDKD_TEST_CLOUDFLARE != '' && secrets.TDKD_TEST_CLOUDFLARE_ACCOUNT_ID != '' }}
-        run: |
-          {
-            echo "| Provider | Result |"
-            echo "|---|---|"
-            for provider in OPENROUTER TYPESAFE OPENAI GEMINI VERCEL_AI_GATEWAY CLOUDFLARE; do
-              if [ "${!provider}" = "true" ]; then
-                echo "| $provider | not called: the test does not exist yet |"
-              else
-                echo "| $provider | skipped: waiting for a key |"
-              fi
-            done
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          TDKD_TEST_OPENROUTER: ${{ secrets.TDKD_TEST_OPENROUTER }}
+          TDKD_TEST_TYPESAFE: ${{ secrets.TDKD_TEST_TYPESAFE }}
+          TDKD_TEST_OPENAI: ${{ secrets.TDKD_TEST_OPENAI }}
+          TDKD_TEST_GEMINI: ${{ secrets.TDKD_TEST_GEMINI }}
+          TDKD_TEST_VERCEL_AI_GATEWAY: ${{ secrets.TDKD_TEST_VERCEL_AI_GATEWAY }}
+          TDKD_TEST_CLOUDFLARE: ${{ secrets.TDKD_TEST_CLOUDFLARE }}
+          TDKD_TEST_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.TDKD_TEST_CLOUDFLARE_ACCOUNT_ID }}
+        run: eng/ci/live-providers.sh store-keys
+      - name: Ask the providers
+        run: eng/ci/live-providers.sh test "${{ matrix.platform }}"
+      - name: Look for the keys in everything this job wrote
+        if: always()
+        run: eng/ci/live-providers.sh scan
+      - name: Delete the keys
+        if: always()
+        run: eng/ci/live-providers.sh delete-keys
