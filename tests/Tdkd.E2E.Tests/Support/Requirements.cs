@@ -15,12 +15,18 @@ internal static class Requirements
     /// <summary>Returns the path of the first program that is installed.</summary>
     public static string Program(params string[] names)
     {
-        var found = names
-            .SelectMany(name => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
-                .Select(folder => Path.Combine(folder, name)))
-            .FirstOrDefault(File.Exists);
+        var found = names.Select(Find).FirstOrDefault(file => file is not null);
         Need(found is not null, $"Needs one of these programs, which is not installed: {string.Join(", ", names)}");
         return found!;
+    }
+
+    /// <summary>The reference program for age files. The job that exchanges files with it sets a variable of its own.</summary>
+    public static void Age()
+    {
+        Linux();
+        Assert.SkipUnless(
+            Find("age") is not null || Environment.GetEnvironmentVariable("TDKD_REQUIRE_AGE") == "1",
+            "The age program is not installed");
     }
 
     public static void Need(bool isMet, string requirement)
@@ -28,4 +34,8 @@ internal static class Requirements
         Assert.False(IsStrict && !isMet, requirement);
         Assert.SkipUnless(isMet, requirement);
     }
+
+    private static string? Find(string name) => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
+        .Select(folder => Path.Combine(folder, name))
+        .FirstOrDefault(File.Exists);
 }

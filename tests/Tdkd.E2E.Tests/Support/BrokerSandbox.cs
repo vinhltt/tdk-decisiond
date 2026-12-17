@@ -311,6 +311,12 @@ internal sealed class BrokerSandbox : IAsyncDisposable
         Assert.DoesNotContain(secrets, secret => LeakScan.IsIn(secret, printed));
     }
 
+    /// <summary>Names the files of the user that contain a text.</summary>
+    public IReadOnlyList<string> FilesWithText(string text) =>
+    [
+        .. LeakScan.FilesBelow(UserDirectory).Where(file => File.ReadAllBytes(file).AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)) >= 0),
+    ];
+
     public static void AssertSuccess(PtyResult result, string command) => Assert.True(
         result.ExitCode == ExitCodes.Success, $"{command} ended with {result.ExitCode}: {result.StandardError}");
 

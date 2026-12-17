@@ -23,6 +23,29 @@ internal static class LeakScan
         return secret.IsIn(content) || content.IndexOf(Encoding.Unicode.GetBytes(random.ToString())) >= 0;
     }
 
+    /// <summary>The same for a file that is too large to be read at once, such as a memory dump.</summary>
+    public static bool IsInLargeFile(SentinelKey secret, string path)
+    {
+        const int overlap = 1024; // longer than any form of a secret
+        var buffer = new byte[(16 << 20) + overlap];
+        using var file = File.OpenRead(path);
+        var kept = 0;
+        int count;
+        while ((count = file.Read(buffer, kept, buffer.Length - kept)) > 0)
+        {
+            var content = buffer.AsSpan(0, kept + count);
+            if (IsIn(secret, content))
+            {
+                return true;
+            }
+
+            kept = Math.Min(overlap, content.Length);
+            content[^kept..].CopyTo(buffer);
+        }
+
+        return false;
+    }
+
     /// <summary>Names the files below a directory that hold one of the secrets. Every file has to be readable.</summary>
     public static IReadOnlyList<string> FilesWith(string directory, params SentinelKey[] secrets) =>
     [

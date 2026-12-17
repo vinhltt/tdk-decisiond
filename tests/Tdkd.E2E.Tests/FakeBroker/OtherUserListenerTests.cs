@@ -4,7 +4,7 @@ using Tdkd.TestSupport;
 
 namespace Tdkd.E2E.Tests.FakeBroker;
 
-[Trait("Category", "NeedsOtherUser")]
+[Trait("Category", "NeedsAdministrator")]
 public class OtherUserListenerTests
 {
     [Fact]
