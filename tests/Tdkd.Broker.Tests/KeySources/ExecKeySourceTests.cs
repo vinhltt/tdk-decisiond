@@ -16,10 +16,13 @@ public sealed class ExecKeySourceTests : IDisposable
 
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
 
-    private readonly TemporaryDirectory _directory = new();
+    private readonly TemporaryDirectory _directory;
 
-    public ExecKeySourceTests() =>
+    public ExecKeySourceTests()
+    {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "Keys from helper programs are implemented for Linux");
+        _directory = new TemporaryDirectory();
+    }
 
     public void Dispose() => _directory.Dispose();
 
