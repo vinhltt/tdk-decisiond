@@ -44,9 +44,9 @@ internal static class SystemdUnit
         var identitySetting = identity switch
         {
             IdentityProtection.Encrypted =>
-                $"{EncryptedIdentitySetting}{Path.Combine(paths.DataDirectory, EncryptedIdentityFile)}",
+                $"{EncryptedIdentitySetting}{paths.DataDirectory}/{EncryptedIdentityFile}",
             IdentityProtection.FilePermissions =>
-                $"{PlainIdentitySetting}{Path.Combine(paths.DataDirectory, PlainIdentityFile)}",
+                $"{PlainIdentitySetting}{paths.DataDirectory}/{PlainIdentityFile}",
             _ => "# There is none, because no key was stored yet.",
         };
         return $"""
@@ -57,7 +57,7 @@ internal static class SystemdUnit
             Description=tdkd broker, which keeps provider keys and adds them to requests
             Documentation=https://github.com/vinhltt/tdk-decisiond
             # There is nothing to serve before the first key is stored with 'tdkd-broker provision'.
-            ConditionPathExists={Path.Combine(paths.DataDirectory, VaultStore.FileName)}
+            ConditionPathExists={paths.DataDirectory}/{VaultStore.FileName}
             StartLimitIntervalSec=300
             StartLimitBurst=5
 

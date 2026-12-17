@@ -35,7 +35,7 @@ public sealed class ServiceCommandTests : IDisposable
         Assert.Equal(["store identity", "restart"], _world.Service.Actions);
         Assert.Contains("The broker service was started again", result.Output);
         Assert.Contains($"tdkd-broker profile set-default {CommandWorld.Profile}", result.Output);
-        Assert.Contains($"sudo tdkd-broker profile set-provider {CommandWorld.Profile} <name> --service", result.Output);
+        Assert.Contains(Administrator($"profile set-provider {CommandWorld.Profile} <name> --service"), result.Output);
         Assert.DoesNotContain("unlock", result.Output);
         Assert.True(_world.Service.Read(payload =>
             payload.FindProfile(CommandWorld.Profile)!.FindBinding(OpenRouter)!.Key is StoredKey stored
@@ -126,14 +126,14 @@ public sealed class ServiceCommandTests : IDisposable
     }
 
     [Theory]
-    [InlineData("provision --profile sample-dev --provider openrouter", "sudo tdkd-broker service install")]
-    [InlineData("key list --service", "sudo tdkd-broker service install")]
-    public async Task Without_the_service_the_command_says_how_to_install_it(string commandLine, string expected)
+    [InlineData("provision --profile sample-dev --provider openrouter")]
+    [InlineData("key list --service")]
+    public async Task Without_the_service_the_command_says_how_to_install_it(string commandLine)
     {
         var result = await _world.RunAsync(new UserAtTerminal(), commandLine.Split(' '));
 
         Assert.Equal(ExitCodes.InvalidUsage, result.ExitCode);
-        Assert.Contains(expected, result.Error);
+        Assert.Contains(Administrator("service install"), result.Error);
     }
 
     [Theory]
@@ -145,7 +145,7 @@ public sealed class ServiceCommandTests : IDisposable
         var result = await _world.RunAsync(new UserAtTerminal(), [.. commandLine.Split(' '), "--service"]);
 
         Assert.Equal(ExitCodes.InvalidUsage, result.ExitCode);
-        Assert.Contains("sudo tdkd-broker provision", result.Error);
+        Assert.Contains(Administrator("provision"), result.Error);
         Assert.False(_world.Service.HasVault);
     }
 
@@ -246,7 +246,7 @@ public sealed class ServiceCommandTests : IDisposable
         var usable = await _world.RunAsync(new UserAtTerminal(), "key", "list", "--service");
 
         Assert.Equal(ExitCodes.VaultRollback, refused.ExitCode);
-        Assert.Contains("sudo tdkd-broker vault accept-rollback --service", refused.Error);
+        Assert.Contains(Administrator("vault accept-rollback --service"), refused.Error);
         Assert.Equal((ExitCodes.Success, ExitCodes.Success), (accepted.ExitCode, usable.ExitCode));
         Assert.Equal(["restart"], _world.Service.Actions);
     }
@@ -260,7 +260,7 @@ public sealed class ServiceCommandTests : IDisposable
         Assert.Equal((ExitCodes.Success, ""), (result.ExitCode, result.Error));
         Assert.Equal(["install /usr/local/bin/tdkd-broker [sample, sample-other]"], _world.Service.Actions);
         Assert.Contains("Users who may use it: sample", result.Output);
-        Assert.Contains("sudo tdkd-broker provision", result.Output);
+        Assert.Contains(Administrator("provision"), result.Output);
     }
 
     [Theory]
@@ -305,12 +305,15 @@ public sealed class ServiceCommandTests : IDisposable
 
         Assert.All([missing, empty, failed, running], result => Assert.Equal(ExitCodes.Success, result.ExitCode));
         Assert.Contains("not installed", missing.Output);
-        Assert.Contains("sudo tdkd-broker provision", empty.Output);
+        Assert.Contains(Administrator("provision"), empty.Output);
         Assert.Matches(@"Running:\s+no, it failed", failed.Output);
         Assert.Contains("sample-log", failed.Output);
         Assert.Matches(@"Running:\s+yes", running.Output);
         Assert.Matches(@"Users:\s+sample", running.Output);
     }
+
+    /// <summary>With sudo in front where there is one.</summary>
+    private static string Administrator(string command) => ServicePlatform.AdministratorCommand(command);
 
     private Task<CommandResult> ProvisionAsync(UserAtTerminal user) =>
         _world.RunAsync(user, "provision", "--profile", CommandWorld.Profile, "--provider", OpenRouter);
