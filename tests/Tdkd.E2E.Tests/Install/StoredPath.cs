@@ -3,41 +3,51 @@ using Microsoft.Win32;
 
 namespace Tdkd.E2E.Tests.Install;
 
-/// <summary>The PATH of the Windows user as it is stored. Disposing puts the value back that was there at the start.</summary>
+/// <summary>
+/// The PATH of the Windows user or of the computer as it is stored. Disposing puts the value back that was there at the start.
+/// </summary>
 [SupportedOSPlatform("windows")]
-internal sealed class UserPath : IDisposable
+internal sealed class StoredPath : IDisposable
 {
     private const string Name = "Path";
 
+    private readonly RegistryKey _hive;
+    private readonly string _key;
     private readonly object? _value;
     private readonly RegistryValueKind _kind;
 
-    public UserPath()
+    private StoredPath(RegistryKey hive, string key)
     {
-        using var environment = Open();
+        (_hive, _key) = (hive, key);
+        using var environment = Open(writable: false);
         _value = environment.GetValue(Name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
         _kind = _value is null ? RegistryValueKind.ExpandString : environment.GetValueKind(Name);
     }
 
-    public static IReadOnlyList<string> Entries
+    public static StoredPath OfUser() => new(Registry.CurrentUser, "Environment");
+
+    public static StoredPath OfComputer() =>
+        new(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment");
+
+    public IReadOnlyList<string> Entries
     {
         get
         {
-            using var environment = Open();
+            using var environment = Open(writable: false);
             var value = environment.GetValue(Name, "", RegistryValueOptions.DoNotExpandEnvironmentNames);
             return ((string)value!).Split(';', StringSplitOptions.RemoveEmptyEntries);
         }
     }
 
-    public static void Set(string value)
+    public void Set(string value)
     {
-        using var environment = Open();
+        using var environment = Open(writable: true);
         environment.SetValue(Name, value, RegistryValueKind.ExpandString);
     }
 
     public void Dispose()
     {
-        using var environment = Open();
+        using var environment = Open(writable: true);
         if (_value is null)
         {
             environment.DeleteValue(Name, throwOnMissingValue: false);
@@ -48,5 +58,5 @@ internal sealed class UserPath : IDisposable
         }
     }
 
-    private static RegistryKey Open() => Registry.CurrentUser.OpenSubKey("Environment", writable: true)!;
+    private RegistryKey Open(bool writable) => _hive.OpenSubKey(_key, writable)!;
 }

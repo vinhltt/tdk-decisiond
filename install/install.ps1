@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Installs tdkd and tdkd-broker on Windows, for the current user.
+Installs tdkd and tdkd-broker on Windows, for the current user or for the whole computer.
 
 .DESCRIPTION
 In PowerShell 7 or Windows PowerShell 5.1:
@@ -11,6 +11,10 @@ To install another version than the newest release:
 
   & ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps1))) -Version 1.0.0
 
+To install into Program Files for the broker service, in a PowerShell that was started with "Run as administrator":
+
+  & ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps1))) -System
+
 Nothing is installed before the signature of the checksum list, the checksums and the version of both programs were checked.
 The list names no version, so an old release could be served again under a new number; the programs themselves show which
 version they are.
@@ -20,13 +24,17 @@ files under "download/v<version>/". A mirror can only offer what was signed with
 
 .PARAMETER Version
 The version to install, for example 1.0.0. Without it, the newest release is installed.
+
+.PARAMETER System
+Installs into Program Files, where only administrators can change the programs, and adds that folder to the PATH of the
+computer. The script never asks for more rights itself: start PowerShell as administrator first.
 #>
-param([string]$Version)
+param([string]$Version, [switch]$System)
 
 # Everything happens in this function, and the last line calls it, so a download that breaks off runs nothing. Errors are
 # thrown instead of ending the process, because "irm | iex" runs inside the window of the user.
 function Install-Tdkd {
-    param([string]$Version)
+    param([string]$Version, [switch]$System)
 
     Set-StrictMode -Version 2
     $ErrorActionPreference = 'Stop'
@@ -41,6 +49,10 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
     $releasesPage = 'https://github.com/vinhltt/tdk-decisiond/releases'
     $versionPattern = '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+)?'
     $programs = 'tdkd', 'tdkd-broker'
+
+    # Everything for the system and for administrators. Other users may read and run. Without the last entry, whoever creates
+    # a file here could change who has access to it, because the owner of a file may always do that.
+    $systemOnly = 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;OW)'
 
     function New-Client([bool]$followRedirects, [int]$largestBytes) {
         $handler = New-Object Net.Http.HttpClientHandler
@@ -187,6 +199,77 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
         }
     }
 
+    function Test-Administrator {
+        $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+        try {
+            $principal = New-Object Security.Principal.WindowsPrincipal $identity
+            return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+        }
+        finally {
+            $identity.Dispose()
+        }
+    }
+
+    # The broker service trusts what is in this place, so nobody but an administrator may change it.
+    function Assert-OnlyAdministratorsWrite([string]$path) {
+        $trusted =
+            'S-1-5-18', # the system
+            'S-1-5-32-544', # administrators
+            'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464' # the installer of Windows, which owns Program Files
+        $item = Get-Item -LiteralPath $path -Force
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "tdkd: $path only points to another place. Nothing was installed."
+        }
+
+        $sections = [Security.AccessControl.AccessControlSections]'Access, Owner'
+        if ($PSVersionTable.PSVersion.Major -lt 6) {
+            $security = $item.GetAccessControl($sections)
+        }
+        else {
+            $security = [IO.FileSystemAclExtensions]::GetAccessControl($item, $sections)
+        }
+
+        $sid = [Security.Principal.SecurityIdentifier]
+        if ($trusted -notcontains $security.GetOwner($sid).Value) {
+            throw "tdkd: $path does not belong to the administrators, so its owner could replace the broker. Nothing was installed."
+        }
+
+        # Write and append, delete the place or something in it, change the list or the owner, and the two general rights.
+        $changes = 0x2 -bor 0x4 -bor 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000
+        foreach ($rule in $security.GetAccessRules($true, $true, $sid)) {
+            $isForContentOnly = $rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly
+            if ($rule.AccessControlType -eq 'Allow' -and -not $isForContentOnly -and
+                ([int]$rule.FileSystemRights -band $changes) -and $trusted -notcontains $rule.IdentityReference.Value) {
+                throw "tdkd: $path can be changed by users who are no administrators, who could replace the broker. Nothing was installed."
+            }
+        }
+    }
+
+    # The folder has its protection from the first moment. One that exists already stays as it is.
+    function New-SystemFolder([string]$path) {
+        $security = New-Object Security.AccessControl.DirectorySecurity
+        $security.SetSecurityDescriptorSddlForm($systemOnly)
+        if ($PSVersionTable.PSVersion.Major -lt 6) {
+            [IO.Directory]::CreateDirectory($path, $security) | Out-Null
+        }
+        else {
+            [IO.FileSystemAclExtensions]::CreateDirectory($security, $path) | Out-Null
+        }
+    }
+
+    # The file takes its access list from the folder, and its owner from the user who runs this script.
+    function Set-AdministratorsAsOwner([string]$file) {
+        $owner = New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544'
+        $security = New-Object Security.AccessControl.FileSecurity
+        $security.SetOwner($owner)
+        if ($PSVersionTable.PSVersion.Major -lt 6) {
+            [IO.File]::SetAccessControl($file, $security)
+        }
+        else {
+            [IO.FileSystemAclExtensions]::SetAccessControl((New-Object IO.FileInfo $file), $security)
+        }
+    }
+
     # Windows does not overwrite a program that runs, but lets it be renamed. Its file is removed by the next installation.
     function Install-Program([string]$stagingFolder) {
         $moved = @()
@@ -225,10 +308,16 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
     }
 
     # Returns whether the folder had to be added.
-    function Add-ToUserPath {
-        # Read and written as it is stored: expanding the variables in other entries would freeze their current values.
-        $environment = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    function Add-ToPath {
+        $environment = if ($System) {
+            [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment', $true)
+        }
+        else {
+            [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+        }
+
         try {
+            # Read and written as it is stored: expanding the variables in other entries would freeze their current values.
             $path = [string]$environment.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
             $entries = @($path -split ';' | Where-Object { $_ -ne '' })
             if ($entries -contains $installFolder) {
@@ -242,7 +331,7 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
         }
 
         # Removing a variable that does not exist changes nothing, but tells running programs to read the variables again.
-        [Environment]::SetEnvironmentVariable('TDKD_INSTALL_NOTIFY', $null, 'User')
+        [Environment]::SetEnvironmentVariable('TDKD_INSTALL_NOTIFY', $null, $(if ($System) { 'Machine' } else { 'User' }))
         return $true
     }
 
@@ -262,6 +351,24 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
 
     if ($Version -and $Version -notmatch "\A$versionPattern\z") {
         throw 'tdkd: the version must look like 1.0.0'
+    }
+
+    if ($System) {
+        if (-not (Test-Administrator)) {
+            throw 'tdkd: -System installs into Program Files and needs an administrator. Open PowerShell with "Run as administrator" and run the same command there.'
+        }
+
+        # A 32-bit PowerShell sees another folder under this name.
+        if (-not [Environment]::Is64BitProcess) {
+            throw 'tdkd: -System needs a 64-bit PowerShell'
+        }
+
+        # Asked from Windows, because a variable is only what the caller says.
+        $programFiles = [Environment]::GetFolderPath('ProgramFiles')
+        $installFolder = Join-Path $programFiles 'tdkd'
+    }
+    else {
+        $installFolder = Join-Path $env:LOCALAPPDATA 'tdkd\bin'
     }
 
     Add-Type -AssemblyName System.Net.Http
@@ -290,14 +397,27 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
         Assert-Checksum $asset $contents[$program] $lines
     }
 
-    $installFolder = Join-Path $env:LOCALAPPDATA 'tdkd\bin'
-    $replacesBroker = Test-Path (Join-Path $installFolder 'tdkd-broker.exe')
     $stagingFolder = Join-Path $installFolder ('.tdkd-install-' + [Guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Force $stagingFolder | Out-Null
+    if ($System) {
+        Assert-OnlyAdministratorsWrite $programFiles
+        New-SystemFolder $installFolder
+        Assert-OnlyAdministratorsWrite $installFolder
+        New-SystemFolder $stagingFolder
+    }
+    else {
+        New-Item -ItemType Directory -Force $stagingFolder | Out-Null
+    }
+
+    $replacesBroker = Test-Path -LiteralPath (Join-Path $installFolder 'tdkd-broker.exe')
     try {
         foreach ($program in $programs) {
             $file = Join-Path $stagingFolder "$program.exe"
             [IO.File]::WriteAllBytes($file, $contents[$program])
+            if ($System) {
+                Set-AdministratorsAsOwner $file
+                Assert-OnlyAdministratorsWrite $file
+            }
+
             Assert-Version $file
         }
 
@@ -308,8 +428,8 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
     }
 
     Write-Host "Installed tdkd and tdkd-broker $Version in $installFolder."
-    if (Add-ToUserPath) {
-        Write-Host "Added $installFolder to your PATH. Open a new terminal to use it."
+    if (Add-ToPath) {
+        Write-Host "Added $installFolder to $(if ($System) { 'the PATH of this computer' } else { 'your PATH' }). Open a new terminal to use it."
     }
 
     Write-Host 'Next, unless you have a vault already, run this yourself in a terminal: tdkd-broker setup'
@@ -318,4 +438,4 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
     }
 }
 
-& { Install-Tdkd -Version $Version }
+& { Install-Tdkd -Version $Version -System:$System }
