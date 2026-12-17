@@ -1,5 +1,8 @@
 using System.Security.Cryptography;
 using Tdkd.Broker.Terminal;
+using Tdkd.TestSupport.Memory;
+using Tdkd.TestSupport.Sockets;
+using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.TestSupport.Helper;
 
@@ -8,6 +11,9 @@ internal static class HelperProgram
 {
     public const string WithoutTerminal = "without-terminal";
     public const string ReadSecret = "read-secret";
+    public const string SendBearer = "send-bearer";
+    public const string Listen = "listen";
+    public const string ProbeDaemon = "probe-daemon";
 
     /// <summary>The assembly of this program next to the running test, to be started with <see cref="DotnetHost"/>.</summary>
     public static string AssemblyFile { get; } = Path.Combine(AppContext.BaseDirectory, "Tdkd.TestSupport.dll");
@@ -16,6 +22,9 @@ internal static class HelperProgram
     {
         [WithoutTerminal, var fileName, .. var arguments] => SessionLauncher.Run(fileName, arguments),
         [ReadSecret] => RunReadSecret(),
+        [SendBearer, var address, var tokenFile] => DefaultHttpClient.Send(address, tokenFile),
+        [Listen, var socketPath, var recordFile] => RecordingListener.RunUntilInputEnds(socketPath, recordFile),
+        [ProbeDaemon, var optionsFile] => DaemonProbeProgram.Run(optionsFile),
         _ => 2,
     };
 
