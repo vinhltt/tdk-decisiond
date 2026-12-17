@@ -217,7 +217,7 @@ internal sealed class BrokerSandbox : IAsyncDisposable
         string? directory, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string?>? more = null, string input = "") =>
         Remember(await ProcessRunner.RunAsync(Client, arguments, new ProcessOptions
         {
-            Environment = more is null ? Environment : new Dictionary<string, string?>([.. Environment, .. more]),
+            Environment = Merge(Environment, more),
             WorkingDirectory = directory ?? UserDirectory,
             StandardInput = input,
         }));
@@ -280,6 +280,18 @@ internal sealed class BrokerSandbox : IAsyncDisposable
 
         _user.Dispose();
         _secrets.Dispose();
+    }
+
+    private static IReadOnlyDictionary<string, string?> Merge(
+        IReadOnlyDictionary<string, string?> variables, IReadOnlyDictionary<string, string?>? more)
+    {
+        var all = new Dictionary<string, string?>(variables);
+        foreach (var (name, value) in more ?? new Dictionary<string, string?>())
+        {
+            all[name] = value;
+        }
+
+        return all;
     }
 
     private ProcessResult Remember(ProcessResult result)
