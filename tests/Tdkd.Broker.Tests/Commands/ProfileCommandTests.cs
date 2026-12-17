@@ -92,7 +92,7 @@ public sealed class ProfileCommandTests : IDisposable
         Assert.Equal((ExitCodes.InvalidUsage, 1), (declined.ExitCode, kept));
         Assert.Equal(ExitCodes.Success, removed.ExitCode);
         Assert.Contains("holds: openrouter", removed.User.Screen);
-        Assert.Contains("until you revoke it at its provider", removed.User.Screen);
+        Assert.Contains("until you revoke it at its provider", removed.User.Prose);
         Assert.Contains("was the default profile, and there is none now", removed.Output);
         Assert.Contains("/sample/\\u{1b}[31m still uses sample-dev", removed.Output);
         Assert.DoesNotContain("default_profile", _world.ReadConfig());

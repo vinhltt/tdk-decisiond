@@ -41,14 +41,15 @@ internal static class SetupCommand
         var files = new VaultFileNames(environment.Paths);
         files.RequireNone();
 
-        terminal.WriteLine($"This creates an encrypted vault for your provider keys in {environment.Paths.DataDirectory}.");
-        terminal.WriteLine("You open it with a passphrase, every time you unlock. Nobody can reset the passphrase.");
+        terminal.WriteLine("This creates the encrypted vault for your provider keys:");
+        terminal.WriteLine($"  {environment.Paths.DataDirectory}");
+        terminal.WriteLine("One passphrase opens it. You type it at every unlock, and nobody can look it up.");
         terminal.WriteLine("");
         var passphrase = NewPassphrase.Agree(terminal);
         try
         {
             terminal.WriteLine("");
-            terminal.WriteLine(
+            terminal.WriteParagraph(
                 "A recovery key opens the vault if you forget the passphrase. Without one, you would have to enter every "
                 + "key again.");
             var withRecovery = terminal.Ask("Create a recovery key?", onEnter: true);
@@ -65,7 +66,8 @@ internal static class SetupCommand
         }
 
         terminal.WriteLine("");
-        output.WriteLine("The vault is ready. If a passphrase or a recovery key is still on the screen, clear it now.");
+        output.WriteLine("The vault is ready.");
+        output.WriteLine("If a passphrase or a recovery key is still on the screen, clear the screen now.");
         output.WriteLine("Next:");
         output.WriteLine("  tdkd-broker profile add <name>");
         output.WriteLine("  tdkd-broker key add --profile <name> --provider <provider>");
@@ -94,7 +96,7 @@ internal static class SetupCommand
             terminal.WriteLine("");
             terminal.WriteSecretLine(recoveryKey);
             terminal.WriteLine("");
-            terminal.WriteLine(
+            terminal.WriteParagraph(
                 "Save it apart from this computer, for example on paper. It is not shown again. Whoever has it can open "
                 + "every copy of the vault.");
             NewPassphrase.ConfirmSaved(

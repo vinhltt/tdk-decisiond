@@ -8,6 +8,15 @@ namespace Tdkd.Broker.Commands;
 /// <summary>Questions that several commands ask at the terminal.</summary>
 internal static class TerminalQuestions
 {
+    /// <summary>Shows an explanation, broken between words.</summary>
+    public static void WriteParagraph(this IUserTerminal terminal, string text)
+    {
+        foreach (var line in WrappedText.Lines(text))
+        {
+            terminal.WriteLine(line);
+        }
+    }
+
     /// <summary>Asks until the answer is yes or no. Enter alone gives <paramref name="onEnter"/>.</summary>
     public static bool Ask(this IUserTerminal terminal, string question, bool onEnter)
     {
@@ -62,7 +71,7 @@ internal static class TerminalQuestions
             catch (FormatException exception)
             {
                 CryptographicOperations.ZeroMemory(typed);
-                terminal.WriteLine($"{exception.Message}. Paste only the key itself, or press Ctrl-C to stop.");
+                terminal.WriteParagraph($"{exception.Message}. Paste only the key itself, or press Ctrl-C to stop.");
             }
         }
     }

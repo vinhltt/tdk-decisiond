@@ -49,7 +49,7 @@ internal static class EndpointRemoveCommand
         using var key = binding.Key;
         if (key is not null)
         {
-            vault.Terminal.WriteLine(KeyText.RemovalDoesNotRevoke);
+            vault.Terminal.WriteParagraph(KeyText.RemovalDoesNotRevoke);
         }
 
         vault.Terminal.RequireConsent(

@@ -14,6 +14,9 @@ namespace Tdkd.Broker.Commands;
 /// </remarks>
 internal sealed class OpenVault(IVaultSession session, IUserTerminal terminal, TextWriter output)
 {
+    /// <summary>The next step after a key is in place.</summary>
+    public static readonly string UnlockNext = $"Next:{Environment.NewLine}  tdkd-broker unlock";
+
     private static readonly TimeSpan StatusTimeout = TimeSpan.FromSeconds(2);
 
     public IUserTerminal Terminal { get; } = terminal;
@@ -47,9 +50,8 @@ internal sealed class OpenVault(IVaultSession session, IUserTerminal terminal, T
             var listener = await RunningBroker.FindAsync(environment.SocketPath, StatusTimeout);
             if (listener.Kind == ListenerKind.Broker)
             {
-                vault.Output.WriteLine(
-                    "The running broker still uses the old settings. The change takes effect after the next "
-                    + "'tdkd-broker unlock'.");
+                vault.Output.WriteLine("The running broker still uses the old settings. The change takes effect after the next:");
+                vault.Output.WriteLine("  tdkd-broker unlock");
             }
             else if (vault.NextStep is { } next)
             {
@@ -143,8 +145,8 @@ internal static class BindingNames
         }
 
         profile.DefaultBinding = binding.Name;
-        return $"{binding.Name} is now the default provider of {profile.Name}, because it is the first one. "
-            + $"To change that: tdkd-broker profile set-provider {profile.Name} <name>";
+        return $"{binding.Name} is now the default provider of {profile.Name}, because it is the first one. To change that:"
+            + $"{Environment.NewLine}  tdkd-broker profile set-provider {profile.Name} <name>";
     }
 
     /// <summary>Removes a binding, and the default when that was it. The caller disposes the key.</summary>
@@ -160,7 +162,7 @@ internal static class BindingNames
         profile.DefaultBinding = null;
         return profile.Bindings.Count == 0
             ? $"{binding.Name} was the default provider of {profile.Name}. The next one you add becomes the default."
-            : $"{binding.Name} was the default provider of {profile.Name}, which has none now. "
-                + $"To choose one: tdkd-broker profile set-provider {profile.Name} <name>";
+            : $"{binding.Name} was the default provider of {profile.Name}, which has none now. To choose one:"
+                + $"{Environment.NewLine}  tdkd-broker profile set-provider {profile.Name} <name>";
     }
 }

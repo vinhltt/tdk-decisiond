@@ -7,7 +7,7 @@ namespace Tdkd.Broker.Tests.Commands;
 /// <summary>Help is the manual of these commands, so it has to be complete and its examples have to work.</summary>
 public sealed class HelpTests
 {
-    private const int MaxWidth = 120;
+    private const int MaxWidth = 80;
 
     public static TheoryData<string> Documented { get; } = [.. Leaves(BrokerCommandLine.CreateRoot(), "")];
 

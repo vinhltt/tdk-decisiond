@@ -144,7 +144,7 @@ public sealed class EndpointCommandTests : IDisposable
         Assert.Contains("tdkd-broker key rm", builtIn.Error);
         Assert.Equal(ExitCodes.InvalidUsage, declined.ExitCode);
         Assert.Equal(ExitCodes.Success, removed.ExitCode);
-        Assert.Contains("until you revoke it at its provider", removed.User.Screen);
+        Assert.Contains("until you revoke it at its provider", removed.User.Prose);
         Assert.Contains("sample-gw was the default provider", removed.Output);
         _world.Read(payload =>
         {

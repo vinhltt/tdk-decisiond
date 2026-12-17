@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.Security.Cryptography;
 using Tdkd.Contracts;
+using Tdkd.Vault;
 
 namespace Tdkd.Broker.Commands;
 
@@ -25,15 +26,9 @@ internal static class RecoverCommand
             var surroundings = environment();
             using var terminal = surroundings.OpenTerminal();
             var store = OpenVault.FindStore(surroundings);
-            var typed = terminal.ReadSecret("Recovery key: ");
-            try
+            using (var session = Open(store, terminal.ReadSecret("Recovery key: ")))
             {
-                using var session = OpenVault.RefuseRollback(store.OpenWithRecovery(typed.AsSpan().Trim((byte)' ')));
                 VaultChangePassphraseCommand.Change(session, terminal);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(typed);
             }
 
             parsed.InvocationConfiguration.Output.WriteLine(
@@ -41,5 +36,19 @@ internal static class RecoverCommand
             return ExitCodes.Success;
         });
         return command;
+    }
+
+    /// <param name="recoveryKey">Wiped before this returns.</param>
+    private static IVaultSession Open(IVaultStore store, byte[] recoveryKey)
+    {
+        try
+        {
+            // Spaces come along easily when it is pasted.
+            return OpenVault.RefuseRollback(store.OpenWithRecovery(recoveryKey.AsSpan().Trim((byte)' ')));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(recoveryKey);
+        }
     }
 }

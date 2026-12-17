@@ -65,7 +65,8 @@ internal static class EndpointAddCommand
             With '--auth-header Authorization' the key is sent as 'Bearer <key>'. Any other header carries the key alone.
             With --ca-file the endpoint is trusted only through the certificates in that file.
 
-              tdkd-broker endpoint add sample-gw --profile sample-dev --origin https://gateway.sample.example \
+              tdkd-broker endpoint add sample-gw --profile sample-dev \
+                --origin https://gateway.sample.example \
                 --format systemone --auth-header x-api-key
             """)
         {
@@ -233,6 +234,6 @@ internal static class EndpointAddCommand
             vault.Output.WriteLine(aboutDefault);
         }
 
-        vault.NextStep = "Next: tdkd-broker unlock";
+        vault.NextStep = OpenVault.UnlockNext;
     }
 }

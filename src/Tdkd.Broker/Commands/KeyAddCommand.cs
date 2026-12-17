@@ -65,17 +65,21 @@ internal static class KeyAddCommand
 
             Sources:
               local-vault  You paste the key now, and the encrypted vault keeps it.
-              env          The vault keeps only the name of a variable. Set it when you unlock, and name it there:
+              env          The vault keeps only the name of a variable. Set it when you
+                           unlock, and name it there:
                            tdkd-broker unlock --key-env SAMPLE_KEY
-              exec         The vault keeps the path, checksum and arguments of a program. Every unlock runs it and
-                           takes the key from its output. You see all of it and confirm it here.
+              exec         The vault keeps the path, checksum and arguments of a
+                           program. Every unlock runs it and takes the key from its
+                           output. You see all of it and confirm it here.
 
             If the provider already has a key in this profile, you are asked before it is replaced. Its models and
             limits stay.
 
               tdkd-broker key add --profile sample-dev --provider openrouter
-              tdkd-broker key add --profile sample-dev --provider openai --source env --key-env SAMPLE_KEY
-              tdkd-broker key add --profile sample-dev --provider gemini --source exec -- /usr/bin/pass show sample
+              tdkd-broker key add --profile sample-dev --provider openai \
+                --source env --key-env SAMPLE_KEY
+              tdkd-broker key add --profile sample-dev --provider gemini \
+                --source exec -- /usr/bin/pass show sample
             """)
         {
             profile,
@@ -241,8 +245,8 @@ internal static class KeyAddCommand
         }
 
         vault.NextStep = key is EnvironmentKey variable
-            ? $"Next: set {variable.Variable} and run 'tdkd-broker unlock --key-env {variable.Variable}'"
-            : "Next: tdkd-broker unlock";
+            ? $"Next, set {variable.Variable} and run:{Environment.NewLine}  tdkd-broker unlock --key-env {variable.Variable}"
+            : OpenVault.UnlockNext;
     }
 
     private static string AskForAccountId(IUserTerminal terminal, string provider)

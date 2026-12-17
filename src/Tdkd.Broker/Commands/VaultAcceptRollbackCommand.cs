@@ -32,7 +32,7 @@ internal static class VaultAcceptRollbackCommand
 
             terminal.WriteLine(
                 $"The vault has number {check.Generation}, but this machine has already seen number {check.HighestSeen}.");
-            terminal.WriteLine(
+            terminal.WriteParagraph(
                 "It is an older copy. Keys and endpoints you removed since then are back, and limits you set may be gone.");
             terminal.RequireConsent("Did you restore this copy yourself, and do you want to use it?");
             session.AcceptRollback();

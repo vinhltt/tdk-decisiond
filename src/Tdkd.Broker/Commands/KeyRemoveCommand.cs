@@ -44,7 +44,7 @@ internal static class KeyRemoveCommand
         var binding = OpenVault.RequireBinding(profile, name);
         using var key = binding.Key ?? throw new CommandException($"{binding.Name} has no key in profile {profile.Name}.");
 
-        vault.Terminal.WriteLine(KeyText.RemovalDoesNotRevoke);
+        vault.Terminal.WriteParagraph(KeyText.RemovalDoesNotRevoke);
         vault.Terminal.RequireConsent($"Remove the key of {binding.Name} ({KeyText.Describe(key)}) from profile {profile.Name}?");
 
         string? aboutDefault = null;

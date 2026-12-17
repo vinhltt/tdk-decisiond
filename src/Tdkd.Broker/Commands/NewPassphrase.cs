@@ -25,7 +25,7 @@ internal static class NewPassphrase
             terminal.WriteLine("");
             terminal.WriteSecretLine(passphrase);
             terminal.WriteLine("");
-            terminal.WriteLine("Save it in your password manager or write it on paper now. It is not shown again.");
+            terminal.WriteParagraph("Save it in your password manager or write it on paper now. It is not shown again.");
             ConfirmSaved(
                 terminal,
                 "Type the passphrase to confirm that you saved it: ",
@@ -58,13 +58,13 @@ internal static class NewPassphrase
                 CryptographicOperations.ZeroMemory(typed);
             }
 
-            terminal.WriteLine($"{mismatch} Try again, or press Ctrl-C to stop.");
+            terminal.WriteParagraph($"{mismatch} Try again, or press Ctrl-C to stop.");
         }
     }
 
     private static byte[] Choose(IUserTerminal terminal)
     {
-        terminal.WriteLine(
+        terminal.WriteParagraph(
             "Use six or more random words, or a long random text. Someone who copies the vault can try passphrases for as "
             + "long as they like.");
         while (true)
@@ -75,7 +75,7 @@ internal static class NewPassphrase
             {
                 if (ProblemOf(typed) is { } problem)
                 {
-                    terminal.WriteLine($"{problem} Try again, or press Ctrl-C to stop.");
+                    terminal.WriteParagraph($"{problem} Try again, or press Ctrl-C to stop.");
                     continue;
                 }
 

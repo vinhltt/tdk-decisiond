@@ -270,7 +270,7 @@ public sealed class KeyCommandTests : IDisposable
 
         Assert.Equal(ExitCodes.InvalidUsage, declined.ExitCode);
         Assert.Equal(ExitCodes.Success, provider.ExitCode);
-        Assert.Contains("until you revoke it at its provider", provider.User.Screen);
+        Assert.Contains("until you revoke it at its provider", provider.User.Prose);
         Assert.Contains("openrouter was the default provider of sample-dev, which has none now", provider.Output);
         Assert.Contains("sample-gw stays declared and is called without a key", endpoint.Output);
         Assert.Contains("has no key", again.Error);

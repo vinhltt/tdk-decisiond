@@ -33,7 +33,8 @@ internal static class ModelAllowCommand
             A provider starts without a list, and then every model is allowed. Write each id exactly as the provider does,
             in the same case.
 
-              tdkd-broker model allow sample-1 sample-2 --profile sample-dev --provider openrouter
+              tdkd-broker model allow sample-1 sample-2 --profile sample-dev \
+                --provider openrouter
             """)
         {
             models,

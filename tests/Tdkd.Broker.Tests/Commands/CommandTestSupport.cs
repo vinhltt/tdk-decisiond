@@ -25,6 +25,9 @@ internal sealed class UserAtTerminal : IUserTerminal
     /// <summary>Prompts and lines, without the secrets that were shown on purpose.</summary>
     public string Screen => _screen.ToString();
 
+    /// <summary>The screen as running text, for sentences that were broken into lines.</summary>
+    public string Prose => Screen.ReplaceLineEndings(" ");
+
     /// <summary>Secrets that the command showed to the terminal, in order.</summary>
     public List<string> ShownSecrets { get; } = [];
 

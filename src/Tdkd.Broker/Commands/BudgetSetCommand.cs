@@ -48,8 +48,10 @@ internal static class BudgetSetCommand
 
             The count starts again when you lock the broker.
 
-              tdkd-broker budget set --profile sample-dev --provider openrouter --requests-per-day 200
-              tdkd-broker budget set --profile sample-dev --provider openrouter --input-tokens-per-day none
+              tdkd-broker budget set --profile sample-dev --provider openrouter \
+                --requests-per-day 200
+              tdkd-broker budget set --profile sample-dev --provider openrouter \
+                --input-tokens-per-day none
             """)
         {
             profile,

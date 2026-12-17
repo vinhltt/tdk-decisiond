@@ -43,7 +43,7 @@ internal static class ProfileRemoveCommand
             : $"Profile {name} holds: {string.Join(", ", profile.Bindings.Select(binding => binding.Name))}.");
         if (profile.Bindings.Exists(binding => binding.Key is not null))
         {
-            vault.Terminal.WriteLine(KeyText.RemovalDoesNotRevoke);
+            vault.Terminal.WriteParagraph(KeyText.RemovalDoesNotRevoke);
         }
 
         vault.Terminal.RequireConsent($"Remove profile {name}?");
@@ -62,13 +62,15 @@ internal static class ProfileRemoveCommand
         {
             config.SetDefaultProfile(null);
             vault.Output.WriteLine(
-                $"{name} was the default profile, and there is none now. To choose one: tdkd-broker profile set-default <name>");
+                $"{name} was the default profile, and there is none now. To choose one:{Environment.NewLine}"
+                + "  tdkd-broker profile set-default <name>");
         }
 
         foreach (var project in config.Projects.Where(project => project.Profile == name))
         {
             vault.Output.WriteLine(
-                $"{VisibleText.Of(project.Path)} still uses {name}. To change that: tdkd-broker profile bind <directory> <name>");
+                $"{VisibleText.Of(project.Path)} still uses {name}. To change that:{Environment.NewLine}"
+                + "  tdkd-broker profile bind <directory> <name>");
         }
     }
 }

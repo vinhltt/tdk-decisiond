@@ -1,5 +1,6 @@
 using System.CommandLine;
 using Tdkd.Contracts.Configuration;
+using Tdkd.Contracts.Upstream;
 using Tdkd.Vault.Payload;
 
 namespace Tdkd.Broker.Commands;
@@ -54,20 +55,21 @@ internal static class ProfileAddCommand
         vault.Payload.Profiles.Add(new VaultProfile { Name = name });
         vault.Save();
         vault.Output.WriteLine($"Added profile {name}.");
-        vault.NextStep = $"Next: tdkd-broker key add --profile {name} --provider <provider>";
+        vault.NextStep = $"Next:{Environment.NewLine}  tdkd-broker key add --profile {name} --provider <provider>"
+            + $"{Environment.NewLine}Providers: {string.Join(", ", ProviderNames.All)}";
 
         if (config is { DefaultProfile: null })
         {
             config.SetDefaultProfile(name);
             vault.Output.WriteLine(
-                $"{name} is now the default profile, because it is the first one. To change that: tdkd-broker profile "
-                + "set-default <name>");
+                $"{name} is now the default profile, because it is the first one. To change that:{Environment.NewLine}"
+                + "  tdkd-broker profile set-default <name>");
         }
         else if (config is not null && config.DefaultProfile != name)
         {
             vault.Output.WriteLine(
-                $"The default profile in {configPath} is another one, which the vault does not have. To change that: "
-                + $"tdkd-broker profile set-default {name}");
+                $"The default profile in {configPath} is another one, which the vault does not have. To change that:"
+                + $"{Environment.NewLine}  tdkd-broker profile set-default {name}");
         }
     }
 }

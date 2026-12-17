@@ -7,9 +7,9 @@ namespace Tdkd.Broker.Commands;
 internal static class ProfileBindCommand
 {
     /// <summary>Said by the commands that only change <c>config.json</c> and so never open the vault.</summary>
-    public const string ProfileNotChecked =
-        "This command does not open the vault, so it cannot tell whether that profile exists. To see the profiles: "
-        + "tdkd-broker profile list";
+    public static readonly string ProfileNotChecked =
+        "This command does not open the vault, so it cannot tell whether that profile exists. To see the profiles:"
+        + $"{Environment.NewLine}  tdkd-broker profile list";
 
     public static Command Create(Func<CommandEnvironment> environment)
     {

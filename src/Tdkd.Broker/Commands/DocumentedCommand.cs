@@ -8,6 +8,7 @@ namespace Tdkd.Broker.Commands;
 /// A command with a longer explanation and examples. Its own help shows them at the end; lists of commands show only the
 /// one-line description.
 /// </summary>
+/// <param name="details">Paragraphs, which are wrapped, and indented lines, which are shown as they are.</param>
 internal sealed class DocumentedCommand(string name, string description, string details) : Command(name, description)
 {
     public string Details { get; } = details;
@@ -31,15 +32,39 @@ internal sealed class DocumentedCommand(string name, string description, string 
             {
                 var output = parseResult.InvocationConfiguration.Output;
                 output.WriteLine("Details:");
-                foreach (var line in command.Details.ReplaceLineEndings("\n").Split('\n'))
+                foreach (var line in Layout(command.Details))
                 {
                     output.WriteLine(line.Length == 0 ? "" : $"  {line}");
                 }
 
-                output.WriteLine();
             }
 
             return exitCode;
+        }
+
+        private static IEnumerable<string> Layout(string details)
+        {
+            var paragraph = new List<string>();
+            foreach (var line in details.ReplaceLineEndings("\n").Split('\n').Append(""))
+            {
+                if (line.Length > 0 && line[0] != ' ')
+                {
+                    paragraph.Add(line);
+                    continue;
+                }
+
+                if (paragraph.Count > 0)
+                {
+                    foreach (var wrapped in WrappedText.Lines(string.Join(' ', paragraph)))
+                    {
+                        yield return wrapped;
+                    }
+
+                    paragraph.Clear();
+                }
+
+                yield return line;
+            }
         }
     }
 }

@@ -56,12 +56,12 @@ internal static partial class HelperProgram
     /// <exception cref="OperationCanceledException">The user did not agree.</exception>
     public static void RequireConsent(HelperKey helper, string provider, IUserTerminal terminal)
     {
-        terminal.WriteLine($"Every unlock will run this program as you and take the key of {provider} from its output:");
+        terminal.WriteParagraph($"Every unlock will run this program as you and take the key of {provider} from its output:");
         terminal.WriteLine($"  Program:   {VisibleText.Of(helper.FileName)}");
         terminal.WriteLine($"  SHA-256:   {helper.Sha256}");
         terminal.WriteLine($"  Arguments: {ListOrNone(helper.Arguments.Select(VisibleText.Quoted), " ")}");
         terminal.WriteLine($"  Variables: {ListOrNone(helper.PassedVariables, ", ")}");
-        terminal.WriteLine("When the program changes, for example after an update, unlock refuses it until you add it again.");
+        terminal.WriteParagraph("When the program changes, for example after an update, unlock refuses it until you add it again.");
         terminal.RequireConsent("Let the broker run it?");
     }
 
