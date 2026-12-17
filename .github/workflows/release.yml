@@ -1,12 +1,16 @@
 name: release
 
+# A v* tag makes a release. A run started by hand is always a dry run: it builds the same files as version 0.0.0-dryrun,
+# signs them with a throwaway key and keeps them for one day as a workflow artifact. A dry run uses no secret, because its
+# files signed with the release key would pass every check of a real release.
 on:
   push:
+    branches: [main] # only for release-key-check
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Build everything but publish nothing
+        description: Build everything but publish nothing. A release is made only by a v* tag.
         type: boolean
         default: true
 
@@ -14,8 +18,247 @@ permissions:
   contents: read
 
 jobs:
-  release:
+  # Shows at every merge, and not first at a release, that the stored key is readable and belongs to the committed public key.
+  release-key-check:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - name: Placeholder
-        run: echo "Nothing is released here yet."
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Sign a sample file with the release key and check it with the committed public key
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.TDKD_RELEASE_SIGNING_KEY }}
+        run: |
+          echo "sample" >"$RUNNER_TEMP/sample"
+          (umask 077 && printf '%s\n' "$RELEASE_SIGNING_KEY" >"$RUNNER_TEMP/release-signing-key.pem")
+          eng/ci/sign-checksums.sh "$RUNNER_TEMP/release-signing-key.pem" eng/release-signing-key.pub.pem "$RUNNER_TEMP/sample"
+      - &delete-release-key
+        name: Delete the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release-signing-key.pem"
+
+  plan:
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      dry_run: ${{ steps.version.outputs.dry_run }}
+      private_key_artifact: ${{ steps.private-key.outputs.artifact-id }}
+    steps:
+      - *checkout
+      - name: Decide the version
+        id: version
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: eng/ci/release-version.sh
+      # The programs contain the public key, so the pair must exist before they are built, and the private key is needed again
+      # when all of them are built. It has to travel between jobs as an artifact, which others can download. That is
+      # acceptable only because nothing but the programs of this dry run trusts it; discard-throwaway-key deletes it.
+      - name: Create the throwaway key of this dry run
+        if: steps.version.outputs.dry_run == 'true'
+        run: eng/ci/create-throwaway-key.sh "$RUNNER_TEMP/dry-run-key"
+      - name: Upload the throwaway public key
+        if: steps.version.outputs.dry_run == 'true'
+        uses: &upload-artifact actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dry-run-public-key
+          path: ${{ runner.temp }}/dry-run-key/public.pem
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload the throwaway private key
+        id: private-key
+        if: steps.version.outputs.dry_run == 'true'
+        uses: *upload-artifact
+        with:
+          name: dry-run-private-key
+          path: ${{ runner.temp }}/dry-run-key/private.pem
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    needs: plan
+    name: build (${{ matrix.platform }})
+    strategy:
+      matrix: &platforms
+        include:
+          - { platform: linux-x64, runner: ubuntu-24.04 }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
+          - { platform: osx-arm64, runner: macos-26 }
+          - { platform: osx-x64, runner: macos-26-intel }
+          - { platform: win-x64, runner: windows-2025 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults: &bash
+      run:
+        shell: bash
+    steps:
+      - *checkout
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - &download-public-key
+        name: Download the throwaway public key
+        if: needs.plan.outputs.dry_run == 'true'
+        uses: &download-artifact actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dry-run-public-key
+          path: artifacts/dry-run-key
+      - name: Publish the native programs of a dry run
+        if: needs.plan.outputs.dry_run == 'true'
+        run: eng/ci/publish.sh "${{ matrix.platform }}" --version "${{ needs.plan.outputs.version }}" --public-key artifacts/dry-run-key/public.pem
+      - name: Publish the native programs of a release
+        if: needs.plan.outputs.dry_run == 'false'
+        run: eng/ci/publish.sh "${{ matrix.platform }}" --version "${{ needs.plan.outputs.version }}"
+      - name: Check that the programs are static and run on other distributions
+        if: runner.os == 'Linux'
+        run: eng/ci/check-static-linux.sh "artifacts/${{ matrix.platform }}"
+      - name: Run the end-to-end tests on the native programs
+        run: eng/ci/e2e-test.sh "${{ matrix.platform }}"
+      - name: Upload the native programs
+        uses: *upload-artifact
+        with:
+          name: binaries-${{ matrix.platform }}
+          path: |
+            artifacts/${{ matrix.platform }}/tdkd
+            artifacts/${{ matrix.platform }}/tdkd-broker
+            artifacts/${{ matrix.platform }}/tdkd.exe
+            artifacts/${{ matrix.platform }}/tdkd-broker.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Collect the licenses of the linked software
+        if: matrix.platform == 'linux-x64'
+        run: eng/ci/third-party-licenses.sh artifacts/THIRD-PARTY-LICENSES.txt
+      - name: Upload the licenses
+        if: matrix.platform == 'linux-x64'
+        uses: *upload-artifact
+        with:
+          name: licenses
+          path: artifacts/THIRD-PARTY-LICENSES.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  assemble:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - name: Download the native programs
+        uses: *download-artifact
+        with:
+          pattern: binaries-*
+          path: artifacts/binaries
+      - name: Download the licenses
+        uses: *download-artifact
+        with:
+          name: licenses
+          path: artifacts/licenses
+      - *download-public-key
+      - name: Collect the release files and write their checksums
+        env:
+          PUBLIC_KEY: ${{ needs.plan.outputs.dry_run == 'true' && 'artifacts/dry-run-key/public.pem' || 'eng/release-signing-key.pub.pem' }}
+        run: eng/ci/assemble-release.sh artifacts/binaries artifacts/licenses/THIRD-PARTY-LICENSES.txt "$PUBLIC_KEY" artifacts/release
+      - name: Upload the unsigned release
+        uses: *upload-artifact
+        with:
+          name: unsigned-release
+          path: artifacts/release/
+          if-no-files-found: error
+          # A release waits here for the approval that the release environment may ask for, up to 30 days.
+          retention-days: ${{ needs.plan.outputs.dry_run == 'true' && 1 || 30 }}
+
+  verify:
+    needs: [plan, assemble]
+    name: verify (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix: *platforms
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    defaults: *bash
+    steps:
+      - *checkout
+      - &download-unsigned-release
+        name: Download the unsigned release
+        uses: *download-artifact
+        with:
+          name: unsigned-release
+          path: artifacts/release
+      - name: Check every checksum and the version of the programs
+        run: eng/ci/verify-release.sh artifacts/release "${{ matrix.platform }}" "${{ needs.plan.outputs.version }}"
+
+  finish-dry-run:
+    needs: [plan, verify]
+    if: needs.plan.outputs.dry_run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *download-unsigned-release
+      - *download-public-key
+      - name: Download the throwaway private key
+        uses: *download-artifact
+        with:
+          name: dry-run-private-key
+          path: ${{ runner.temp }}/dry-run-key
+      - name: Sign the checksums with the throwaway key
+        run: |
+          eng/ci/sign-checksums.sh "$RUNNER_TEMP/dry-run-key/private.pem" artifacts/dry-run-key/public.pem artifacts/release/SHA256SUMS
+          cp artifacts/dry-run-key/public.pem artifacts/release/dry-run-public-key.pem
+      - name: Delete the key file
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/dry-run-key"
+      - name: Upload the dry run
+        uses: *upload-artifact
+        with:
+          name: release-dry-run
+          path: artifacts/release/
+          if-no-files-found: error
+          retention-days: 1
+
+  discard-throwaway-key:
+    needs: [plan, finish-dry-run]
+    if: always() && needs.plan.outputs.private_key_artifact != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # to delete the artifact; this job runs no code of the repository
+    steps:
+      - name: Delete the artifact with the throwaway private key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/${{ needs.plan.outputs.private_key_artifact }}"
+
+  publish:
+    needs: [plan, verify]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write # to create the release
+      id-token: write # to sign the attestations
+      attestations: write # to store them
+    steps:
+      - *checkout
+      - *download-unsigned-release
+      - name: Sign the checksums with the release key
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.TDKD_RELEASE_SIGNING_KEY }}
+        run: |
+          (umask 077 && printf '%s\n' "$RELEASE_SIGNING_KEY" >"$RUNNER_TEMP/release-signing-key.pem")
+          eng/ci/sign-checksums.sh "$RUNNER_TEMP/release-signing-key.pem" eng/release-signing-key.pub.pem artifacts/release/SHA256SUMS
+      - *delete-release-key
+      - name: Attest where the programs were built
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: artifacts/release/tdkd*
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: gh release create "v$VERSION" artifacts/release/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "v$VERSION" --generate-notes
