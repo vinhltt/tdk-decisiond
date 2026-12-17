@@ -28,7 +28,8 @@ internal static class ModelRemoveCommand
             "rm",
             "Remove models from the allowlist",
             """
-            Removing the last model leaves an empty list, which refuses every model. It does not allow all of them again.
+            Removing the last model leaves an empty list, which refuses every model. To allow all of them again, use
+            'tdkd-broker model allow --any'.
 
               tdkd-broker model rm sample-1 --profile sample-dev --provider openrouter
             """)

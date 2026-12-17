@@ -11,7 +11,11 @@ internal static class ModelAllowCommand
         var models = new Argument<string[]>("model")
         {
             Description = "Model id to allow",
-            Arity = ArgumentArity.OneOrMore,
+            Arity = ArgumentArity.ZeroOrMore,
+        };
+        var any = new Option<bool>("--any")
+        {
+            Description = "Drop the list, so that every model is allowed again",
         };
         var profile = new Option<string>("--profile")
         {
@@ -35,15 +39,23 @@ internal static class ModelAllowCommand
 
               tdkd-broker model allow sample-1 sample-2 --profile sample-dev \
                 --provider openrouter
+              tdkd-broker model allow --any --profile sample-dev --provider openrouter
             """)
         {
             models,
+            any,
             profile,
             provider,
         };
         command.SetAction((parsed, _) =>
         {
-            var added = parsed.GetRequiredValue(models);
+            var added = parsed.GetValue(models) ?? [];
+            var allowsAny = parsed.GetValue(any);
+            if (allowsAny == added.Length > 0)
+            {
+                throw new CommandException("Name the models to allow, or use --any to allow all of them, but not both.");
+            }
+
             if (!added.All(IsModelId))
             {
                 throw new CommandException(
@@ -54,10 +66,13 @@ internal static class ModelAllowCommand
             {
                 var changed = vault.RequireProfile(parsed.GetRequiredValue(profile));
                 var binding = OpenVault.RequireBinding(changed, parsed.GetRequiredValue(provider));
-                binding.AllowedModels = [.. (binding.AllowedModels ?? []).Union(added, StringComparer.Ordinal)];
+                binding.AllowedModels = allowsAny
+                    ? null
+                    : [.. (binding.AllowedModels ?? []).Union(added, StringComparer.Ordinal)];
                 vault.Save();
-                vault.Output.WriteLine(
-                    $"{binding.Name} in profile {changed.Name} now allows only: {string.Join(", ", binding.AllowedModels)}");
+                vault.Output.WriteLine(binding.AllowedModels is null
+                    ? $"{binding.Name} in profile {changed.Name} now allows every model."
+                    : $"{binding.Name} in profile {changed.Name} now allows only: {string.Join(", ", binding.AllowedModels)}");
             });
         });
         return command;

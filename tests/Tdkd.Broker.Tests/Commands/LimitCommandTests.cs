@@ -39,6 +39,32 @@ public sealed class LimitCommandTests : IDisposable
         Assert.Empty(_world.Read(payload => payload.Profiles[0].Bindings[0].AllowedModels)!);
     }
 
+    [Fact]
+    public async Task The_list_of_models_is_dropped_only_on_request()
+    {
+        _world.WithProfile(CommandWorld.Provider("openrouter", _world.NewSecret()));
+        await ForProviderAsync("model", "allow", "sample-1");
+
+        var reopened = await ForProviderAsync("model", "allow", "--any");
+
+        Assert.Contains("openrouter in profile sample-dev now allows every model", reopened.Output);
+        Assert.Null(_world.Read(payload => payload.Profiles[0].Bindings[0].AllowedModels));
+    }
+
+    [Theory]
+    [InlineData]
+    [InlineData("sample-1", "--any")]
+    public async Task Allowing_models_takes_either_names_or_all_of_them(params string[] arguments)
+    {
+        _world.WithProfile(CommandWorld.Provider("openrouter", _world.NewSecret()));
+
+        var result = await _world.RunAsync(
+            new UserAtTerminal(), ["model", "allow", .. arguments, "--profile", "sample-dev", "--provider", "openrouter"]);
+
+        Assert.Equal(ExitCodes.InvalidUsage, result.ExitCode);
+        Assert.Contains("or use --any to allow all of them, but not both", result.Error);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("sample 1")]
