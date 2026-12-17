@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.sig binary
+
+# These bytes are hashed or signed, so a checkout must never rewrite line endings.
+tests/Tdkd.TestSupport/Fixtures/** -text
+tests/Tdkd.Vault.Tests/Vectors/** -text

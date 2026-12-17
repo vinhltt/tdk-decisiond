@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+
+  <ItemGroup Label="Product">
+    <!-- The only external dependency on the secret path; only Tdkd.Vault may reference it. -->
+    <PackageVersion Include="BouncyCastle.Cryptography" Version="[2.7.0]" />
+    <PackageVersion Include="System.CommandLine" Version="3.0.1" />
+  </ItemGroup>
+
+  <ItemGroup Label="Tests">
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <!-- The variant without Microsoft.Testing.Platform keeps "dotnet test PROJECT" and its FullyQualifiedName filters. -->
+    <PackageVersion Include="xunit.v3.mtp-off" Version="4.0.4" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
+  </ItemGroup>
+</Project>

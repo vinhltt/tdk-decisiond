@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/Tdkd.Contracts/Tdkd.Contracts.csproj" />
+    <ProjectReference Include="../Tdkd.TestSupport/Tdkd.TestSupport.csproj" />
+  </ItemGroup>
+</Project>

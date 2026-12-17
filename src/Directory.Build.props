@@ -1,0 +1,14 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- With event sources the runtime opens a diagnostics socket in /tmp that any process of the same user can talk to. -->
+    <EventSourceSupport>false</EventSourceSupport>
+  </PropertyGroup>
+
+  <!-- By default the SDK would publish for the libc of the build machine and add that RID to the restore, which makes the
+       lock file depend on the machine. -->
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Linux')) and '$(RuntimeIdentifier)' == ''">
+    <PublishRuntimeIdentifier>linux-musl-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</PublishRuntimeIdentifier>
+  </PropertyGroup>
+</Project>

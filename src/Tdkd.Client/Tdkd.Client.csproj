@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>tdkd</AssemblyName>
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Tdkd.Contracts/Tdkd.Contracts.csproj" />
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The skill ships inside the binary, so the installed copy always matches this build's commands. -->
+    <SkillFile Include="../../skills/tdkd/**/*.md" />
+    <EmbeddedResource Include="@(SkillFile)" LogicalName="skills/tdkd/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Tdkd.Client.Tests" />
+  </ItemGroup>
+</Project>

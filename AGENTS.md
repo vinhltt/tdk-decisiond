@@ -17,7 +17,8 @@ Releases ship through GitHub Releases with an install script and a signed `SHA25
   hooks. The binaries implement everything it describes, and it must match the binary's commands, flags and exit codes.
 - Never read, print or log a provider key, vault passphrase or recovery key.
   - Keys move only through paths that do not echo them: stdin, a pty, or `gh secret set NAME < file`.
-  - Leak scans use `grep -rF -f <keyfile> <dir>` and report only the exit code.
+  - Leak scans use `command grep -raF -f <keyfile> <dir>` and report only the exit code. Without `-a`, or through a
+    shell wrapper around `grep`, binary files can be skipped.
 - Tests use throwaway vaults and configs in a temp directory, and `SentinelKey` fake keys unless a test calls a real
   provider.
 - Outside tests, an agent runs only client commands (`tdkd status`, `models`, `decide`, `is`, `choose`, `score`).
@@ -27,10 +28,20 @@ Releases ship through GitHub Releases with an install script and a signed `SHA25
 
 ## Build and test
 
-- Host: .NET SDK 10 without a Native AOT toolchain. Run `dotnet build` and `dotnet test` (non-AOT) on the host.
+- Host: .NET SDK 10 without a Native AOT toolchain. Run `dotnet build tdk-decisiond.slnx -warnaserror` and
+  `dotnet test tdk-decisiond.slnx --filter 'FullyQualifiedName!~E2E'` on the host. Add `-m:1` with SDK 10.0.116, which
+  sometimes crashes on parallel builds.
 - Native AOT publish, `age` interop tests and `gcore` run in the podman rootless dev image (`eng/Containerfile`)
   through `eng/dev.sh <cmd>`, run from the repo root.
 - Do not install toolchains on the host and do not use the Docker daemon.
+- Linux binaries are static musl executables, so no preload library can run inside the process that holds the keys.
+  Publish them with `eng/dev.sh dotnet publish src/Tdkd.<Client|Broker> -c Release -r linux-musl-x64 -o
+  artifacts/linux-x64`. Release assets keep the platform names `linux-x64` and `linux-arm64`.
+- `tests/Tdkd.E2E.Tests` runs against published binaries: set `TDKD_BIN_DIR` to their directory.
+- The `SecurityControl` configuration builds a broker without its protections. It exists only as the negative control of
+  the security tests and is never released.
+- Every project has a lock file. After changing a package or the pinned SDK, run `dotnet restore
+  --force-evaluate` and commit the lock files.
 - Run heavy builds and tests through `ak host gate -- <cmd>` when `ak` is available.
 
 ## Commits

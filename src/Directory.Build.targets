@@ -1,0 +1,13 @@
+<Project>
+  <!-- A fully static program has no dynamic loader, so LD_PRELOAD and LD_LIBRARY_PATH cannot put foreign code into it. The
+       condition is here and not in a .props file because the SDK fills in RuntimeIdentifier only after those. -->
+  <PropertyGroup Condition="'$(PublishAot)' == 'true' and $(RuntimeIdentifier.StartsWith('linux-musl-'))">
+    <StaticExecutable>true</StaticExecutable>
+    <StaticOpenSslLinking>true</StaticOpenSslLinking>
+  </PropertyGroup>
+
+  <!-- Without a loader, libc functions cannot be looked up at run time; they are bound when the program is linked. -->
+  <ItemGroup Condition="'$(StaticExecutable)' == 'true'">
+    <DirectPInvoke Include="libc" />
+  </ItemGroup>
+</Project>

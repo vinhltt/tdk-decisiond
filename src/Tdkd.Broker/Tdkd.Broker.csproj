@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>tdkd-broker</AssemblyName>
+    <PublishAot>true</PublishAot>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!-- Test-only build with the process protections compiled out, to prove that the probes against them work. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'SecurityControl'">
+    <DefineConstants>$(DefineConstants);SECURITY_CONTROL</DefineConstants>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- Public key the update command trusts. A dry run passes the absolute path of its own throwaway key. -->
+    <TdkdReleasePublicKeyFile Condition="'$(TdkdReleasePublicKeyFile)' == ''">$(MSBuildThisFileDirectory)../../eng/release-signing-key.pub.pem</TdkdReleasePublicKeyFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Tdkd.Contracts/Tdkd.Contracts.csproj" />
+    <ProjectReference Include="../Tdkd.Vault/Tdkd.Vault.csproj" />
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(TdkdReleasePublicKeyFile)" LogicalName="release-signing-key.pub.pem" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Tdkd.Broker.Tests" />
+  </ItemGroup>
+
+  <Target Name="CheckReleasePublicKey" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(TdkdReleasePublicKeyFile)')"
+           Text="TdkdReleasePublicKeyFile does not exist: $(TdkdReleasePublicKeyFile). Pass an absolute path." />
+    <Error Condition="$([System.IO.File]::ReadAllText('$(TdkdReleasePublicKeyFile)').Contains('PRIVATE KEY'))"
+           Text="TdkdReleasePublicKeyFile must be a public key, but it holds a private key." />
+  </Target>
+
+  <!-- The compiler only compares timestamps, so it would keep the old key when the property switches to an older file. -->
+  <Target Name="TrackReleasePublicKey" BeforeTargets="CoreCompile" DependsOnTargets="PrepareForBuild">
+    <WriteLinesToFile File="$(IntermediateOutputPath)release-public-key.path" Lines="$(TdkdReleasePublicKeyFile)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <CustomAdditionalCompileInputs Include="$(IntermediateOutputPath)release-public-key.path" />
+      <FileWrites Include="$(IntermediateOutputPath)release-public-key.path" />
+    </ItemGroup>
+  </Target>
+</Project>

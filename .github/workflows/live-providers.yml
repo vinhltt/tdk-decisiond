@@ -1,0 +1,17 @@
+name: live-providers
+
+# Real provider calls run only for code that is already on main, or by hand. They never run for a pull request.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-providers:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Placeholder
+        run: echo "No provider is called here yet."

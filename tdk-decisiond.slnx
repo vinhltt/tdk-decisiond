@@ -1,0 +1,21 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="Release" />
+    <BuildType Name="SecurityControl" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/Tdkd.Contracts/Tdkd.Contracts.csproj" />
+    <Project Path="src/Tdkd.Vault/Tdkd.Vault.csproj" />
+    <Project Path="src/Tdkd.Client/Tdkd.Client.csproj" />
+    <Project Path="src/Tdkd.Broker/Tdkd.Broker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Tdkd.TestSupport/Tdkd.TestSupport.csproj" />
+    <Project Path="tests/Tdkd.Contracts.Tests/Tdkd.Contracts.Tests.csproj" />
+    <Project Path="tests/Tdkd.Vault.Tests/Tdkd.Vault.Tests.csproj" />
+    <Project Path="tests/Tdkd.Client.Tests/Tdkd.Client.Tests.csproj" />
+    <Project Path="tests/Tdkd.Broker.Tests/Tdkd.Broker.Tests.csproj" />
+    <Project Path="tests/Tdkd.E2E.Tests/Tdkd.E2E.Tests.csproj" />
+  </Folder>
+</Solution>

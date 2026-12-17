@@ -1,0 +1,119 @@
+using System.Security.Cryptography;
+using Tdkd.TestSupport;
+using Tdkd.TestSupport.Pty;
+
+namespace Tdkd.Broker.Tests.Terminal;
+
+/// <summary>Runs the broker's prompt in a child process that has a real terminal, or none.</summary>
+public sealed class UserTerminalTests : IDisposable
+{
+    private const string Prompt = "Secret: ";
+    private const string ReadSecret = "read-secret";
+
+    private static readonly string Helper = Path.Combine(AppContext.BaseDirectory, "Tdkd.TestSupport.dll");
+
+    private readonly TemporaryDirectory _directory = new();
+
+    public UserTerminalTests() => Assert.SkipUnless(PtyHarness.IsSupported, "No terminal harness on this system");
+
+    public void Dispose() => _directory.Dispose();
+
+    [Fact]
+    public async Task A_typed_secret_arrives_and_is_never_shown()
+    {
+        var sentinel = SentinelKey.Create();
+
+        var result = await RunHelperAsync([PtyStep.TypeFile(Prompt, sentinel.WriteTo(_directory))]);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains(DigestOf(sentinel.Bytes), result.Screen);
+        Assert.False(sentinel.IsIn(result.Screen), "The terminal showed the secret");
+    }
+
+    [Fact]
+    public async Task The_prompt_uses_the_terminal_when_standard_streams_are_redirected()
+    {
+        var sentinel = SentinelKey.Create();
+
+        var result = await RunHelperAsync(
+            [PtyStep.TypeFile(Prompt, sentinel.WriteTo(_directory))], redirectStandardStreams: true);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains(Prompt, result.Screen);
+        Assert.Equal(DigestOf(sentinel.Bytes), result.StandardOutput.Trim());
+        Assert.Empty(result.StandardError);
+        Assert.False(sentinel.IsIn(result.Screen), "The terminal showed the secret");
+    }
+
+    [Fact]
+    public async Task Without_a_terminal_the_prompt_is_refused()
+    {
+        var result = await NoControllingTerminal.RunAsync(DotnetHost.FileName, [Helper, ReadSecret]);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal("NoTerminalException", result.StandardOutput.Trim());
+    }
+
+    [Theory]
+    [InlineData("\n", "")]
+    [InlineData("a b\tc \n", "a b\tc ")]
+    [InlineData("pässwörd\n", "pässwörd")]
+    [InlineData("typo\u007f\u007fed\n", "tyed")]
+    public async Task The_secret_is_the_typed_line_without_its_end(string typed, string expected)
+    {
+        var result = await RunHelperAsync([PtyStep.TypeText(Prompt, typed)]);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains(DigestOf(System.Text.Encoding.UTF8.GetBytes(expected)), result.Screen);
+    }
+
+    [Theory]
+    [InlineData(4500)] // fits into the kernel's buffer only in part
+    [InlineData(9000)]
+    public async Task A_line_the_kernel_would_cut_off_is_refused(int length)
+    {
+        var result = await RunHelperAsync([PtyStep.TypeText(Prompt, new string('a', length) + "\n")]);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("SecretTooLongException", result.Screen);
+    }
+
+    [Fact]
+    public async Task Ending_the_input_cancels_the_prompt()
+    {
+        var result = await RunHelperAsync([PtyStep.TypeText(Prompt, "\u0004")]);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("OperationCanceledException", result.Screen);
+    }
+
+    [Theory]
+    [InlineData("sample\n")]
+    [InlineData("\u0004")]
+    [InlineData("\u0003")] // Ctrl-C
+    [InlineData("\u001c")] // Ctrl-\
+    [InlineData("\u001asample\n")] // Ctrl-Z, which the prompt ignores
+    public async Task Echo_is_back_on_however_the_prompt_ends(string typed)
+    {
+        // The shell ignores the signals itself, so it can show the terminal settings after the helper is gone.
+        var script = $"trap : INT QUIT; '{DotnetHost.FileName}' '{Helper}' {ReadSecret}; stty -a";
+
+        var result = await PtyHarness.RunAsync(new PtyCommand("/bin/sh", ["-c", script])
+        {
+            Steps = [PtyStep.TypeText(Prompt, typed)],
+        });
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Matches(@"\secho\s", result.Screen);
+        Assert.DoesNotMatch(@"\s-echo\s", result.Screen);
+    }
+
+    private static Task<PtyResult> RunHelperAsync(PtyStep[] steps, bool redirectStandardStreams = false) =>
+        PtyHarness.RunAsync(new PtyCommand(DotnetHost.FileName, [Helper, ReadSecret])
+        {
+            Steps = steps,
+            RedirectStandardStreams = redirectStandardStreams,
+        });
+
+    private static string DigestOf(byte[] secret) => $"sha256:{Convert.ToHexStringLower(SHA256.HashData(secret))}";
+}

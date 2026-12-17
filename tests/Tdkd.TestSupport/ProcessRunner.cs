@@ -1,0 +1,74 @@
+using System.Diagnostics;
+
+namespace Tdkd.TestSupport;
+
+public sealed record ProcessResult(int ExitCode, string StandardOutput, string StandardError);
+
+public sealed record ProcessOptions
+{
+    /// <summary>Added to this process's environment; a null value removes the variable.</summary>
+    public IReadOnlyDictionary<string, string?> Environment { get; init; } = new Dictionary<string, string?>();
+
+    public string? WorkingDirectory { get; init; }
+
+    /// <summary>Text for standard input, which is a pipe that closes after it.</summary>
+    public string StandardInput { get; init; } = "";
+
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(60);
+}
+
+/// <summary>Runs a program with piped standard streams and collects what it printed.</summary>
+public static class ProcessRunner
+{
+    /// <exception cref="TimeoutException">The program did not end in time; it and its children were killed.</exception>
+    public static async Task<ProcessResult> RunAsync(
+        string fileName, IEnumerable<string> arguments, ProcessOptions? options = null)
+    {
+        options ??= new ProcessOptions();
+        var start = new ProcessStartInfo(fileName, arguments)
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = options.WorkingDirectory ?? "",
+        };
+        Apply(options.Environment, start);
+
+        using var process = Process.Start(start)!;
+        using var timeout = new CancellationTokenSource(options.Timeout);
+        try
+        {
+            var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            var error = process.StandardError.ReadToEndAsync(timeout.Token);
+            await WriteInputAsync(process, options.StandardInput, timeout.Token);
+            await process.WaitForExitAsync(timeout.Token);
+            return new ProcessResult(process.ExitCode, await output, await error);
+        }
+        catch (OperationCanceledException)
+        {
+            process.Kill(entireProcessTree: true);
+            throw new TimeoutException($"{Path.GetFileName(fileName)} did not end within {options.Timeout}");
+        }
+    }
+
+    internal static void Apply(IReadOnlyDictionary<string, string?> variables, ProcessStartInfo start)
+    {
+        foreach (var (name, value) in variables)
+        {
+            start.Environment[name] = value;
+        }
+    }
+
+    private static async Task WriteInputAsync(Process process, string input, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await process.StandardInput.WriteAsync(input.AsMemory(), cancellationToken);
+            process.StandardInput.Close();
+        }
+        catch (IOException)
+        {
+            // The program ended without reading its input, which is a normal outcome for a refused command.
+        }
+    }
+}
