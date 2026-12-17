@@ -139,8 +139,18 @@ internal sealed class ServiceMachine : IAsyncDisposable
         return result;
     }
 
+    /// <remarks>
+    /// A machine may set variables for everybody in /etc/environment, and sudo adds them. Some CI images name the folders of
+    /// their own user there, which the agent cannot read.
+    /// </remarks>
     public async Task<ProcessResult> RunAsAgentAsync(params string[] command) =>
-        Remember(await ProcessRunner.RunAsync("sudo", ["-n", "-H", "-u", Agent, "--", .. command], Options));
+        Remember(await ProcessRunner.RunAsync(
+            "sudo",
+            [
+                "-n", "-H", "-u", Agent, "--", "env", "--unset=XDG_CONFIG_HOME", "--unset=XDG_RUNTIME_DIR", "--unset=TDKD_PROFILE",
+                .. command,
+            ],
+            Options));
 
     /// <summary>Runs a command as the user of the tests, who is not on the list of the service.</summary>
     public async Task<ProcessResult> RunAsStrangerAsync(string file, params string[] arguments) =>
