@@ -143,9 +143,9 @@ internal static class UnlockFlow
             }
 
             previous = await RunningBroker.FindAsync(socketPath, environment.HandoverTimeout);
-            var (requested, carried) = ChooseProfiles(session.Payload, options, previous.Status, terminal);
+            var profiles = ChooseProfiles(session.Payload, options, previous.Status, terminal);
 
-            (routes, keys) = LoadKeys(session.Payload, requested, carried, options, terminal);
+            (routes, keys) = LoadKeys(session.Payload, profiles, options, terminal);
             if (OperatingSystem.IsLinux())
             {
                 // When loading fails instead, the process ends.
@@ -194,7 +194,7 @@ internal static class UnlockFlow
     /// What listens on the socket runs as the same user, and that is all that is known about it: an agent could have put it
     /// there to have more profiles unlocked than the user meant to. So its report is a question to the user, never an answer.
     /// </remarks>
-    private static (IReadOnlyList<string> Requested, IReadOnlyList<string> Carried) ChooseProfiles(
+    private static IReadOnlyList<string> ChooseProfiles(
         VaultPayload payload, UnlockOptions options, BrokerStatus? running, IUserTerminal terminal)
     {
         var inVault = payload.Profiles.Select(profile => profile.Name).ToList();
@@ -226,7 +226,7 @@ internal static class UnlockFlow
 
         if (requested.Count > 0 || carried.Count > 0)
         {
-            return (requested, carried);
+            return [.. requested, .. carried];
         }
 
         throw inVault.Count == 0
@@ -239,60 +239,32 @@ internal static class UnlockFlow
         terminal.ReadLine(question).Trim().ToUpperInvariant() is "Y" or "YES";
 
     /// <summary>
-    /// Freezes the routes, shows them, and then loads the key of every binding. A profile the user named must load
-    /// completely. A profile that only the running broker reported is left locked when its key is not available this time.
+    /// Freezes the routes, shows them, and then loads the key of every binding. A profile loads completely or unlock stops,
+    /// also for the profiles that the user agreed to keep: leaving one out would lock it without a decision of the user.
     /// </summary>
     private static (RouteTable Routes, KeyStore Keys) LoadKeys(
-        VaultPayload payload,
-        IReadOnlyList<string> requested,
-        IReadOnlyList<string> carried,
-        UnlockOptions options,
-        IUserTerminal terminal)
+        VaultPayload payload, IReadOnlyList<string> profiles, UnlockOptions options, IUserTerminal terminal)
     {
         var sources = new KeySourceOptions(options.KeyVariables);
-        List<string> names = [.. requested, .. carried];
-        var shown = false;
-        while (true)
+        var routes = RouteTable.Freeze(payload, profiles);
+
+        // Before the first key is loaded, so the user sees where the keys may go while nothing holds one yet.
+        Describe(routes, terminal);
+
+        var keys = new KeyStore();
+        try
         {
-            var routes = RouteTable.Freeze(payload, names);
-            if (!shown)
+            foreach (var profile in routes.Profiles)
             {
-                // Before the first key is loaded, so the user sees where the keys may go while nothing holds one yet.
-                Describe(routes, terminal);
-                shown = true;
+                LoadProfile(payload.FindProfile(profile.Name)!, profile, sources, keys);
             }
 
-            var keys = new KeyStore();
-            string? unavailable = null;
-            try
-            {
-                foreach (var profile in routes.Profiles)
-                {
-                    try
-                    {
-                        LoadProfile(payload.FindProfile(profile.Name)!, profile, sources, keys);
-                    }
-                    catch (KeySourceException) when (carried.Contains(profile.Name))
-                    {
-                        unavailable = profile.Name;
-                        break;
-                    }
-                }
-            }
-            catch
-            {
-                keys.Dispose();
-                throw;
-            }
-
-            if (unavailable is null)
-            {
-                return (routes, keys);
-            }
-
+            return (routes, keys);
+        }
+        catch
+        {
             keys.Dispose();
-            names.Remove(unavailable);
-            terminal.WriteLine($"The key of profile {unavailable} is not available this time, so the profile stays locked.");
+            throw;
         }
     }
 
