@@ -28,9 +28,8 @@ Releases ship through GitHub Releases with an install script and a signed `SHA25
 
 ## Build and test
 
-- Host: .NET SDK 10 without a Native AOT toolchain. Run `dotnet build tdk-decisiond.slnx -warnaserror` and
-  `dotnet test tdk-decisiond.slnx --filter 'FullyQualifiedName!~E2E'` on the host. Add `-m:1` with SDK 10.0.116, which
-  sometimes crashes on parallel builds.
+- Host: exactly the .NET SDK in `global.json`, without a Native AOT toolchain. Run `dotnet build tdk-decisiond.slnx
+  -warnaserror` and `dotnet test tdk-decisiond.slnx --filter 'FullyQualifiedName!~E2E'` on the host.
 - Native AOT publish, `age` interop tests and `gcore` run in the podman rootless dev image (`eng/Containerfile`)
   through `eng/dev.sh <cmd>`, run from the repo root.
 - Do not install toolchains on the host and do not use the Docker daemon.
@@ -43,6 +42,16 @@ Releases ship through GitHub Releases with an install script and a signed `SHA25
 - Every project has a lock file. After changing a package or the pinned SDK, run `dotnet restore
   --force-evaluate` and commit the lock files.
 - Run heavy builds and tests through `ak host gate -- <cmd>` when `ak` is available.
+
+## CI and releases
+
+- `ci.yml` runs on every pull request and on `main`, on native runners for all five released platforms. Its jobs only call
+  scripts in `eng/ci/`. No job of it may read a secret, because the code of a pull request runs there.
+- `live-providers.yml` and `release.yml` read secrets. They never get a pull request trigger.
+- Pin every action to a commit SHA. A test that has to be left out on one system is named in `eng/ci/unit-test.sh` with its
+  reason.
+- `gh workflow run release.yml -f dry_run=true` builds a whole release that is signed with a throwaway key and published
+  nowhere. Only a `v*` tag makes a release.
 
 ## Commits
 
