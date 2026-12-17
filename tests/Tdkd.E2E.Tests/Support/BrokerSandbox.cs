@@ -9,6 +9,9 @@ using Tdkd.TestSupport.Sockets;
 
 namespace Tdkd.E2E.Tests.Support;
 
+/// <param name="Setup">What the command showed, the secrets included.</param>
+internal sealed record GeneratedSecrets(PtyResult Setup, string Passphrase, string RecoveryKey);
+
 /// <summary>
 /// A user of their own for one test: home directory, settings, vault and socket, all in a temporary directory. It runs the
 /// published programs the way that user would and remembers everything they printed.
@@ -120,6 +123,47 @@ internal sealed class BrokerSandbox : IAsyncDisposable
                 PtyStep.TypeText("Create a recovery key? [Y/n] ", "n\n"),
             ]),
         "setup");
+
+    /// <summary>
+    /// Creates a vault with a generated passphrase and a recovery key, and reads both from the terminal like the user does.
+    /// This terminal shows them on purpose, so it is not part of <see cref="Printed"/>.
+    /// </summary>
+    public async Task<GeneratedSecrets> SetUpWithGeneratedSecretsAsync()
+    {
+        var setup = await PtyHarness.RunAsync(new PtyCommand(Broker, ["setup"])
+        {
+            Environment = Environment,
+            RedirectStandardStreams = true,
+            Steps =
+            [
+                PtyStep.TypeText("Generate a strong passphrase for you? [Y/n] ", "\n"),
+                PtyStep.TypeFromScreen(
+                    "Type the passphrase to confirm that you saved it: ", screen => ShownAfter(screen, "Your passphrase:") + "\n"),
+                PtyStep.TypeText("Create a recovery key? [Y/n] ", "\n"),
+                PtyStep.TypeFromScreen(
+                    "characters to confirm that you saved it: ",
+                    screen => ShownAfter(screen, "Your recovery key:")[^6..] + "\n"),
+            ],
+        });
+        AssertSuccess(setup, "setup");
+        return new GeneratedSecrets(
+            setup,
+            ShownAfter(setup.Screen, "Your passphrase:"),
+            ShownAfter(setup.Screen, "Your recovery key:"));
+    }
+
+    /// <summary>The line that stands between two empty lines below a heading.</summary>
+    private static string ShownAfter(string screen, string heading) =>
+        screen[(screen.IndexOf(heading, StringComparison.Ordinal) + heading.Length)..]
+            .Split("\r\n", StringSplitOptions.RemoveEmptyEntries)[0];
+
+    /// <summary>Writes any text to a private file of the test, to be typed with <see cref="PtyStep.TypeFile"/>.</summary>
+    public string FileWith(string text)
+    {
+        var file = TestFile($"text-{Guid.NewGuid():N}");
+        File.WriteAllText(file, text);
+        return file;
+    }
 
     /// <summary>Creates a vault with one profile, <see cref="Profile"/>, and one endpoint in it, <see cref="Endpoint"/>.</summary>
     /// <returns>The key of the endpoint.</returns>
