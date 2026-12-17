@@ -9,7 +9,21 @@ public sealed class HelpTests
 {
     private const int MaxWidth = 80;
 
-    public static TheoryData<string> Documented { get; } = [.. Leaves(BrokerCommandLine.CreateRoot(), "")];
+    /// <summary>Commands that start, stop, install or update the broker. They have their own tests and need no details.</summary>
+    private static readonly string[] OtherGroups = ["unlock", "lock", "provision", "update", "service"];
+
+    public static TheoryData<string> Documented { get; } =
+    [
+        .. Leaves(BrokerCommandLine.CreateRoot(), "").Where(leaf => leaf.Command is DocumentedCommand).Select(leaf => leaf.Name),
+    ];
+
+    [Fact]
+    public void Every_command_for_the_vault_and_the_config_has_details_in_its_help()
+    {
+        Assert.All(
+            Leaves(BrokerCommandLine.CreateRoot(), "").Where(leaf => !OtherGroups.Contains(leaf.Name.Split(' ')[0])),
+            leaf => Assert.True(leaf.Command is DocumentedCommand, leaf.Name));
+    }
 
     [Theory]
     [MemberData(nameof(Documented))]
@@ -44,8 +58,7 @@ public sealed class HelpTests
             root.Parse(example.Split(' ', StringSplitOptions.RemoveEmptyEntries)[1..]).Errors));
     }
 
-    private static IEnumerable<string> Leaves(Command command, string path) => command.Subcommands.SelectMany(child =>
-        child.Subcommands.Count > 0 ? Leaves(child, $"{path}{child.Name} ")
-        : child is DocumentedCommand ? [path + child.Name]
-        : Enumerable.Empty<string>());
+    private static IEnumerable<(string Name, Command Command)> Leaves(Command command, string path) =>
+        command.Subcommands.SelectMany(child =>
+            child.Subcommands.Count > 0 ? Leaves(child, $"{path}{child.Name} ") : [(path + child.Name, child)]);
 }

@@ -165,17 +165,17 @@ internal static class KeyAddCommand
 
     private static void CheckVariable(string option, string name)
     {
+        if (name.Length == 0 || char.IsAsciiDigit(name[0]) || !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
+        {
+            throw new CommandException(
+                $"{option} needs the name of a variable: letters, digits and underscores, not starting with a digit.");
+        }
+
         if (EnvironmentPolicy.IsRefusedKeyVariable(name))
         {
             throw new CommandException(
                 $"{option} names a variable that is refused: it changes how programs load code or where their traffic goes.",
                 ExitCodes.UnsafeEnvironment);
-        }
-
-        if (char.IsAsciiDigit(name[0]) || !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
-        {
-            throw new CommandException(
-                $"{option} needs the name of a variable: letters, digits and underscores, not starting with a digit.");
         }
     }
 

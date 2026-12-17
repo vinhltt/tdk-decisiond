@@ -166,6 +166,17 @@ public sealed class KeyCommandTests : IDisposable
         Assert.Contains(reason, result.Error);
     }
 
+    [Theory]
+    [InlineData("--source", "env", "--key-env", "")]
+    [InlineData("--source", "exec", "--pass-env", "", "--", "/bin/sh")]
+    public async Task An_empty_variable_name_is_explained(params string[] source)
+    {
+        var result = await AddAsync("openrouter", new UserAtTerminal(), source);
+
+        Assert.Equal(ExitCodes.InvalidUsage, result.ExitCode);
+        Assert.Contains("needs the name of a variable", result.Error);
+    }
+
     [Fact]
     public async Task A_key_from_a_variable_stores_only_the_name()
     {

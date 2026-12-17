@@ -43,6 +43,16 @@ public sealed class VaultProtectionTests : IDisposable
 
     public void Dispose() => _world.Dispose();
 
+    [Fact]
+    public void The_lists_above_miss_no_command()
+    {
+        string[] listed = [.. CommandsThatOpenTheVault.Concat(OtherCommands).Select(row => row.Data)];
+
+        Assert.All(
+            HelpTests.Documented,
+            command => Assert.Contains(listed, line => $"{line} ".StartsWith($"{command.Data} ", StringComparison.Ordinal)));
+    }
+
     [Theory]
     [MemberData(nameof(CommandsThatOpenTheVault))]
     [MemberData(nameof(OtherCommands))]
