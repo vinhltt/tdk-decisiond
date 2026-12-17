@@ -1,7 +1,9 @@
 using System.Buffers;
 using System.Net.Http.Headers;
+using System.Net.Mime;
 using System.Security.Authentication;
 using System.Security.Cryptography;
+using System.Text.Unicode;
 using Tdkd.Contracts.Protocol;
 
 namespace Tdkd.Broker.Daemon;
@@ -11,7 +13,8 @@ internal sealed record ForwardCall(string? Profile, string? Binding, string? Met
 
 /// <summary>
 /// What goes back to the client: either the upstream's answer, or an error of the broker's own when <see cref="Error"/> is
-/// set. Only the status, two harmless headers and the body of an upstream answer are passed on.
+/// set. Of an upstream answer, only the status and the body are passed on. The broker writes the headers itself, because a
+/// header could repeat the key as well.
 /// </summary>
 internal sealed record ForwardOutcome
 {
@@ -20,9 +23,10 @@ internal sealed record ForwardOutcome
 
     public int Status { get; init; }
 
-    public string? ContentType { get; init; }
+    public string ContentType { get; init; } = MediaTypeNames.Application.Json;
 
-    public string? RetryAfter { get; init; }
+    /// <summary>Whole seconds that the upstream asks to wait; null when it does not say.</summary>
+    public long? RetryAfter { get; init; }
 
     public byte[] Body { get; init; } = [];
 
@@ -44,7 +48,6 @@ internal sealed class Forwarder(
     TimeProvider clock,
     string version)
 {
-    private const string JsonContentType = "application/json";
     private const string ClientGoneError = "client_gone";
 
     private readonly string _userAgent = $"tdkd-broker/{version}";
@@ -113,10 +116,13 @@ internal sealed class Forwarder(
 
         using var request = new HttpRequestMessage(HttpMethod.Parse(route.Method), route.Target);
         request.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
+
+        // A compressed answer could not be searched for the key.
+        request.Headers.TryAddWithoutValidation("Accept-Encoding", "identity");
         if (sendsBody)
         {
             request.Content = new ByteArrayContent(content);
-            request.Content.Headers.ContentType = new MediaTypeHeaderValue(JsonContentType);
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
         }
 
         // Nothing the client sent besides the body is passed on, so there is no client header to strip.
@@ -148,7 +154,7 @@ internal sealed class Forwarder(
             var usage = tokens is null ? AuditEntry.UsageUnknown : AuditEntry.UsageReported;
 
             // An upstream that repeats the key, for example in an error message, must not hand it to the client.
-            if (binding.KeySource is not null && keys.MayBeIn(binding.Id, answer))
+            if (binding.KeySource is not null && (!IsPlainText(response, answer) || keys.MayBeIn(binding.Id, answer)))
             {
                 CryptographicOperations.ZeroMemory(answer);
                 return Record(call, match, Refused(BrokerErrorCodes.UpstreamResponseWithheld), status, usage, tokens);
@@ -157,8 +163,10 @@ internal sealed class Forwarder(
             var outcome = new ForwardOutcome
             {
                 Status = status,
-                ContentType = response.Content.Headers.ContentType?.ToString() ?? JsonContentType,
-                RetryAfter = response.Headers.TryGetValues("Retry-After", out var values) ? values.FirstOrDefault() : null,
+                ContentType = response.Content.Headers.ContentType?.MediaType is null or MediaTypeNames.Application.Json
+                    ? MediaTypeNames.Application.Json
+                    : MediaTypeNames.Application.Octet,
+                RetryAfter = SecondsToWait(response),
                 Body = answer,
             };
             return Record(call, match, outcome, status, usage, tokens);
@@ -185,6 +193,29 @@ internal sealed class Forwarder(
     }
 
     private static ForwardOutcome Refused(string error) => new() { Error = error };
+
+    /// <summary>
+    /// True when the search for the key can see everything the answer says. It cannot in a compressed body, and neither in
+    /// one whose characters take two or four bytes, which is valid UTF-8 as well but full of zero bytes.
+    /// </summary>
+    private static bool IsPlainText(HttpResponseMessage response, byte[] answer) =>
+        response.Content.Headers.ContentEncoding.All(IsIdentity)
+        && response.Headers.TransferEncoding.All(coding => coding.Value.Equals("chunked", StringComparison.OrdinalIgnoreCase))
+        && Utf8.IsValid(answer)
+        && !answer.Contains((byte)0);
+
+    private static bool IsIdentity(string coding) => coding.Equals("identity", StringComparison.OrdinalIgnoreCase);
+
+    private long? SecondsToWait(HttpResponseMessage response)
+    {
+        var pause = response.Headers.RetryAfter switch
+        {
+            { Delta: { } delta } => delta,
+            { Date: { } date } => date - clock.GetUtcNow(),
+            _ => TimeSpan.Zero,
+        };
+        return pause > TimeSpan.Zero ? (long)Math.Ceiling(pause.TotalSeconds) : null;
+    }
 
     /// <summary>
     /// A route that names its model in the path uses that one. Otherwise the body has to name exactly one model, and with
