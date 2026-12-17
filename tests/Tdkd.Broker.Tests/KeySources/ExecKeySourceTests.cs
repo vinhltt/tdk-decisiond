@@ -14,6 +14,8 @@ public sealed class ExecKeySourceTests : IDisposable
 {
     private const string PrintFile = "read -r key <\"$0\"; printf '%s\\n' \"$key\"";
 
+    private const int BrokenPipeSignal = 13; // SIGPIPE
+
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
 
     private readonly TemporaryDirectory _directory;
@@ -93,7 +95,8 @@ public sealed class ExecKeySourceTests : IDisposable
     public void A_file_that_takes_the_place_of_the_checked_program_is_not_started()
     {
         var path = LinuxProgram.CopyOf(LinuxProgram.Shell, _directory);
-        var impostor = LinuxProgram.CopyOf("/bin/true", _directory, "impostor");
+        var impostor = _directory.PathOf("impostor");
+        File.Copy("/bin/true", impostor);
         using var program = VerifiedProgram.Open(path, LinuxProgram.HashOf(path));
 
         File.Move(impostor, path, overwrite: true);
@@ -156,7 +159,7 @@ public sealed class ExecKeySourceTests : IDisposable
         LinuxProgram.CreateNamedPipe(pipe);
         var text = _directory.PathOf("text");
         File.WriteAllText(text, "sample");
-        var link = _directory.PathOf("link");
+        var link = _directory.PathOf("sh");
         File.CreateSymbolicLink(link, LinuxProgram.Shell);
 
         Assert.Contains("is not a regular file", Refusal(At(_directory.Root)));
@@ -213,7 +216,7 @@ public sealed class ExecKeySourceTests : IDisposable
     }
 
     [Fact]
-    public void The_helper_inherits_no_descriptor_and_has_no_input_no_terminal_and_no_ignored_signals()
+    public void The_helper_inherits_no_descriptor_and_has_no_input_no_terminal_and_the_usual_signals()
     {
         using var file = File.OpenRead("/dev/null");
         var inherited = LinuxProgram.CreateInheritedDescriptor(file);
@@ -230,7 +233,10 @@ public sealed class ExecKeySourceTests : IDisposable
             Assert.StartsWith("0 1 2 []none ", Encoding.ASCII.GetString(descriptors));
             var fields = Encoding.ASCII.GetString(session).Split(' ');
             Assert.Equal((fields[0], fields[0]), (fields[5], fields[6])); // process group and session
-            Assert.Equal("0000000000000000", Encoding.ASCII.GetString(ignored));
+
+            // The runtime ignores broken pipes, and a helper that did too would go on after its output was closed. A shell
+            // may ignore other signals on its own.
+            Assert.Equal(0, Convert.ToInt64(Encoding.ASCII.GetString(ignored), 16) & (1L << (BrokenPipeSignal - 1)));
         }
         finally
         {
@@ -310,7 +316,7 @@ public sealed class ExecKeySourceTests : IDisposable
     private static byte[] Run(VerifiedProgram program, params string[] arguments)
     {
         using var environment = new NativeTextArray([]);
-        using var texts = new NativeTextArray([.. arguments.Prepend("sample").Select(Encoding.UTF8.GetBytes)]);
+        using var texts = new NativeTextArray([.. arguments.Prepend("sh").Select(Encoding.UTF8.GetBytes)]);
         return HelperProcess.ReadKey(program, texts, environment, Patience);
     }
 }

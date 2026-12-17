@@ -35,10 +35,13 @@ internal static class LinuxProgram
 
     public static string HashOf(string file) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)));
 
-    /// <summary>Copies a program of the system to a file that this user owns and may change.</summary>
-    public static string CopyOf(string program, TemporaryDirectory directory, string name = "sample-helper")
+    /// <summary>
+    /// Copies a program of the system to a file that this user owns and may change. The file keeps its name, because some
+    /// systems have one program for all their commands, which goes by the name it is started with.
+    /// </summary>
+    public static string CopyOf(string program, TemporaryDirectory directory)
     {
-        var copy = directory.PathOf(name);
+        var copy = directory.PathOf(Path.GetFileName(program));
         File.Copy(program, copy);
         File.SetUnixFileMode(copy, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return copy;

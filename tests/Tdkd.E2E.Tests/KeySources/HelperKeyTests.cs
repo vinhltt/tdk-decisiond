@@ -61,7 +61,7 @@ public sealed class HelperKeyTests
     {
         await using var world = await UnlockWorld.CreateAsync();
         var key = SentinelKey.Create();
-        var program = world.Directory.PathOf("sample-helper");
+        var program = world.Directory.PathOf("sh");
         File.Copy(Shell, program);
         var helper = Helper("read -r key <\"$0\"; echo \"$key\"; echo \"$key\" >&2; exit 3", [key.WriteTo(world.Directory)], [], program);
         world.CreateVault(helper);
