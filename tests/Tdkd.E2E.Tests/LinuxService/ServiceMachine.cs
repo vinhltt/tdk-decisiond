@@ -69,12 +69,13 @@ internal sealed class ServiceMachine : IAsyncDisposable
     /// Installs the service for the agent and stores one endpoint in its vault, next to a key of a built-in provider.
     /// </summary>
     /// <returns>The machine and the key of the endpoint.</returns>
-    public static async Task<(ServiceMachine Machine, SentinelKey Key)> StartWithEndpointAsync(string origin)
+    public static async Task<(ServiceMachine Machine, SentinelKey Key)> StartWithEndpointAsync(
+        string origin, string? certificateAuthority = null)
     {
         var machine = await StartAsync();
         try
         {
-            return (machine, await machine.SetUpAsync(origin));
+            return (machine, await machine.SetUpAsync(origin, certificateAuthority));
         }
         catch
         {
@@ -83,24 +84,32 @@ internal sealed class ServiceMachine : IAsyncDisposable
         }
     }
 
-    public async Task<SentinelKey> SetUpAsync(string origin)
+    /// <param name="certificateAuthority">Certificate in PEM form that the endpoint is checked against.</param>
+    public async Task<SentinelKey> SetUpAsync(string origin, string? certificateAuthority = null)
     {
         await RequireBrokerAsync(["service", "install", "--user", Agent]);
         await ProvisionAsync(SentinelKey.Create());
-        return await AddEndpointAsync(origin);
+        return await AddEndpointAsync(origin, certificateAuthority);
     }
 
     public Task<PtyResult> ProvisionAsync(SentinelKey key) => RequireBrokerAsync(
         ["provision", "--profile", Profile, "--provider", "openrouter"],
         PtyStep.TypeFile("Key for openrouter (not shown while you type): ", FileWith(key)));
 
-    public async Task<SentinelKey> AddEndpointAsync(string origin)
+    private async Task<SentinelKey> AddEndpointAsync(string origin, string? certificateAuthority)
     {
         var key = SentinelKey.Create();
+        string[] trust = [];
+        if (certificateAuthority is not null)
+        {
+            trust = ["--ca-file", _directory.PathOf("ca.pem")];
+            await File.WriteAllTextAsync(trust[1], certificateAuthority, TestContext.Current.CancellationToken);
+        }
+
         await RequireBrokerAsync(
             [
                 "endpoint", "add", Endpoint, "--profile", Profile, "--origin", origin, "--format", "systemone",
-                "--auth-header", "x-api-key", "--service",
+                "--auth-header", "x-api-key", "--service", .. trust,
             ],
             PtyStep.TypeFile("Enter for none): ", FileWith(key)));
         return key;
@@ -147,6 +156,14 @@ internal sealed class ServiceMachine : IAsyncDisposable
         Assert.True(result.ExitCode == 0, $"{string.Join(' ', command)}: {result.ExitCode}\n{result.StandardError}");
         return result.StandardOutput;
     }
+
+    /// <summary>
+    /// Says whether this machine can encrypt a credential, without asking the program under test. Where it can, the service
+    /// has to keep its identity encrypted.
+    /// </summary>
+    public async Task<bool> CanEncryptAsync() =>
+        (await RunAsRootAsync("sh", "-c", "echo sample | systemd-creds encrypt --name=sample - - | systemd-creds decrypt --name=sample - -"))
+            .StandardOutput.Trim() == "sample";
 
     /// <summary>The agent asks one yes or no question through the service.</summary>
     public Task<ProcessResult> AskAsync() => RunAsAgentAsync(

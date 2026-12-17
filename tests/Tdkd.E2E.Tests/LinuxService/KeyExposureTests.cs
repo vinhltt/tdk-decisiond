@@ -19,10 +19,13 @@ public class KeyExposureTests
         var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
         await using var cleanup = machine;
         var process = await machine.ProcessIdAsync();
+        string[] identity = await machine.CanEncryptAsync()
+            ? [$"{ServiceMachine.Data}/identity.cred", ServiceMachine.Credential]
+            : [$"{ServiceMachine.Data}/identity.key"];
         string[] targets =
         [
-            $"{ServiceMachine.Data}/vault.age", $"{ServiceMachine.Data}/identity.cred", $"{ServiceMachine.Data}/audit.log",
-            $"{ServiceMachine.Data}/budget.json", ServiceMachine.Credential, $"/proc/{process}/environ", $"/proc/{process}/maps",
+            $"{ServiceMachine.Data}/vault.age", $"{ServiceMachine.Data}/audit.log", $"{ServiceMachine.Data}/budget.json",
+            $"/proc/{process}/environ", $"/proc/{process}/maps", .. identity,
         ];
 
         foreach (var target in targets)
@@ -76,8 +79,11 @@ public class KeyExposureTests
         Assert.Empty(LeakScan.FilesWith(copy, key));
         Assert.False(key.IsIn(await machine.JournalAsync()), "The journal holds the key");
         Assert.False(key.IsIn(machine.Printed), "A command showed the key");
-        Assert.DoesNotContain(
-            LeakScan.FilesBelow(copy), file => File.ReadAllText(file).Contains("AGE-SECRET-KEY-", StringComparison.Ordinal));
+        string[] readable = await machine.CanEncryptAsync() ? [] : ["identity.key"];
+        Assert.Equal(
+            readable,
+            LeakScan.FilesBelow(copy)
+                .Where(file => File.ReadAllText(file).Contains("AGE-SECRET-KEY-", StringComparison.Ordinal)).Select(Path.GetFileName));
     }
 
     [Fact]
@@ -106,7 +112,7 @@ public class KeyExposureTests
             name is "HOME" or "USER" or "LOGNAME" or "LANG" or "LC_ALL" or "TERM" or "TZ" or "SUDO_UID"
                 || name.StartsWith("XDG_", StringComparison.Ordinal));
         Assert.Contains(
-            "encrypted with a key of this machine",
+            await machine.CanEncryptAsync() ? "encrypted with a key of this machine" : "in a file that only the service can read",
             (await machine.RunAsAgentAsync(ServiceMachine.Broker, "service", "status")).StandardOutput);
     }
 

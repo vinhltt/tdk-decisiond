@@ -2,6 +2,7 @@ using Tdkd.Contracts;
 using Tdkd.Contracts.Protocol;
 using Tdkd.E2E.Tests.Support;
 using Tdkd.TestSupport;
+using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.E2E.Tests.LinuxService;
 
@@ -28,6 +29,24 @@ public class ServiceUseTests
         Assert.Matches($@"Users:\s+{machine.Agent}\n", service.StandardOutput);
         Assert.Equal(key.Value, Assert.Single(upstream.Requests).Headers["x-api-key"]);
         Assert.False(key.IsIn(machine.Printed), "A command showed the key");
+    }
+
+    [Fact]
+    public async Task The_restrictions_of_the_unit_leave_room_for_a_request_over_TLS()
+    {
+        using var authority = new TestCertificateAuthority();
+        await using var upstream = await FakeUpstream.StartAsync(authority.IssueServerCertificate());
+        upstream.Respond = _ => SystemOne.Noul();
+        var origin = new UriBuilder(upstream.Origin) { Host = "localhost" }.Uri.GetLeftPart(UriPartial.Authority);
+        var (machine, key) = await ServiceMachine.StartWithEndpointAsync(origin, authority.CertificatePem);
+        await using var cleanup = machine;
+        var process = await machine.ProcessIdAsync();
+
+        var answer = await machine.AskAsync();
+
+        Assert.True(answer.ExitCode == ExitCodes.Success, answer.StandardError + await machine.JournalAsync());
+        Assert.Equal(key.Value, Assert.Single(upstream.Requests).Headers["x-api-key"]);
+        Assert.Equal(process, await machine.ProcessIdAsync());
     }
 
     [Fact]

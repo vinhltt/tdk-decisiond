@@ -20,6 +20,11 @@ sudo chmod go-w / /usr /usr/local /usr/local/bin
 # What protects the identity depends on the machine, so the log says what this one has.
 systemctl --version | head -n 1
 echo "Security chip: $(systemd-creds has-tpm2 2>&1 | head -n 1 || true)"
+if echo sample | sudo systemd-creds encrypt --name=sample - - 2>/dev/null | sudo systemd-creds decrypt --name=sample - - >/dev/null 2>&1; then
+  echo "systemd-creds: encrypts on this machine"
+else
+  echo "systemd-creds: cannot encrypt on this machine, so the identity is kept in a file"
+fi
 
 dotnet build tests/Tdkd.E2E.Tests -warnaserror
 
