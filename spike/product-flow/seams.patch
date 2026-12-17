@@ -1,0 +1,1014 @@
+diff --git a/src/Tdkd.Broker/Daemon/BrokerDaemon.cs b/src/Tdkd.Broker/Daemon/BrokerDaemon.cs
+index 4a99d45..645a918 100644
+--- a/src/Tdkd.Broker/Daemon/BrokerDaemon.cs
++++ b/src/Tdkd.Broker/Daemon/BrokerDaemon.cs
+@@ -181,5 +181,5 @@ internal sealed class BrokerDaemon
+         return next(connection);
+     };
+ 
+-    internal static bool IsOwnUser(SocketPeer peer) => OperatingSystem.IsLinux() && peer.UserId == Hardening.LinuxProcess.EffectiveUserId;
++    internal static bool IsOwnUser(SocketPeer peer) => peer.UserId == Hardening.UnixProcess.EffectiveUserId;
+ }
+diff --git a/src/Tdkd.Broker/Daemon/MacSocketPeer.cs b/src/Tdkd.Broker/Daemon/MacSocketPeer.cs
+new file mode 100644
+index 0000000..61aae7f
+--- /dev/null
++++ b/src/Tdkd.Broker/Daemon/MacSocketPeer.cs
+@@ -0,0 +1,52 @@
++using System.Buffers.Binary;
++using System.Net.Sockets;
++using System.Runtime.InteropServices;
++using System.Runtime.Versioning;
++using System.Text;
++
++namespace Tdkd.Broker.Daemon;
++
++/// <summary>How macOS tells who is at the other end of a Unix socket.</summary>
++[SupportedOSPlatform("macos")]
++internal static partial class MacSocketPeer
++{
++    private const int LocalLevel = 0; // SOL_LOCAL
++    private const int PeerCredentials = 1; // LOCAL_PEERCRED: struct xucred { version, uid, ... }
++    private const int PeerProcess = 2; // LOCAL_PEERPID
++    private const int CredentialsSize = 76;
++    private const int CredentialsVersion = 0; // XUCRED_VERSION
++
++    private const int WorkingDirectoryOf = 9; // PROC_PIDVNODEPATHINFO
++    private const int PathInfoSize = 2352; // struct proc_vnodepathinfo
++    private const int PathOffset = 152; // pvi_cdir.vip_path
++    private const int MaxPath = 1024;
++
++    /// <exception cref="SocketException">The other end is gone.</exception>
++    public static SocketPeer? Of(Socket socket)
++    {
++        Span<byte> credentials = stackalloc byte[CredentialsSize];
++        Span<byte> process = stackalloc byte[sizeof(int)];
++        return socket.GetRawSocketOption(LocalLevel, PeerCredentials, credentials) == CredentialsSize
++            && BinaryPrimitives.ReadUInt32LittleEndian(credentials) == CredentialsVersion
++            && socket.GetRawSocketOption(LocalLevel, PeerProcess, process) == sizeof(int)
++                ? new SocketPeer(
++                    BinaryPrimitives.ReadInt32LittleEndian(process), BinaryPrimitives.ReadUInt32LittleEndian(credentials[4..]))
++                : null;
++    }
++
++    public static string? WorkingDirectory(int processId)
++    {
++        var info = new byte[PathInfoSize];
++        if (proc_pidinfo(processId, WorkingDirectoryOf, 0, ref info[0], info.Length) != info.Length)
++        {
++            return null;
++        }
++
++        var path = info.AsSpan(PathOffset, MaxPath);
++        var length = path.IndexOf((byte)0);
++        return length > 0 ? Encoding.UTF8.GetString(path[..length]) : null;
++    }
++
++    [LibraryImport("libc", SetLastError = true)]
++    private static partial int proc_pidinfo(int process, int flavor, ulong argument, ref byte buffer, int size);
++}
+diff --git a/src/Tdkd.Broker/Daemon/SocketPeer.cs b/src/Tdkd.Broker/Daemon/SocketPeer.cs
+index 6a0a6d0..5bae6e4 100644
+--- a/src/Tdkd.Broker/Daemon/SocketPeer.cs
++++ b/src/Tdkd.Broker/Daemon/SocketPeer.cs
+@@ -13,7 +13,7 @@ internal readonly record struct SocketPeer(int ProcessId, uint UserId)
+     /// <summary>Returns null where the kernel cannot be asked; callers treat that as a stranger.</summary>
+     public static SocketPeer? Of(Socket socket)
+     {
+-        if (!OperatingSystem.IsLinux())
++        if (OperatingSystem.IsWindows())
+         {
+             return null;
+         }
+@@ -21,6 +21,11 @@ internal readonly record struct SocketPeer(int ProcessId, uint UserId)
+         Span<byte> peer = stackalloc byte[PeerSize];
+         try
+         {
++            if (OperatingSystem.IsMacOS())
++            {
++                return MacSocketPeer.Of(socket);
++            }
++
+             if (socket.GetRawSocketOption(SocketLevel, PeerOption, peer) != PeerSize)
+             {
+                 return null;
+@@ -38,6 +43,11 @@ internal readonly record struct SocketPeer(int ProcessId, uint UserId)
+     /// <summary>The directory the peer works in, or null when it cannot be read, for example after the peer ended.</summary>
+     public string? WorkingDirectory()
+     {
++        if (OperatingSystem.IsMacOS())
++        {
++            return MacSocketPeer.WorkingDirectory(ProcessId);
++        }
++
+         try
+         {
+             return new FileInfo($"/proc/{ProcessId}/cwd").LinkTarget;
+diff --git a/src/Tdkd.Broker/Daemon/TerminalRelease.cs b/src/Tdkd.Broker/Daemon/TerminalRelease.cs
+index a1a9950..41e1a59 100644
+--- a/src/Tdkd.Broker/Daemon/TerminalRelease.cs
++++ b/src/Tdkd.Broker/Daemon/TerminalRelease.cs
+@@ -23,6 +23,12 @@ internal static partial class TerminalRelease
+     /// </summary>
+     public static void Detach()
+     {
++        if (OperatingSystem.IsMacOS())
++        {
++            tdkd_release_terminal();
++            return;
++        }
++
+         var launcher = tdkd_launcher_descriptor();
+         if (launcher < 0)
+         {
+@@ -82,6 +88,9 @@ internal static partial class TerminalRelease
+     [DllImport("tdkd-early")]
+     private static extern int tdkd_launcher_descriptor();
+ 
++    [DllImport("tdkd-early")]
++    private static extern void tdkd_release_terminal();
++
+     [LibraryImport("libc")]
+     private static partial int setsid();
+ 
+diff --git a/src/Tdkd.Broker/Daemon/UnlockFlow.cs b/src/Tdkd.Broker/Daemon/UnlockFlow.cs
+index e111dc4..0383744 100644
+--- a/src/Tdkd.Broker/Daemon/UnlockFlow.cs
++++ b/src/Tdkd.Broker/Daemon/UnlockFlow.cs
+@@ -97,10 +97,10 @@ internal static class UnlockFlow
+ 
+         var paths = TdkdPaths.For(environment.User);
+         var socketPath = BrokerAddress.ForUser(environment.User).Location;
+-        if (environment.OwnsProcess && OperatingSystem.IsLinux())
++        if (environment.OwnsProcess)
+         {
+             // Before any file or socket exists, so none of them is ever open to another user.
+-            LinuxProcess.CreateFilesForOwnerOnly();
++            UnixProcess.CreateFilesForOwnerOnly();
+         }
+ 
+         var (daemon, audit) = await StartAsync(options, environment, paths, socketPath);
+@@ -146,11 +146,8 @@ internal static class UnlockFlow
+             var profiles = ChooseProfiles(session.Payload, options, previous.Status, terminal);
+ 
+             (routes, keys) = LoadKeys(session.Payload, profiles, options, terminal);
+-            if (OperatingSystem.IsLinux())
+-            {
+-                // When loading fails instead, the process ends.
+-                EnvironBlock.DiscardKeyVariables();
+-            }
++            // When loading fails instead, the process ends.
++            EnvironBlock.DiscardKeyVariables();
+         }
+ 
+         UpstreamClients? clients = null;
+diff --git a/src/Tdkd.Broker/Hardening/EnvironmentPolicy.cs b/src/Tdkd.Broker/Hardening/EnvironmentPolicy.cs
+index 4378be7..36196e2 100644
+--- a/src/Tdkd.Broker/Hardening/EnvironmentPolicy.cs
++++ b/src/Tdkd.Broker/Hardening/EnvironmentPolicy.cs
+@@ -20,7 +20,7 @@ internal static class EnvironmentPolicy
+     ];
+ 
+     /// <summary>Variables that change what code a process loads or how the runtime and OpenSSL behave.</summary>
+-    public static IReadOnlyList<string> RefusedPrefixes { get; } = ["LD_", "DOTNET_", "COMPlus_", "OPENSSL_", "SSL_"];
++    public static IReadOnlyList<string> RefusedPrefixes { get; } = ["LD_", "DYLD_", "DOTNET_", "COMPlus_", "OPENSSL_", "SSL_"];
+ 
+     public static IReadOnlyList<string> RefusedNames { get; } = ["SSLKEYLOGFILE"];
+ 
+diff --git a/src/Tdkd.Broker/Hardening/Linux/EnvironBlock.cs b/src/Tdkd.Broker/Hardening/Linux/EnvironBlock.cs
+index 2befbfd..589e6a8 100644
+--- a/src/Tdkd.Broker/Hardening/Linux/EnvironBlock.cs
++++ b/src/Tdkd.Broker/Hardening/Linux/EnvironBlock.cs
+@@ -14,7 +14,7 @@ namespace Tdkd.Broker.Hardening.Linux;
+ /// them out here until <see cref="DiscardKeyVariables"/> is called. A development build has no constructor: it reads such a variable where it
+ /// is and leaves it there, so it is no place for a real key.
+ /// </remarks>
+-[SupportedOSPlatform("linux")]
++[UnsupportedOSPlatform("windows")]
+ internal static unsafe partial class EnvironBlock
+ {
+     /// <summary>
+diff --git a/src/Tdkd.Broker/Hardening/LinuxProcess.cs b/src/Tdkd.Broker/Hardening/LinuxProcess.cs
+index 1e0e81b..48ee75d 100644
+--- a/src/Tdkd.Broker/Hardening/LinuxProcess.cs
++++ b/src/Tdkd.Broker/Hardening/LinuxProcess.cs
+@@ -9,47 +9,15 @@ internal static partial class LinuxProcess
+ {
+     private const int GetDumpable = 3; // PR_GET_DUMPABLE
+     private const int SetDumpable = 4; // PR_SET_DUMPABLE
+-    private const int CoreLimitResource = 4; // RLIMIT_CORE
+ 
+-    /// <summary>Zero when the process is non-dumpable; negative when the kernel refused to answer.</summary>
+-    public static int Dumpable => prctl(GetDumpable, 0, 0, 0, 0);
+-
+-    /// <summary>The soft core dump limit, or the largest value when it cannot be read, so that a failure is never mistaken for zero.</summary>
+-    public static ulong CoreLimit => getrlimit(CoreLimitResource, out var limit) == 0 ? limit.Soft : ulong.MaxValue;
+-
+-    public static uint EffectiveUserId => geteuid();
++    /// <summary>True when the kernel says that no other process of the same user may read the memory.</summary>
++    public static bool IsMemoryPrivate => prctl(GetDumpable, 0, 0, 0, 0) == 0;
+ 
+     /// <summary>Makes the memory unreadable for other processes of the same user and turns core dumps off.</summary>
+-    public static bool Protect()
+-    {
+-        var noCore = new ResourceLimit { Soft = 0, Hard = 0 };
+-        return prctl(SetDumpable, 0, 0, 0, 0) == 0 && setrlimit(CoreLimitResource, in noCore) == 0;
+-    }
+-
+-    /// <summary>Removes the permissions of group and others from every file and socket the process creates from now on.</summary>
+-    public static void CreateFilesForOwnerOnly() => _ = umask(0b000_111_111);
+-
+-    [StructLayout(LayoutKind.Sequential)]
+-    private struct ResourceLimit
+-    {
+-        public ulong Soft;
+-        public ulong Hard;
+-    }
++    public static bool Protect() => prctl(SetDumpable, 0, 0, 0, 0) == 0 && UnixProcess.DisableCoreDumps();
+ 
+     // prctl is variadic in C. All its arguments are integers, which both supported architectures pass in the same
+     // registers as fixed arguments.
+     [LibraryImport("libc", SetLastError = true)]
+     private static partial int prctl(int option, nuint argument2, nuint argument3, nuint argument4, nuint argument5);
+-
+-    [LibraryImport("libc", SetLastError = true)]
+-    private static partial int getrlimit(int resource, out ResourceLimit limit);
+-
+-    [LibraryImport("libc", SetLastError = true)]
+-    private static partial int setrlimit(int resource, in ResourceLimit limit);
+-
+-    [LibraryImport("libc")]
+-    private static partial uint geteuid();
+-
+-    [LibraryImport("libc")]
+-    private static partial uint umask(uint mask);
+ }
+diff --git a/src/Tdkd.Broker/Hardening/MacProcess.cs b/src/Tdkd.Broker/Hardening/MacProcess.cs
+new file mode 100644
+index 0000000..01d57fa
+--- /dev/null
++++ b/src/Tdkd.Broker/Hardening/MacProcess.cs
+@@ -0,0 +1,25 @@
++using System.Runtime.InteropServices;
++using System.Runtime.Versioning;
++
++namespace Tdkd.Broker.Hardening;
++
++/// <summary>What the kernel says about the protection of this process on macOS.</summary>
++[SupportedOSPlatform("macos")]
++internal static partial class MacProcess
++{
++    private const uint StatusOperation = 0; // CS_OPS_STATUS
++    private const uint AllowsTaskPort = 0x4; // CS_GET_TASK_ALLOW
++    private const uint HardenedRuntime = 0x10000; // CS_RUNTIME
++    private const uint WasDebugged = 0x10000000; // CS_DEBUGGED
++
++    /// <summary>
++    /// True when the signature keeps the memory of this process from others: the hardened runtime is on, nothing in the
++    /// signature lets debuggers in, and no debugger has been attached.
++    /// </summary>
++    public static bool IsMemoryPrivate =>
++        csops(0, StatusOperation, out var flags, sizeof(uint)) == 0
++        && (flags & (HardenedRuntime | AllowsTaskPort | WasDebugged)) == HardenedRuntime;
++
++    [LibraryImport("libc", SetLastError = true)]
++    private static partial int csops(int process, uint operation, out uint flags, nuint size);
++}
+diff --git a/src/Tdkd.Broker/Hardening/Native/NativeHardening.targets b/src/Tdkd.Broker/Hardening/Native/NativeHardening.targets
+index 128f716..4026695 100644
+--- a/src/Tdkd.Broker/Hardening/Native/NativeHardening.targets
++++ b/src/Tdkd.Broker/Hardening/Native/NativeHardening.targets
+@@ -3,20 +3,21 @@
+        same compiler that links the program, so a published broker always carries it. -->
+   <PropertyGroup>
+     <TdkdEarlyHardeningSource>$(MSBuildThisFileDirectory)early-hardening.c</TdkdEarlyHardeningSource>
++    <TdkdEarlyHardeningSource Condition="$(RuntimeIdentifier.StartsWith('osx-'))">$(MSBuildThisFileDirectory)early-hardening-macos.c</TdkdEarlyHardeningSource>
+   </PropertyGroup>
+ 
+   <!-- An object file, not an archive: the linker would drop an archive member that nothing refers to, and with it the
+        constructor. Items are evaluated after every property, so StaticExecutable and IntermediateOutputPath, which the
+        SDK sets after this file is read, already have their final values here. Keep the path equal to
+        TdkdEarlyHardeningObject below. -->
+-  <ItemGroup Condition="'$(StaticExecutable)' == 'true'">
++  <ItemGroup Condition="'$(StaticExecutable)' == 'true' or ('$(PublishAot)' == 'true' and $(RuntimeIdentifier.StartsWith('osx-')))">
+     <NativeLibrary Include="$(MSBuildProjectDirectory)/$(IntermediateOutputPath)native/early-hardening.o" />
+     <DirectPInvoke Include="tdkd-early" />
+   </ItemGroup>
+ 
+   <!-- Tells the managed startup check that the constructor is part of this program. Without the constant, a Linux
+        release build refuses to run. -->
+-  <Target Name="DefineNativeHardening" BeforeTargets="CoreCompile" Condition="'$(StaticExecutable)' == 'true'">
++  <Target Name="DefineNativeHardening" BeforeTargets="CoreCompile" Condition="'$(StaticExecutable)' == 'true' or ('$(PublishAot)' == 'true' and $(RuntimeIdentifier.StartsWith('osx-')))">
+     <PropertyGroup>
+       <DefineConstants>$(DefineConstants);TDKD_NATIVE_HARDENING</DefineConstants>
+     </PropertyGroup>
+@@ -31,19 +32,21 @@
+   <Target Name="CompileEarlyHardening"
+           BeforeTargets="SetupOSSpecificProps;LinkNative"
+           DependsOnTargets="LocateEarlyHardeningObject"
+-          Condition="'$(StaticExecutable)' == 'true'"
++          Condition="'$(StaticExecutable)' == 'true' or ('$(PublishAot)' == 'true' and $(RuntimeIdentifier.StartsWith('osx-')))"
+           Inputs="$(TdkdEarlyHardeningSource);$(MSBuildThisFileFullPath)"
+           Outputs="$(TdkdEarlyHardeningObject)">
+     <PropertyGroup>
+       <TdkdNativeCompiler Condition="'$(TdkdNativeCompiler)' == ''">clang</TdkdNativeCompiler>
+-      <TdkdNativeArchitecture Condition="$(RuntimeIdentifier.EndsWith('-x64'))">x86_64</TdkdNativeArchitecture>
+-      <TdkdNativeArchitecture Condition="$(RuntimeIdentifier.EndsWith('-arm64'))">aarch64</TdkdNativeArchitecture>
++      <TdkdNativeTarget Condition="'$(RuntimeIdentifier)' == 'linux-musl-x64'">x86_64-alpine-linux-musl</TdkdNativeTarget>
++      <TdkdNativeTarget Condition="'$(RuntimeIdentifier)' == 'linux-musl-arm64'">aarch64-alpine-linux-musl</TdkdNativeTarget>
++      <TdkdNativeTarget Condition="'$(RuntimeIdentifier)' == 'osx-x64'">x86_64-apple-macos12.0</TdkdNativeTarget>
++      <TdkdNativeTarget Condition="'$(RuntimeIdentifier)' == 'osx-arm64'">arm64-apple-macos12.0</TdkdNativeTarget>
+       <TdkdNativeDefines Condition="'$(Configuration)' == 'SecurityControl'">-DSECURITY_CONTROL</TdkdNativeDefines>
+     </PropertyGroup>
+-    <Error Condition="'$(TdkdNativeArchitecture)' == ''"
++    <Error Condition="'$(TdkdNativeTarget)' == ''"
+            Text="early-hardening.c is built for linux-musl-x64 and linux-musl-arm64 only, not for $(RuntimeIdentifier)." />
+     <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(TdkdEarlyHardeningObject)'))" />
+-    <Exec Command="&quot;$(TdkdNativeCompiler)&quot; --target=$(TdkdNativeArchitecture)-alpine-linux-musl -c -O2 -fPIE -fstack-protector-strong -Wall -Wextra -Werror $(TdkdNativeDefines) -o &quot;$(TdkdEarlyHardeningObject)&quot; &quot;$(TdkdEarlyHardeningSource)&quot;" />
++    <Exec Command="&quot;$(TdkdNativeCompiler)&quot; --target=$(TdkdNativeTarget) -c -O2 -fPIE -fstack-protector-strong -Wall -Wextra -Werror $(TdkdNativeDefines) -o &quot;$(TdkdEarlyHardeningObject)&quot; &quot;$(TdkdEarlyHardeningSource)&quot;" />
+   </Target>
+ 
+   <!-- A static Linux broker without the object would start unprotected, so the link must not go on without it. -->
+diff --git a/src/Tdkd.Broker/Hardening/Native/early-hardening-macos.c b/src/Tdkd.Broker/Hardening/Native/early-hardening-macos.c
+new file mode 100644
+index 0000000..cf74483
+--- /dev/null
++++ b/src/Tdkd.Broker/Hardening/Native/early-hardening-macos.c
+@@ -0,0 +1,363 @@
++// Linked into the macOS broker. Its constructor runs before the .NET runtime, in the only thread of the process. It
++//   1. refuses debuggers and turns core dumps off;
++//   2. moves the values of the variables named with --key-env out of the environment, and overwrites them there;
++//   3. removes every other environment variable that is not on the allowlist, before the runtime can act on one;
++//   4. for "unlock", starts this program a second time as the daemon and hands it the key values through a pipe.
++//
++// The loader has run before this code. That no foreign library is in the process and that no other process can ask for its
++// task port is the work of the hardened runtime in the signature, which the managed startup check asks the kernel about.
++//
++// A second start and not a plain fork: the frameworks of the system do not support a process that forked and did not exec.
++#include <crt_externs.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <libproc.h>
++#include <signal.h>
++#include <spawn.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <strings.h>
++#include <sys/ptrace.h>
++#include <sys/resource.h>
++#include <sys/stat.h>
++#include <sys/wait.h>
++#include <unistd.h>
++
++#define EXIT_UNSAFE_ENVIRONMENT 65
++#define EXIT_INTERNAL_ERROR 70
++#define MAX_KEY_VARIABLES 32
++#define MAX_KEY_VALUES_SIZE 65536
++
++#define STATUS_PROCESS_PROTECTED 1
++#define STATUS_ENVIRONMENT_SANITIZED 2
++
++#ifdef SECURITY_CONTROL
++static const int protections_enabled = 0;
++#else
++static const int protections_enabled = 1;
++#endif
++
++// Set only for the second start, together with the two pipes at fixed descriptors. Whoever sets it by hand gets a broker
++// that reads keys from its own descriptors, which tells nobody anything.
++#define DAEMON_VARIABLE "TDKD_DAEMON"
++#define KEYS_DESCRIPTOR 3
++#define READY_DESCRIPTOR 4
++
++static const char key_variable_option[] = "--key-env";
++static const char *const allowed_names[] = {
++    "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TERM", "TZ",
++    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
++    "NOTIFY_SOCKET", NULL,
++};
++static const char *const refused_prefixes[] = {"LD_", "DYLD_", "DOTNET_", "COMPlus_", "OPENSSL_", "SSL_", NULL};
++static const char *const refused_names[] = {"SSLKEYLOGFILE", NULL};
++static const char refused_suffix[] = "_PROXY";
++
++static const char *key_variables[MAX_KEY_VARIABLES];
++static int key_variable_count;
++static const char *key_variable_values[MAX_KEY_VARIABLES];
++static char key_values[MAX_KEY_VALUES_SIZE];
++static size_t key_values_size;
++static int early_status;
++static int launcher_descriptor = -1;
++
++struct key_header {
++  uint32_t index;
++  uint32_t size;
++};
++
++static _Noreturn void refuse(const char *message) {
++  ssize_t ignored = write(STDERR_FILENO, message, strlen(message));
++  (void)ignored;
++  _exit(EXIT_UNSAFE_ENVIRONMENT);
++}
++
++static int name_is_refused(const char *name) {
++  size_t length = strlen(name);
++  if (length == 0 || strchr(name, '=') != NULL) return 1;
++  for (const char *const *allowed = allowed_names; *allowed; allowed++)
++    if (strcmp(name, *allowed) == 0) return 1;
++  for (const char *const *prefix = refused_prefixes; *prefix; prefix++)
++    if (strncasecmp(name, *prefix, strlen(*prefix)) == 0) return 1;
++  for (const char *const *refused = refused_names; *refused; refused++)
++    if (strcasecmp(name, *refused) == 0) return 1;
++  size_t suffix = sizeof(refused_suffix) - 1;
++  return length >= suffix && strcasecmp(name + length - suffix, refused_suffix) == 0;
++}
++
++static void add_key_variable(const char *name) {
++  if (protections_enabled && name_is_refused(name))
++    refuse("tdkd-broker: --key-env names a variable no key may come from; loader, runtime, TLS and proxy settings, and "
++           "the variables the broker reads itself, are refused\n");
++  if (key_variable_count == MAX_KEY_VARIABLES) refuse("tdkd-broker: too many --key-env options\n");
++  key_variables[key_variable_count++] = name;
++}
++
++static void collect_key_variables(int argc, const char **argv) {
++  size_t option = sizeof(key_variable_option) - 1;
++  for (int index = 1; index < argc; index++) {
++    const char *argument = argv[index];
++    if (strcmp(argument, "--") == 0) return;
++    if (strncmp(argument, key_variable_option, option) != 0) continue;
++    if (argument[option] == '=' || argument[option] == ':') {
++      add_key_variable(argument + option + 1);
++    } else if (argument[option] == '\0') {
++      if (++index == argc) return;
++      add_key_variable(argv[index]);
++    }
++  }
++}
++
++static int entry_has_name(const char *entry, const char *name) {
++  size_t length = strlen(name);
++  return strncmp(entry, name, length) == 0 && entry[length] == '=';
++}
++
++static int key_variable_index(const char *name) {
++  for (int index = 0; index < key_variable_count; index++)
++    if (strcmp(key_variables[index], name) == 0) return index;
++  return -1;
++}
++
++static int key_variable_index_of_entry(const char *entry) {
++  for (int index = 0; index < key_variable_count; index++)
++    if (entry_has_name(entry, key_variables[index])) return index;
++  return -1;
++}
++
++static void store_key_value(int index, const char *value, size_t size) {
++  if (key_variable_values[index] != NULL) return;
++  if (size > sizeof(key_values) - key_values_size)
++    refuse("tdkd-broker: the values of the variables named with --key-env are too long\n");
++  key_variable_values[index] = memcpy(key_values + key_values_size, value, size);
++  key_values_size += size;
++}
++
++static void take_key_variables(void) {
++  char **environment = *_NSGetEnviron();
++  char **kept = environment;
++  for (char **entry = environment; *entry; entry++) {
++    int index = key_variable_index_of_entry(*entry);
++    if (index < 0) {
++      *kept++ = *entry;
++      continue;
++    }
++    char *value = *entry + strlen(key_variables[index]) + 1;
++    size_t size = strlen(value) + 1;
++    store_key_value(index, value, size);
++    // The kernel shows this memory to other processes as the environment of this one.
++    memset_s(value, size, 0, size);
++  }
++  *kept = NULL;
++}
++
++static void discard_key_values(void) {
++  memset(key_variable_values, 0, sizeof key_variable_values);
++  memset_s(key_values, sizeof key_values, 0, key_values_size);
++  key_values_size = 0;
++}
++
++static void sanitize_environment(void) {
++  char **environment = *_NSGetEnviron();
++  char **kept = environment;
++  for (char **entry = environment; *entry; entry++)
++    for (const char *const *name = allowed_names; *name; name++)
++      if (entry_has_name(*entry, *name)) {
++        *kept++ = *entry;
++        break;
++      }
++  *kept = NULL;
++}
++
++static int write_all(int file, const void *bytes, size_t size) {
++  for (size_t sent = 0; sent < size;) {
++    ssize_t count = write(file, (const char *)bytes + sent, size - sent);
++    if (count < 0 && errno != EINTR) return 0;
++    if (count > 0) sent += (size_t)count;
++  }
++  return 1;
++}
++
++// Returns 1 when everything was read, 0 at the end of the input before the first byte, and -1 otherwise.
++static int read_all(int file, void *bytes, size_t size) {
++  for (size_t got = 0; got < size;) {
++    ssize_t count = read(file, (char *)bytes + got, size - got);
++    if (count < 0 && errno == EINTR) continue;
++    if (count <= 0) return count == 0 && got == 0 ? 0 : -1;
++    got += (size_t)count;
++  }
++  return 1;
++}
++
++static int is_pipe(int file) {
++  struct stat status;
++  return fstat(file, &status) == 0 && S_ISFIFO(status.st_mode);
++}
++
++static void become_daemon(void) {
++  static char value[MAX_KEY_VALUES_SIZE];
++  struct key_header header;
++  int result;
++  if (!is_pipe(KEYS_DESCRIPTOR) || !is_pipe(READY_DESCRIPTOR)) _exit(EXIT_INTERNAL_ERROR);
++  while ((result = read_all(KEYS_DESCRIPTOR, &header, sizeof header)) == 1) {
++    if (header.index >= (uint32_t)key_variable_count || header.size == 0 || header.size > sizeof value ||
++        read_all(KEYS_DESCRIPTOR, value, header.size) != 1 || value[header.size - 1] != '\0')
++      _exit(EXIT_INTERNAL_ERROR);
++    store_key_value((int)header.index, value, header.size);
++    memset_s(value, sizeof value, 0, header.size);
++  }
++  if (result < 0) _exit(EXIT_INTERNAL_ERROR);
++  close(KEYS_DESCRIPTOR);
++  fcntl(READY_DESCRIPTOR, F_SETFD, FD_CLOEXEC);
++  launcher_descriptor = READY_DESCRIPTOR;
++}
++
++static _Noreturn void launch_daemon(const char **argv) {
++  static char marker[] = DAEMON_VARIABLE "=1";
++  char path[PROC_PIDPATHINFO_MAXSIZE];
++  char **environment = *_NSGetEnviron();
++  int keys[2], ready[2], count = 0;
++  while (environment[count]) count++;
++  char **passed = calloc((size_t)count + 2, sizeof *passed);
++  if (passed == NULL || proc_pidpath(getpid(), path, sizeof path) <= 0 || pipe(keys) != 0 || pipe(ready) != 0)
++    _exit(EXIT_INTERNAL_ERROR);
++  memcpy(passed, environment, (size_t)count * sizeof *passed);
++  passed[count] = marker;
++
++  posix_spawn_file_actions_t actions;
++  posix_spawnattr_t attributes;
++  int error = posix_spawn_file_actions_init(&actions);
++  if (error == 0) error = posix_spawnattr_init(&attributes);
++  // Every descriptor that no action names is closed in the daemon. A standard stream that is closed here stays closed.
++  if (error == 0) error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
++  for (int standard = 0; standard <= 2 && error == 0; standard++)
++    if (fcntl(standard, F_GETFD) >= 0) error = posix_spawn_file_actions_addinherit_np(&actions, standard);
++  if (error == 0) error = posix_spawn_file_actions_adddup2(&actions, keys[0], KEYS_DESCRIPTOR);
++  if (error == 0) error = posix_spawn_file_actions_adddup2(&actions, ready[1], READY_DESCRIPTOR);
++  pid_t daemon;
++  if (error == 0) error = posix_spawn(&daemon, path, &actions, &attributes, (char *const *)argv, passed);
++  if (error != 0) _exit(EXIT_INTERNAL_ERROR);
++  close(keys[0]);
++  close(ready[1]);
++
++  // A daemon that ends early must not end this process before it can pass on why.
++  signal(SIGPIPE, SIG_IGN);
++  for (int index = 0; index < key_variable_count; index++) {
++    if (key_variable_values[index] == NULL) continue;
++    struct key_header header = {(uint32_t)index, (uint32_t)strlen(key_variable_values[index]) + 1};
++    if (!write_all(keys[1], &header, sizeof header) || !write_all(keys[1], key_variable_values[index], header.size)) break;
++  }
++  close(keys[1]);
++  discard_key_values();
++  signal(SIGTSTP, SIG_IGN);
++
++  unsigned char byte;
++  if (read_all(ready[0], &byte, 1) == 1) _exit(0);
++  int status;
++  pid_t ended;
++  do {
++    ended = waitpid(daemon, &status, 0);
++  } while (ended < 0 && errno == EINTR);
++  if (ended == daemon && WIFEXITED(status)) _exit(WEXITSTATUS(status));
++  if (ended == daemon && WIFSIGNALED(status)) _exit(128 + WTERMSIG(status));
++  _exit(EXIT_INTERNAL_ERROR);
++}
++
++__attribute__((constructor(101))) static void tdkd_early(int argc, const char **argv) {
++  if (protections_enabled) {
++    struct rlimit no_core = {0, 0};
++    if (ptrace(PT_DENY_ATTACH, 0, 0, 0) == 0 && setrlimit(RLIMIT_CORE, &no_core) == 0)
++      early_status |= STATUS_PROCESS_PROTECTED;
++  }
++
++  int is_unlock = argc > 1 && strcmp(argv[1], "unlock") == 0;
++  int is_daemon = is_unlock && getenv(DAEMON_VARIABLE) != NULL;
++  collect_key_variables(argc, argv);
++  take_key_variables();
++  if (protections_enabled) {
++    sanitize_environment();
++    early_status |= STATUS_ENVIRONMENT_SANITIZED;
++  }
++  unsetenv(DAEMON_VARIABLE);
++
++  if (!is_unlock) {
++    discard_key_values();
++    return;
++  }
++  if (chdir("/") != 0) _exit(EXIT_INTERNAL_ERROR);
++  if (!is_daemon) launch_daemon(argv);
++  discard_key_values();
++  become_daemon();
++}
++
++int tdkd_early_status(void) { return early_status; }
++
++const char *tdkd_key_variable(const char *name) {
++  int index = key_variable_index(name);
++  return index < 0 ? NULL : key_variable_values[index];
++}
++
++void tdkd_discard_key_variables(void) { discard_key_values(); }
++
++// What a descriptor leads to. Pipes have no number in fstat, so the kernel is asked for their addresses.
++struct target {
++  int is_known;
++  uint32_t type;
++  uint64_t first, second;
++};
++
++static struct target target_of(const struct proc_fdinfo *descriptor) {
++  struct target target = {0, descriptor->proc_fdtype, 0, 0};
++  if (descriptor->proc_fdtype == PROX_FDTYPE_PIPE) {
++    struct pipe_fdinfo info;
++    if (proc_pidfdinfo(getpid(), descriptor->proc_fd, PROC_PIDFDPIPEINFO, &info, sizeof info) != (int)sizeof info) return target;
++    target.first = info.pipeinfo.pipe_handle;
++  } else if (descriptor->proc_fdtype == PROX_FDTYPE_VNODE) {
++    struct stat status;
++    if (fstat(descriptor->proc_fd, &status) != 0) return target;
++    target.first = (uint64_t)status.st_dev;
++    target.second = (uint64_t)status.st_ino;
++  } else {
++    return target;
++  }
++  target.is_known = 1;
++  return target;
++}
++
++static void replace_standard_streams(int nothing) {
++  struct proc_fdinfo descriptors[1024];
++  struct target standard[3];
++  memset(standard, 0, sizeof standard);
++  int size = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, descriptors, sizeof descriptors);
++  int count = size <= 0 ? 0 : size / (int)sizeof *descriptors;
++  for (int index = 0; index < count; index++)
++    if (descriptors[index].proc_fd <= 2) standard[descriptors[index].proc_fd] = target_of(&descriptors[index]);
++  for (int index = 0; index < count; index++) {
++    if (descriptors[index].proc_fd <= 2 || descriptors[index].proc_fd == nothing) continue;
++    struct target target = target_of(&descriptors[index]);
++    for (int stream = 0; stream <= 2; stream++)
++      if (target.is_known && standard[stream].is_known && target.type == standard[stream].type &&
++          target.first == standard[stream].first && target.second == standard[stream].second) {
++        dup2(nothing, descriptors[index].proc_fd);
++        fcntl(descriptors[index].proc_fd, F_SETFD, FD_CLOEXEC);
++        break;
++      }
++  }
++  for (int stream = 0; stream <= 2; stream++) dup2(nothing, stream);
++}
++
++// Leaves the terminal's session, points the standard streams at nothing, and only then tells the launcher.
++void tdkd_release_terminal(void) {
++  if (launcher_descriptor < 0) return;
++  setsid();
++  int nothing = open("/dev/null", O_RDWR | O_CLOEXEC);
++  if (nothing >= 0) {
++    replace_standard_streams(nothing);
++    if (nothing > 2) close(nothing);
++  }
++  unsigned char byte = 1;
++  write_all(launcher_descriptor, &byte, 1);
++  close(launcher_descriptor);
++  launcher_descriptor = -1;
++}
+diff --git a/src/Tdkd.Broker/Hardening/Native/early-hardening.c b/src/Tdkd.Broker/Hardening/Native/early-hardening.c
+index acc6736..031e840 100644
+--- a/src/Tdkd.Broker/Hardening/Native/early-hardening.c
++++ b/src/Tdkd.Broker/Hardening/Native/early-hardening.c
+@@ -52,7 +52,7 @@ static const char *const allowed_names[] = {
+ // A key may come from a variable named with --key-env, but never from one of these: each changes what code the process
+ // loads or where its traffic goes. The allowlist is refused as well, because those variables stay in the environment. Keep
+ // both lists equal to EnvironmentPolicy.
+-static const char *const refused_prefixes[] = {"LD_", "DOTNET_", "COMPlus_", "OPENSSL_", "SSL_", NULL};
++static const char *const refused_prefixes[] = {"LD_", "DYLD_", "DOTNET_", "COMPlus_", "OPENSSL_", "SSL_", NULL};
+ static const char *const refused_names[] = {"SSLKEYLOGFILE", NULL};
+ static const char refused_suffix[] = "_PROXY";
+ 
+diff --git a/src/Tdkd.Broker/Hardening/ProcessHardening.cs b/src/Tdkd.Broker/Hardening/ProcessHardening.cs
+index ab4a992..e1647da 100644
+--- a/src/Tdkd.Broker/Hardening/ProcessHardening.cs
++++ b/src/Tdkd.Broker/Hardening/ProcessHardening.cs
+@@ -20,8 +20,8 @@ internal static partial class ProcessHardening
+     public static void ApplyAtStartup()
+     {
+ #if !SECURITY_CONTROL
+-        // Windows and macOS get their own protection; this build has none for them yet.
+-        if (!OperatingSystem.IsLinux())
++        // Windows gets its own protection; this build has none for it yet.
++        if (OperatingSystem.IsWindows())
+         {
+             return;
+         }
+@@ -42,11 +42,11 @@ internal static partial class ProcessHardening
+     /// <exception cref="UnsafeEnvironmentException">A protection is missing. The message never holds a variable's value.</exception>
+     public static void Check(ProcessState state)
+     {
+-        if (!state.Early.HasFlag(EarlyProtection.ProcessProtected) || state.Dumpable != 0 || state.CoreLimit != 0)
++        if (!state.Early.HasFlag(EarlyProtection.ProcessProtected) || !state.IsMemoryPrivate || state.CoreLimit != 0)
+         {
+             throw new UnsafeEnvironmentException(
+                 "The process could not be protected against memory reads and core dumps, so it will not hold keys. "
+-                + "On Linux, use the released static program.");
++                + "Use the released program.");
+         }
+ 
+         var keyVariables = EnvironmentPolicy.KeyVariablesNamedBy(state.Arguments);
+@@ -93,19 +93,23 @@ internal static partial class ProcessHardening
+         [.. Environment.GetEnvironmentVariables().Keys.Cast<string>()];
+ 
+ #if !SECURITY_CONTROL
+-    [SupportedOSPlatform("linux")]
++    [UnsupportedOSPlatform("windows")]
+     private static ProcessState ReadState()
+     {
+         var early = ReadEarlyProtection();
+         return new ProcessState(
+             early,
+-            LinuxProcess.Dumpable,
+-            LinuxProcess.CoreLimit,
++            IsMemoryPrivate,
++            UnixProcess.CoreLimit,
+             CurrentVariableNames(),
+             [.. Environment.GetCommandLineArgs().Skip(1)]);
+     }
+ 
+ #if TDKD_NATIVE_HARDENING
++    [UnsupportedOSPlatform("windows")]
++    private static bool IsMemoryPrivate =>
++        OperatingSystem.IsMacOS() ? MacProcess.IsMemoryPrivate : OperatingSystem.IsLinux() && LinuxProcess.IsMemoryPrivate;
++
+     private static EarlyProtection ReadEarlyProtection() => (EarlyProtection)tdkd_early_status();
+ 
+     [DllImport("tdkd-early")]
+@@ -116,10 +120,11 @@ internal static partial class ProcessHardening
+     /// is later than a release does, so that the commands can be run and tested from a build tree. Variables of the
+     /// development tools are dropped; whatever they changed in the runtime has already happened.
+     /// </summary>
+-    [SupportedOSPlatform("linux")]
++    [UnsupportedOSPlatform("windows")]
+     private static EarlyProtection ReadEarlyProtection()
+     {
+-        var early = LinuxProcess.Protect() ? EarlyProtection.ProcessProtected : EarlyProtection.None;
++        var isProtected = OperatingSystem.IsLinux() ? LinuxProcess.Protect() : UnixProcess.DisableCoreDumps();
++        var early = isProtected ? EarlyProtection.ProcessProtected : EarlyProtection.None;
+         var keyVariables = EnvironmentPolicy.KeyVariablesNamedBy([.. Environment.GetCommandLineArgs().Skip(1)]);
+         foreach (var name in EnvironmentPolicy.UnexpectedNames(CurrentVariableNames(), keyVariables))
+         {
+@@ -128,9 +133,15 @@ internal static partial class ProcessHardening
+ 
+         return early | EarlyProtection.EnvironmentSanitized;
+     }
++
++    /// <summary>On macOS the signature of the released program decides, which a build tree does not have.</summary>
++    [UnsupportedOSPlatform("windows")]
++    private static bool IsMemoryPrivate => !OperatingSystem.IsLinux() || LinuxProcess.IsMemoryPrivate;
+ #else
+     // A release build that was not linked as the static program has no startup protection, and it says so by refusing.
+     private static EarlyProtection ReadEarlyProtection() => EarlyProtection.None;
++
++    private static bool IsMemoryPrivate => false;
+ #endif
+ #endif
+ }
+diff --git a/src/Tdkd.Broker/Hardening/ProcessState.cs b/src/Tdkd.Broker/Hardening/ProcessState.cs
+index b64b27b..be257be 100644
+--- a/src/Tdkd.Broker/Hardening/ProcessState.cs
++++ b/src/Tdkd.Broker/Hardening/ProcessState.cs
+@@ -16,13 +16,13 @@ internal enum EarlyProtection
+ }
+ 
+ /// <summary>The facts the startup check looks at, gathered from the kernel and not from the constructor's word alone.</summary>
+-/// <param name="Dumpable">Result of <c>prctl(PR_GET_DUMPABLE)</c>; zero when no other process may read the memory.</param>
++/// <param name="IsMemoryPrivate">The kernel says that no other process of the same user may read the memory.</param>
+ /// <param name="CoreLimit">Soft limit for the size of a core dump.</param>
+ /// <param name="VariableNames">Names of all environment variables of the process.</param>
+ /// <param name="Arguments">The command line without the program name.</param>
+ internal sealed record ProcessState(
+     EarlyProtection Early,
+-    int Dumpable,
++    bool IsMemoryPrivate,
+     ulong CoreLimit,
+     IReadOnlyCollection<string> VariableNames,
+     IReadOnlyList<string> Arguments);
+diff --git a/src/Tdkd.Broker/Hardening/UnixProcess.cs b/src/Tdkd.Broker/Hardening/UnixProcess.cs
+new file mode 100644
+index 0000000..45ca27f
+--- /dev/null
++++ b/src/Tdkd.Broker/Hardening/UnixProcess.cs
+@@ -0,0 +1,44 @@
++using System.Runtime.InteropServices;
++using System.Runtime.Versioning;
++
++namespace Tdkd.Broker.Hardening;
++
++/// <summary>The C library calls about this process that are the same on Linux and macOS.</summary>
++[UnsupportedOSPlatform("windows")]
++internal static partial class UnixProcess
++{
++    private const int CoreLimitResource = 4; // RLIMIT_CORE on both systems
++
++    public static uint EffectiveUserId => geteuid();
++
++    /// <summary>The soft core dump limit, or the largest value when it cannot be read, so that a failure is never mistaken for zero.</summary>
++    public static ulong CoreLimit => getrlimit(CoreLimitResource, out var limit) == 0 ? limit.Soft : ulong.MaxValue;
++
++    public static bool DisableCoreDumps()
++    {
++        var noCore = new ResourceLimit { Soft = 0, Hard = 0 };
++        return setrlimit(CoreLimitResource, in noCore) == 0;
++    }
++
++    /// <summary>Removes the permissions of group and others from every file and socket the process creates from now on.</summary>
++    public static void CreateFilesForOwnerOnly() => _ = umask(0b000_111_111);
++
++    [StructLayout(LayoutKind.Sequential)]
++    private struct ResourceLimit
++    {
++        public ulong Soft;
++        public ulong Hard;
++    }
++
++    [LibraryImport("libc", SetLastError = true)]
++    private static partial int getrlimit(int resource, out ResourceLimit limit);
++
++    [LibraryImport("libc", SetLastError = true)]
++    private static partial int setrlimit(int resource, in ResourceLimit limit);
++
++    [LibraryImport("libc")]
++    private static partial uint geteuid();
++
++    [LibraryImport("libc")]
++    private static partial uint umask(uint mask);
++}
+diff --git a/src/Tdkd.Broker/KeySources/EnvKeySource.cs b/src/Tdkd.Broker/KeySources/EnvKeySource.cs
+index e3511af..a42526e 100644
+--- a/src/Tdkd.Broker/KeySources/EnvKeySource.cs
++++ b/src/Tdkd.Broker/KeySources/EnvKeySource.cs
+@@ -23,7 +23,7 @@ internal sealed class EnvKeySource(KeySourceOptions options) : IKeySource
+             throw new KeySourceException($"The vault names no environment variable for {binding.Name}");
+         }
+ 
+-        if (!OperatingSystem.IsLinux())
++        if (OperatingSystem.IsWindows())
+         {
+             throw new KeySourceException($"{binding.Name}: keys from environment variables are not supported on this system yet");
+         }
+diff --git a/src/Tdkd.Broker/KeySources/Helper/VerifiedProgram.cs b/src/Tdkd.Broker/KeySources/Helper/VerifiedProgram.cs
+index 534ee8e..d2f11f6 100644
+--- a/src/Tdkd.Broker/KeySources/Helper/VerifiedProgram.cs
++++ b/src/Tdkd.Broker/KeySources/Helper/VerifiedProgram.cs
+@@ -100,7 +100,7 @@ internal sealed class VerifiedProgram : IDisposable
+         }
+ 
+         // Only the owner gets a lease. A program of the system belongs to root, and then this user cannot write to it either.
+-        if (status.Owner == LinuxProcess.EffectiveUserId
++        if (status.Owner == UnixProcess.EffectiveUserId
+             || HelperLibC.access(DescriptorPath(_file), HelperLibC.MayWrite) == 0)
+         {
+             throw new HelperException(
+diff --git a/tests/Tdkd.Broker.Tests/Commands/FirstUseTests.cs b/tests/Tdkd.Broker.Tests/Commands/FirstUseTests.cs
+index b9d1885..84174f5 100644
+--- a/tests/Tdkd.Broker.Tests/Commands/FirstUseTests.cs
++++ b/tests/Tdkd.Broker.Tests/Commands/FirstUseTests.cs
+@@ -15,7 +15,7 @@ public sealed class FirstUseTests
+     [Fact]
+     public async Task From_setup_to_lock_the_upstream_gets_the_key_and_nothing_else_shows_it()
+     {
+-        Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker serves only on Linux yet");
++        Assert.SkipWhen(OperatingSystem.IsWindows(), "The broker serves only on Linux yet");
+         await using var upstream = await FakeUpstream.StartAsync();
+         upstream.Respond = _ => new FakeResponse(200, """{"answers":{},"usage":{"input_tokens":7}}""");
+         using var world = new CommandWorld();
+@@ -54,7 +54,7 @@ public sealed class FirstUseTests
+     [Fact]
+     public async Task A_change_while_the_broker_runs_counts_only_after_the_next_unlock()
+     {
+-        Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker serves only on Linux yet");
++        Assert.SkipWhen(OperatingSystem.IsWindows(), "The broker serves only on Linux yet");
+         await using var upstream = await FakeUpstream.StartAsync();
+         using var world = new CommandWorld();
+         var (first, second) = (world.NewSecret(), world.NewSecret());
+diff --git a/tests/Tdkd.Broker.Tests/Daemon/BrokerLifecycleTests.cs b/tests/Tdkd.Broker.Tests/Daemon/BrokerLifecycleTests.cs
+index 11939a5..2fd7bca 100644
+--- a/tests/Tdkd.Broker.Tests/Daemon/BrokerLifecycleTests.cs
++++ b/tests/Tdkd.Broker.Tests/Daemon/BrokerLifecycleTests.cs
+@@ -14,7 +14,7 @@ public sealed class BrokerLifecycleTests
+     private const UnixFileMode OwnerOnlyFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+     private const UnixFileMode OwnerOnlyDirectory = OwnerOnlyFile | UnixFileMode.UserExecute;
+ 
+-    public BrokerLifecycleTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
++    public BrokerLifecycleTests() => Assert.SkipWhen(OperatingSystem.IsWindows(), "The broker socket is checked on Linux");
+ 
+     [Fact]
+     public async Task Unlock_serves_until_lock_and_leaves_nothing_behind()
+diff --git a/tests/Tdkd.Broker.Tests/Daemon/ForwardingTests.cs b/tests/Tdkd.Broker.Tests/Daemon/ForwardingTests.cs
+index 061b4fe..25752bf 100644
+--- a/tests/Tdkd.Broker.Tests/Daemon/ForwardingTests.cs
++++ b/tests/Tdkd.Broker.Tests/Daemon/ForwardingTests.cs
+@@ -12,7 +12,7 @@ namespace Tdkd.Broker.Tests.Daemon;
+ [UnsupportedOSPlatform("windows")]
+ public sealed class ForwardingTests
+ {
+-    public ForwardingTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
++    public ForwardingTests() => Assert.SkipWhen(OperatingSystem.IsWindows(), "The broker socket is checked on Linux");
+ 
+     [Fact]
+     public async Task The_upstream_request_carries_the_body_and_the_real_key_and_nothing_else_of_the_client()
+@@ -444,7 +444,7 @@ public sealed class ForwardingTests
+     [SupportedOSPlatform("linux")]
+     public void Only_the_user_who_runs_the_broker_is_admitted()
+     {
+-        var own = Tdkd.Broker.Hardening.LinuxProcess.EffectiveUserId;
++        var own = Tdkd.Broker.Hardening.UnixProcess.EffectiveUserId;
+ 
+         Assert.True(BrokerDaemon.IsOwnUser(new SocketPeer(Environment.ProcessId, own)));
+         Assert.False(BrokerDaemon.IsOwnUser(new SocketPeer(Environment.ProcessId, own + 1)));
+diff --git a/tests/Tdkd.Broker.Tests/Daemon/UnlockTests.cs b/tests/Tdkd.Broker.Tests/Daemon/UnlockTests.cs
+index 9a488ff..335c4b7 100644
+--- a/tests/Tdkd.Broker.Tests/Daemon/UnlockTests.cs
++++ b/tests/Tdkd.Broker.Tests/Daemon/UnlockTests.cs
+@@ -22,7 +22,7 @@ public sealed class UnlockTests
+ {
+     private static readonly UnlockOptions NoOptions = new([], false, []);
+ 
+-    public UnlockTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
++    public UnlockTests() => Assert.SkipWhen(OperatingSystem.IsWindows(), "The broker socket is checked on Linux");
+ 
+     [Fact]
+     public async Task The_user_sees_where_each_key_may_go_before_the_broker_serves()
+diff --git a/tests/Tdkd.Broker.Tests/Hardening/ProcessHardeningTests.cs b/tests/Tdkd.Broker.Tests/Hardening/ProcessHardeningTests.cs
+index 4476e9a..80169c2 100644
+--- a/tests/Tdkd.Broker.Tests/Hardening/ProcessHardeningTests.cs
++++ b/tests/Tdkd.Broker.Tests/Hardening/ProcessHardeningTests.cs
+@@ -7,7 +7,7 @@ public class ProcessHardeningTests
+ {
+     private static readonly ProcessState Protected = new(
+         EarlyProtection.Complete,
+-        Dumpable: 0,
++        IsMemoryPrivate: true,
+         CoreLimit: 0,
+         VariableNames: ["HOME", "TERM", "XDG_RUNTIME_DIR"],
+         Arguments: ["unlock", "--all"]);
+@@ -26,8 +26,7 @@ public class ProcessHardeningTests
+     [Fact]
+     public void A_dumpable_process_is_refused()
+     {
+-        Assert.Throws<UnsafeEnvironmentException>(() => ProcessHardening.Check(Protected with { Dumpable = 1 }));
+-        Assert.Throws<UnsafeEnvironmentException>(() => ProcessHardening.Check(Protected with { Dumpable = -1 }));
++        Assert.Throws<UnsafeEnvironmentException>(() => ProcessHardening.Check(Protected with { IsMemoryPrivate = false }));
+     }
+ 
+     [Fact]
+diff --git a/tests/Tdkd.Broker.Tests/KeySources/EnvKeySourceTests.cs b/tests/Tdkd.Broker.Tests/KeySources/EnvKeySourceTests.cs
+index c6cb4c7..a6da558 100644
+--- a/tests/Tdkd.Broker.Tests/KeySources/EnvKeySourceTests.cs
++++ b/tests/Tdkd.Broker.Tests/KeySources/EnvKeySourceTests.cs
+@@ -12,7 +12,7 @@ namespace Tdkd.Broker.Tests.KeySources;
+ public sealed class EnvKeySourceTests
+ {
+     public EnvKeySourceTests() =>
+-        Assert.SkipUnless(OperatingSystem.IsLinux(), "Keys from environment variables are implemented for Linux");
++        Assert.SkipWhen(OperatingSystem.IsWindows(), "Keys from environment variables are implemented for Linux");
+ 
+     [Fact]
+     public void The_key_is_the_value_of_the_variable_every_time_it_is_asked_for()
+diff --git a/tests/Tdkd.Broker.Tests/KeySources/UnlockTests.cs b/tests/Tdkd.Broker.Tests/KeySources/UnlockTests.cs
+index 78632a4..1ab3146 100644
+--- a/tests/Tdkd.Broker.Tests/KeySources/UnlockTests.cs
++++ b/tests/Tdkd.Broker.Tests/KeySources/UnlockTests.cs
+@@ -11,7 +11,7 @@ namespace Tdkd.Broker.Tests.KeySources;
+ [SupportedOSPlatform("linux")]
+ public sealed class UnlockTests
+ {
+-    public UnlockTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
++    public UnlockTests() => Assert.SkipWhen(OperatingSystem.IsWindows(), "The broker socket is checked on Linux");
+ 
+     [Fact]
+     public async Task A_profile_the_user_agreed_to_keep_is_never_left_out_because_its_variable_is_missing()

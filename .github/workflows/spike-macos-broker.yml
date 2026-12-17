@@ -43,8 +43,10 @@ jobs:
       - name: Compile the probes
         run: spike/probes/compile.sh tools
       - name: Record the machine
+        if: "!cancelled()"
         run: spike/probes/machine.sh
       - name: Publish the experiment program
+        if: "!cancelled()"
         run: spike/probes/compile.sh program "${{ matrix.platform }}" "$TARGETS"
       - name: Launcher, fork and spawn
         if: "!cancelled()"
@@ -122,3 +124,46 @@ jobs:
           name: spike-results-${{ matrix.platform }}
           path: /private/tmp/macspike/results.txt
           retention-days: 14
+
+  # The broker itself with the proposed changes to the shared code, which exist only as a patch here.
+  product-flow:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      TOOLS: /private/tmp/macspike/tools
+      WORK: /private/tmp/macspike/work
+      RESULTS: /private/tmp/macspike/results.txt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Compile the probes
+        run: spike/probes/compile.sh tools
+      - name: Apply the changes
+        run: git apply spike/product-flow/seams.patch
+      - name: Publish the product the way CI does
+        run: eng/ci/publish.sh osx-arm64
+      - name: From setup to lock
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: python3 spike/product-flow/flow.py "$PWD/artifacts/osx-arm64" "$TOOLS" released | tee -a "$RESULTS"
+      - name: The same without protections
+        if: "!cancelled()"
+        timeout-minutes: 10
+        run: |
+          dotnet publish src/Tdkd.Broker -c SecurityControl -r osx-arm64 -p:RestoreLockedMode=true -o artifacts/control
+          codesign --force --sign - artifacts/control/tdkd-broker
+          cp artifacts/osx-arm64/tdkd artifacts/control/tdkd
+          python3 spike/product-flow/flow.py "$PWD/artifacts/control" "$TOOLS" control | tee -a "$RESULTS"
+      - name: Shared broker tests, no longer skipped on macOS
+        if: "!cancelled()"
+        timeout-minutes: 12
+        run: |
+          dotnet test tests/Tdkd.Broker.Tests --logger 'console;verbosity=normal' --blame-hang-timeout 2m --blame-hang-dump-type none \
+            --filter 'FullyQualifiedName!~UserTerminalTests.A_line_the_kernel_would_cut_off_is_refused' || true

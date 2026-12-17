@@ -21,8 +21,9 @@ case "$1" in
     build layout native/layout.c
     build random-fork native/random-fork.c
     build inject.dylib -dynamiclib native/inject.c
-    # Has the name of a library that every Native AOT program needs, and hands all its functions through.
-    build libicucore.A.dylib -dynamiclib -install_name /usr/lib/libicucore.A.dylib -compatibility_version 1.0.0 \
+    # Has the file name of a library that every Native AOT program needs, and hands all its functions through. The linker
+    # refuses to give it the install name as well, but the loader looks only for the file name in DYLD_LIBRARY_PATH.
+    build libicucore.A.dylib -dynamiclib -install_name /sample/libicucore.A.dylib -compatibility_version 1.0.0 \
       -current_version 100.0.0 -Wl,-reexport-licucore native/inject.c
     sign_copy "$TOOLS/memread" "$TOOLS/memread-debugger" --entitlements native/debugger.entitlements
     codesign --force --sign - "$TOOLS/memread" "$TOOLS/window" "$TOOLS/inject.dylib" "$TOOLS/libicucore.A.dylib"
