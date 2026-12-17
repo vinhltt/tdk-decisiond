@@ -215,7 +215,7 @@ public sealed class UpdateFlowTests : IDisposable
         Assert.SkipWhen(Environment.IsPrivilegedProcess, "Root may write everywhere");
         File.SetUnixFileMode(Own, ReadOnlyFolder);
 
-        var refusal = await Assert.ThrowsAsync<UpdateException>(() => RunAsync());
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => RunAsync());
 
         File.SetUnixFileMode(Own, Executable);
         Assert.Equal(ExitCodes.InvalidUsage, refusal.ExitCode);
@@ -276,7 +276,7 @@ public sealed class UpdateFlowTests : IDisposable
     {
         using (StagingFolder.Create(Own))
         {
-            await Assert.ThrowsAsync<UpdateException>(() => RunAsync());
+            await Assert.ThrowsAsync<CommandException>(() => RunAsync());
         }
 
         var leftovers = Directory.CreateDirectory(Path.Combine(Own, ".tdkd-update")).FullName;
@@ -287,22 +287,24 @@ public sealed class UpdateFlowTests : IDisposable
     }
 
     [Fact]
-    public async Task The_command_reports_a_refusal_with_its_exit_code()
+    public async Task The_command_passes_its_options_on_and_a_refusal_has_an_exit_code()
     {
         var root = new RootCommand { UpdateCommand.Create(CreateEnvironment) };
-        using var error = new StringWriter();
 
-        var exitCode = await root.Parse(["update", "--version", "2.0.0"])
-            .InvokeAsync(new InvocationConfiguration { Error = error }, TestContext.Current.CancellationToken);
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => root.Parse(["update", "--version", "2.0.0"]).InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false }, TestContext.Current.CancellationToken));
+        var forced = await root.Parse(["update", "--version", "1.1.0", "--force"])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal(ExitCodes.InvalidUsage, exitCode);
-        Assert.Equal("tdkd-broker: There is no release 2.0.0", error.ToString().Trim());
+        Assert.Equal((ExitCodes.InvalidUsage, "There is no release 2.0.0"), BrokerFailure.Describe(refusal));
+        Assert.Equal(ExitCodes.Success, forced);
+        AssertInstalled(Own, "1.1.0");
     }
 
     [Fact]
     public async Task A_program_that_is_not_installed_does_not_update_anything()
     {
-        var refusal = await Assert.ThrowsAsync<UpdateException>(() => RunAsync(adjust: environment => environment with
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => RunAsync(adjust: environment => environment with
         {
             RunningProgram = DotnetHost.FileName,
         }));
@@ -338,9 +340,9 @@ public sealed class UpdateFlowTests : IDisposable
         AssertInstalled(Own, "1.0.0");
     }
 
-    private async Task<UpdateException> AssertRefusedAsync(int exitCode, UpdateOptions? options = null)
+    private async Task<CommandException> AssertRefusedAsync(int exitCode, UpdateOptions? options = null)
     {
-        var refusal = await Assert.ThrowsAsync<UpdateException>(() => RunAsync(options));
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => RunAsync(options));
         Assert.Equal(exitCode, refusal.ExitCode);
         AssertInstalled(Own, "1.0.0");
         return refusal;

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Tdkd.Broker.Commands;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Release;
 
@@ -73,7 +74,7 @@ internal static class ProgramFiles
     /// also while it runs. Windows does not overwrite a running program but lets it be renamed, so there the target is
     /// missing for a moment.
     /// </summary>
-    /// <exception cref="UpdateException">A file could not be replaced; the targets are what they were before.</exception>
+    /// <exception cref="CommandException">A file could not be replaced; the targets are what they were before.</exception>
     public static void Replace(IReadOnlyList<Replacement> replacements)
     {
         var replaced = new Stack<(string Target, string? Previous)>();
@@ -98,8 +99,8 @@ internal static class ProgramFiles
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             Restore(replaced, exception);
-            throw new UpdateException(
-                ExitCodes.InternalError, $"The programs could not be replaced and are unchanged: {exception.Message}", exception);
+            throw new CommandException(
+                $"The programs could not be replaced and are unchanged: {exception.Message}", ExitCodes.InternalError);
         }
 
         DeletePrevious(replaced.Select(entry => entry.Target));
@@ -141,11 +142,10 @@ internal static class ProgramFiles
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                throw new UpdateException(
-                    ExitCodes.InternalError,
+                throw new CommandException(
                     $"{entry.Target} could not be replaced ({cause.Message}) and not be restored ({exception.Message}). "
                     + $"Its previous version is {entry.Previous}; rename it back, or run the install script again.",
-                    exception);
+                    ExitCodes.InternalError);
             }
         }
     }

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using Tdkd.Broker.Commands;
 using Tdkd.Broker.Update;
 using Tdkd.Contracts;
 using Tdkd.TestSupport;
@@ -88,7 +89,7 @@ public sealed class WriteAccessTests : IDisposable
         WriteAccess.RequireExclusive(folder);
         LetOthersWrite(folder);
 
-        var refusal = Assert.Throws<UpdateException>(() => WriteAccess.RequireExclusive(folder));
+        var refusal = Assert.Throws<CommandException>(() => WriteAccess.RequireExclusive(folder));
         Assert.Equal(ExitCodes.UnsafeEnvironment, refusal.ExitCode);
     }
 

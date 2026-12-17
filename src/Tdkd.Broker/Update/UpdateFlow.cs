@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Security.Cryptography;
+using Tdkd.Broker.Commands;
 using Tdkd.Broker.Daemon;
 using Tdkd.Broker.Terminal;
 using Tdkd.Contracts;
@@ -68,7 +69,7 @@ internal static class UpdateFlow
     private const int MaxProgramBytes = 128 * 1024 * 1024;
 
     /// <exception cref="NoTerminalException">There is no terminal, so it is not the user who asks for the update.</exception>
-    /// <exception cref="UpdateException">The update cannot go on; the message says why.</exception>
+    /// <exception cref="CommandException">The update cannot go on; the message says why.</exception>
     /// <exception cref="ReleaseVerificationException">What was downloaded is not the release. Nothing was replaced.</exception>
     public static async Task<int> RunAsync(
         UpdateOptions options, UpdateEnvironment environment, CancellationToken cancellationToken)
@@ -76,7 +77,7 @@ internal static class UpdateFlow
         using var terminal = environment.OpenTerminal();
         var requested = options.Version is null ? null : ParseVersion(options.Version);
         var platform = environment.Platform
-            ?? throw new UpdateException(ExitCodes.InvalidUsage, "There are no releases for this kind of machine");
+            ?? throw new CommandException("There are no releases for this kind of machine");
         var folder = FindOwnFolder(environment, platform);
 
         using var source = environment.OpenSource();
@@ -134,14 +135,14 @@ internal static class UpdateFlow
     }
 
     private static Version ParseVersion(string text) => ReleaseVersion.Parse(text)
-        ?? throw new UpdateException(ExitCodes.InvalidUsage, "The version must be three numbers, for example 1.0.0");
+        ?? throw new CommandException("The version must be three numbers, for example 1.0.0");
 
     private static string FindOwnFolder(UpdateEnvironment environment, string platform)
     {
         if (Path.GetFileName(environment.RunningProgram) != ProgramFiles.Broker(platform).FileName)
         {
-            throw new UpdateException(
-                ExitCodes.InvalidUsage, "Only an installed tdkd-broker can update itself. Use the install script instead.");
+            throw new CommandException(
+                "Only an installed tdkd-broker can update itself. Use the install script instead.");
         }
 
         return Path.GetDirectoryName(environment.RunningProgram)!;
@@ -197,8 +198,8 @@ internal static class UpdateFlow
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new UpdateException(
-                ExitCodes.InternalError, $"{target.Folder} cannot be examined: {exception.Message}", exception);
+            throw new CommandException(
+                $"{target.Folder} cannot be examined: {exception.Message}", ExitCodes.InternalError);
         }
     }
 
@@ -223,23 +224,20 @@ internal static class UpdateFlow
         {
             return StagingFolder.Create(folder);
         }
-        catch (UnauthorizedAccessException exception)
+        catch (UnauthorizedAccessException)
         {
             var program = Path.Combine(folder, ProgramFiles.Broker(platform).FileName);
-            throw new UpdateException(
-                ExitCodes.InvalidUsage,
+            throw new CommandException(
                 $"You may not change the programs in {folder}, so nothing was changed. "
                 + (OperatingSystem.IsWindows()
                     ? "Run the update in a terminal that was opened as administrator."
-                    : $"Run 'sudo {program} update --version {version}' first."),
-                exception);
+                    : $"Run 'sudo {program} update --version {version}' first."));
         }
         catch (IOException exception)
         {
-            throw new UpdateException(
-                ExitCodes.InternalError,
+            throw new CommandException(
                 $"{folder} cannot be prepared for the update, or another update is running: {exception.Message}",
-                exception);
+                ExitCodes.InternalError);
         }
     }
 
@@ -272,8 +270,8 @@ internal static class UpdateFlow
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new UpdateException(
-                ExitCodes.InternalError, $"The new programs could not be written: {exception.Message}", exception);
+            throw new CommandException(
+                $"The new programs could not be written: {exception.Message}", ExitCodes.InternalError);
         }
     }
 
@@ -287,8 +285,9 @@ internal static class UpdateFlow
         foreach (var (program, file) in files)
         {
             var actual = await ProgramFiles.ReadVersionAsync(file, cancellationToken)
-                ?? throw new UpdateException(
-                    ExitCodes.InternalError, $"The downloaded {program.FileName} does not run on this machine. Nothing was changed.");
+                ?? throw new CommandException(
+                    $"The downloaded {program.FileName} does not run on this machine. Nothing was changed.",
+                    ExitCodes.InternalError);
             if (actual != version.ToString())
             {
                 throw new ReleaseVerificationException(

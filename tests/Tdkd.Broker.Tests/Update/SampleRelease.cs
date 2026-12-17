@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Tdkd.Broker.Commands;
 using Tdkd.Broker.Update;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Release;
@@ -77,7 +78,7 @@ internal sealed class MemorySource : IReleaseSource
     public Task<Version> FindLatestAsync(CancellationToken cancellationToken)
     {
         Asked.Add("latest");
-        return Task.FromResult(Version.Parse(Latest ?? throw new UpdateException(ExitCodes.InternalError, "No release")));
+        return Task.FromResult(Version.Parse(Latest ?? throw new CommandException("No release", ExitCodes.InternalError)));
     }
 
     public Task<byte[]> DownloadAsync(Version version, string asset, int maxBytes, CancellationToken cancellationToken)
@@ -86,7 +87,7 @@ internal sealed class MemorySource : IReleaseSource
         OnDownload(asset);
         cancellationToken.ThrowIfCancellationRequested();
         var content = Releases.GetValueOrDefault(version.ToString())?.Files.GetValueOrDefault(asset)
-            ?? throw new UpdateException(ExitCodes.InvalidUsage, $"There is no release {version}");
+            ?? throw new CommandException($"There is no release {version}");
         Assert.True(content.Length <= maxBytes, $"{asset} is longer than the limit");
         return Task.FromResult(content);
     }

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using Tdkd.Broker.Commands;
 using Tdkd.Contracts;
 
 namespace Tdkd.Broker.Update;
@@ -12,7 +13,7 @@ namespace Tdkd.Broker.Update;
 /// </summary>
 internal static class WriteAccess
 {
-    /// <exception cref="UpdateException">Someone else can change the file or folder.</exception>
+    /// <exception cref="CommandException">Someone else can change the file or folder.</exception>
     public static void RequireExclusive(string path)
     {
         var othersCanWrite = OperatingSystem.IsWindows()
@@ -20,12 +21,12 @@ internal static class WriteAccess
             : OthersCanWrite(UnixFile.Read(path), UnixFile.CurrentUser, ReadLines("/etc/passwd"), ReadLines("/etc/group"));
         if (othersCanWrite)
         {
-            throw new UpdateException(
-                ExitCodes.UnsafeEnvironment,
+            throw new CommandException(
                 $"Another user can change {path} and could replace a program after it was checked. Nothing was changed. "
                 + (OperatingSystem.IsWindows()
                     ? "Remove the write access of other users and try again."
-                    : "The folder and the programs must belong to you; 'chmod go-w' takes the write access of others away."));
+                    : "The folder and the programs must belong to you; 'chmod go-w' takes the write access of others away."),
+                ExitCodes.UnsafeEnvironment);
         }
     }
 

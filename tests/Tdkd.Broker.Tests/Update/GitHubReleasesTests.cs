@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Tdkd.Broker.Commands;
 using Tdkd.Broker.Update;
 using Tdkd.Contracts;
 
@@ -39,7 +40,7 @@ public sealed class GitHubReleasesTests : IDisposable
     {
         _handler.Redirects[$"{Releases}/latest"] = location;
 
-        var refusal = await Assert.ThrowsAsync<UpdateException>(() => _source.FindLatestAsync(Token));
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => _source.FindLatestAsync(Token));
         Assert.Equal(ExitCodes.InternalError, refusal.ExitCode);
     }
 
@@ -109,12 +110,12 @@ public sealed class GitHubReleasesTests : IDisposable
         Assert.Equal("User-Agent: tdkd-broker", Assert.Single(_handler.Headers).Trim());
     }
 
-    private Task<UpdateException> AssertFailsAsync(int exitCode) => AssertFailsAsync(
+    private Task<CommandException> AssertFailsAsync(int exitCode) => AssertFailsAsync(
         () => _source.DownloadAsync(new Version(1, 0, 0), "SHA256SUMS", 6, Token), exitCode);
 
-    private static async Task<UpdateException> AssertFailsAsync(Func<Task> action, int exitCode)
+    private static async Task<CommandException> AssertFailsAsync(Func<Task> action, int exitCode)
     {
-        var refusal = await Assert.ThrowsAsync<UpdateException>(action);
+        var refusal = await Assert.ThrowsAsync<CommandException>(action);
         Assert.Equal(exitCode, refusal.ExitCode);
         return refusal;
     }

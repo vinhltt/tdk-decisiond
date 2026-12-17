@@ -42,11 +42,6 @@ internal static class UpdateCommand
                 var options = new UpdateOptions(parsed.GetValue(version), parsed.GetValue(force));
                 return await UpdateFlow.RunAsync(options, environment(), stop.Token);
             }
-            catch (UpdateException exception)
-            {
-                parsed.InvocationConfiguration.Error.WriteLine($"tdkd-broker: {exception.Message}");
-                return exception.ExitCode;
-            }
             finally
             {
                 signals.ForEach(signal => signal.Dispose());

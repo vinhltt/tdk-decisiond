@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
+using Tdkd.Broker.Commands;
 using Tdkd.Broker.Daemon;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Release;
@@ -28,7 +29,7 @@ internal sealed class GitHubReleases : IReleaseSource, IDisposable
     public GitHubReleases(HttpMessageHandler handler) =>
         _http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
 
-    /// <exception cref="UpdateException">The system has no certificate authorities.</exception>
+    /// <exception cref="CommandException">The system has no certificate authorities.</exception>
     public static GitHubReleases Create()
     {
         var handler = new SocketsHttpHandler
@@ -55,8 +56,8 @@ internal sealed class GitHubReleases : IReleaseSource, IDisposable
         return page.StartsWith(releasePage, StringComparison.Ordinal)
             && ReleaseVersion.Parse(page[releasePage.Length..]) is { } version
             ? version
-            : throw new UpdateException(
-                ExitCodes.InternalError, $"GitHub did not name a newest release (HTTP {(int)response.StatusCode})");
+            : throw new CommandException(
+                $"GitHub did not name a newest release (HTTP {(int)response.StatusCode})", ExitCodes.InternalError);
     }
 
     public Task<byte[]> DownloadAsync(Version version, string asset, int maxBytes, CancellationToken cancellationToken) =>
@@ -67,7 +68,7 @@ internal sealed class GitHubReleases : IReleaseSource, IDisposable
                 using var response = await FollowAsync(address, token);
                 if (response.StatusCode == HttpStatusCode.NotFound)
                 {
-                    throw new UpdateException(ExitCodes.InvalidUsage, $"There is no release {version} with the file {asset}");
+                    throw new CommandException($"There is no release {version} with the file {asset}");
                 }
 
                 if (response.StatusCode != HttpStatusCode.OK)
@@ -141,22 +142,22 @@ internal sealed class GitHubReleases : IReleaseSource, IDisposable
         {
             return await action(timeout.Token);
         }
-        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw Failed("did not answer in time", exception);
+            throw Failed("did not answer in time");
         }
         catch (HttpRequestException exception)
         {
-            throw Failed($"cannot be reached ({exception.HttpRequestError})", exception);
+            throw Failed($"cannot be reached ({exception.HttpRequestError})");
         }
-        catch (HttpIOException exception)
+        catch (HttpIOException)
         {
-            throw Failed("broke off the download", exception);
+            throw Failed("broke off the download");
         }
     }
 
-    private static UpdateException Failed(string problem, Exception? cause = null) =>
-        new(ExitCodes.InternalError, $"GitHub {problem}. Nothing was changed", cause);
+    private static CommandException Failed(string problem) =>
+        new($"GitHub {problem}. Nothing was changed.", ExitCodes.InternalError);
 
     private static X509ChainPolicy TrustOnlySystemRoots()
     {
@@ -172,7 +173,7 @@ internal sealed class GitHubReleases : IReleaseSource, IDisposable
         }
         catch (TrustRootsException exception)
         {
-            throw new UpdateException(ExitCodes.InternalError, exception.Message, exception);
+            throw new CommandException(exception.Message, ExitCodes.InternalError);
         }
 
         return policy;

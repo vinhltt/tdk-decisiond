@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Tdkd.Broker.Commands;
 using Tdkd.Broker.Update;
 using Tdkd.Contracts;
 using Tdkd.TestSupport;
@@ -26,7 +27,7 @@ public sealed class ProgramFilesTests : IDisposable
         var second = Prepare("broker", "old", "new");
         File.Delete(second.NewFile);
 
-        var failure = Assert.Throws<UpdateException>(() => ProgramFiles.Replace([Prepare("client", "old", "new"), second]));
+        var failure = Assert.Throws<CommandException>(() => ProgramFiles.Replace([Prepare("client", "old", "new"), second]));
 
         Assert.Equal(ExitCodes.InternalError, failure.ExitCode);
         Assert.Contains("are unchanged", failure.Message);
@@ -40,7 +41,7 @@ public sealed class ProgramFilesTests : IDisposable
         var second = Prepare("broker", "old", "new");
         File.Delete(second.NewFile);
 
-        Assert.Throws<UpdateException>(() => ProgramFiles.Replace([first, second]));
+        Assert.Throws<CommandException>(() => ProgramFiles.Replace([first, second]));
 
         AssertContents(("broker", "old"));
     }
