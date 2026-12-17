@@ -9,10 +9,14 @@ namespace Tdkd.TestSupport.Sockets;
 /// </summary>
 public sealed class RecordingListener : IDisposable
 {
+    private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(10);
+
     private readonly Socket _socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
     private readonly MemoryStream _received = new();
     private readonly Lock _gate = new();
     private readonly Func<string, string?> _answer;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Task _serving;
     private int _connections;
 
     private RecordingListener(string socketPath, Func<string, string?> answer)
@@ -21,7 +25,7 @@ public sealed class RecordingListener : IDisposable
         File.Delete(socketPath);
         _socket.Bind(new UnixDomainSocketEndPoint(socketPath));
         _socket.Listen();
-        _ = ServeAsync();
+        _serving = ServeAsync();
     }
 
     public int Connections => Volatile.Read(ref _connections);
@@ -51,7 +55,22 @@ public sealed class RecordingListener : IDisposable
         $"HTTP/1.1 {status}\r\n{string.Concat(headers.Select(header => header + "\r\n"))}"
         + $"Content-Length: {Encoding.UTF8.GetByteCount(body)}\r\nConnection: close\r\n\r\n{body}";
 
-    public void Dispose() => _socket.Dispose();
+    /// <summary>
+    /// Takes no further connection, and returns once everything that was sent before this call is recorded. Without it, a test
+    /// may look before the last bytes are read, and then finds nothing wrong. Whoever connected has to be gone by now.
+    /// </summary>
+    /// <exception cref="TimeoutException">Somebody is still connected.</exception>
+    public async Task StopAsync()
+    {
+        await _stop.CancelAsync();
+        await _serving.WaitAsync(StopTimeout);
+    }
+
+    public void Dispose()
+    {
+        _socket.Dispose();
+        _stop.Dispose();
+    }
 
     /// <summary>
     /// Runs a listener as a program of its own, for a test that needs one of another user. Prints a line once it listens, and
@@ -67,27 +86,44 @@ public sealed class RecordingListener : IDisposable
 
         Console.WriteLine("listening");
         Console.In.ReadToEnd();
+        listener.StopAsync().GetAwaiter().GetResult();
         File.WriteAllText(recordFile, $"connections={listener.Connections}\n{listener.ReceivedText}");
         return 0;
     }
 
     private async Task ServeAsync()
     {
-        while (true)
+        var answered = new List<Task>();
+        var stopped = _stop.Token;
+        try
         {
-            Socket connection;
-            try
+            while (!stopped.IsCancellationRequested)
             {
-                connection = await _socket.AcceptAsync();
+                answered.Add(CountAndAnswerAsync(await _socket.AcceptAsync(stopped)));
             }
-            catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
-            {
-                return;
-            }
-
-            Interlocked.Increment(ref _connections);
-            _ = AnswerAsync(connection);
         }
+        catch (OperationCanceledException)
+        {
+            // Told to stop while nobody was connecting.
+        }
+        catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
+        {
+            return;
+        }
+
+        // Whoever connected just before the stop still waits to be accepted.
+        while (_socket.Poll(0, SelectMode.SelectRead))
+        {
+            answered.Add(CountAndAnswerAsync(_socket.Accept()));
+        }
+
+        await Task.WhenAll(answered);
+    }
+
+    private Task CountAndAnswerAsync(Socket connection)
+    {
+        Interlocked.Increment(ref _connections);
+        return AnswerAsync(connection);
     }
 
     private async Task AnswerAsync(Socket connection)

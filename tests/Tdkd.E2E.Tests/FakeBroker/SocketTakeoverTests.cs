@@ -34,12 +34,10 @@ public class SocketTakeoverTests
 
         BrokerSandbox.AssertSuccess(unlocked, "unlock");
         Assert.Contains("Something that is not tdkd-broker listens on the broker socket.", unlocked.Screen);
-        AssertOnlyAskedForStatus(listener, key, user.Passphrase);
 
-        // The new broker took the path back.
-        var connections = listener.Connections;
+        // The new broker took the path back, so the question does not reach the listener.
         Assert.Equal(ExitCodes.Success, (await user.AskAsync()).ExitCode);
-        Assert.Equal(connections, listener.Connections);
+        await AssertOnlyAskedForStatusAsync(listener, key, user.Passphrase);
         Assert.Equal($"Bearer {key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
     }
 
@@ -69,7 +67,7 @@ public class SocketTakeoverTests
             agreed ? ExitCodes.Success : ExitCodes.ProfileNotUnlocked,
             (await user.AskAsync("--profile", OtherProfile)).ExitCode);
         Assert.Equal(agreed ? 1 : 0, upstream.Requests.Count);
-        AssertOnlyAskedForStatus(listener, key, otherKey, user.Passphrase);
+        await AssertOnlyAskedForStatusAsync(listener, key, otherKey, user.Passphrase);
     }
 
     /// <summary>The client shows the answer of whoever listens, but it has no key that it could give away.</summary>
@@ -84,6 +82,7 @@ public class SocketTakeoverTests
 
         await user.AskAsync();
 
+        await listener.StopAsync();
         Assert.Contains("POST /forward", listener.ReceivedText);
         Assert.DoesNotContain("authorization", listener.ReceivedText, StringComparison.OrdinalIgnoreCase);
         Assert.False(LeakScan.IsIn(key, listener.Received) || LeakScan.IsIn(user.Passphrase, listener.Received));
@@ -132,8 +131,9 @@ public class SocketTakeoverTests
             : RecordingListener.Response("200 OK", "{}", version);
     }
 
-    private static void AssertOnlyAskedForStatus(RecordingListener listener, params SentinelKey[] secrets)
+    private static async Task AssertOnlyAskedForStatusAsync(RecordingListener listener, params SentinelKey[] secrets)
     {
+        await listener.StopAsync();
         var received = listener.ReceivedText;
         var requests = received.Split('\n').Where(line => line.Contains(" HTTP/1.1", StringComparison.Ordinal)).ToList();
         Assert.NotEmpty(requests);
