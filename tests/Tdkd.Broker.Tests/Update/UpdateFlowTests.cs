@@ -1,0 +1,377 @@
+using System.CommandLine;
+using System.Runtime.Versioning;
+using Tdkd.Broker.Commands;
+using Tdkd.Broker.Terminal;
+using Tdkd.Broker.Tests.Daemon;
+using Tdkd.Broker.Update;
+using Tdkd.Contracts;
+using Tdkd.Contracts.Configuration;
+using Tdkd.Contracts.Release;
+using Tdkd.TestSupport;
+
+namespace Tdkd.Broker.Tests.Update;
+
+/// <summary>Updates real files in temporary folders from releases that the real verifier checks.</summary>
+[Collection(ReplacesPrograms.Name)]
+[UnsupportedOSPlatform("windows")]
+public sealed class UpdateFlowTests : IDisposable
+{
+    private const UnixFileMode Executable =
+        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+        | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+
+    private const UnixFileMode ReadOnlyFolder =
+        UnixFileMode.UserRead | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute;
+
+    private readonly TemporaryDirectory _directory = new();
+    private readonly SampleKey _key = new();
+    private readonly MemorySource _source = new() { Latest = "1.1.0" };
+    private readonly ScriptedTerminal _terminal = new();
+
+    public UpdateFlowTests()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The sample programs are shell scripts");
+        Own = CreateFolder("bin");
+        Service = _directory.PathOf("service");
+        Install(Own, "1.0.0");
+        _source.Releases["1.1.0"] = SampleRelease.Create(_key, "1.1.0");
+    }
+
+    private string Own { get; }
+
+    private string Service { get; }
+
+    public void Dispose()
+    {
+        _key.Dispose();
+        _directory.Dispose();
+    }
+
+    [Fact]
+    public async Task The_newest_release_replaces_both_programs_and_leaves_nothing_else()
+    {
+        Assert.Equal(ExitCodes.Success, await RunAsync());
+
+        AssertInstalled(Own, "1.1.0");
+        Assert.All(["tdkd", "tdkd-broker"], name => Assert.Equal(Executable, File.GetUnixFileMode(Path.Combine(Own, name))));
+        Assert.Contains($"Installed version 1.1.0 in {Own}.", _terminal.Screen);
+        Assert.Contains("tdkd-broker unlock", _terminal.Shown[^1]);
+    }
+
+    [Fact]
+    public async Task The_running_broker_is_stopped_and_the_user_is_asked_to_unlock_again()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
+        await using var world = new BrokerWorld();
+        var vault = world.Vault(world.ProfileFor("http://127.0.0.1:9"));
+        var broker = await world.UnlockAsync(vault);
+
+        Assert.Equal(ExitCodes.Success, await RunAsync(adjust: environment => environment with { User = world.User }));
+
+        Assert.Equal(ExitCodes.Success, await broker.Run);
+        Assert.Contains("its keys are wiped. Run 'tdkd-broker unlock'", _terminal.Shown[^1]);
+        Assert.Equal(1, vault.TimesOpened);
+    }
+
+    [Fact]
+    public async Task A_refused_update_leaves_the_running_broker_alone()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
+        await using var world = new BrokerWorld();
+        var broker = await world.UnlockAsync(world.Vault(world.ProfileFor("http://127.0.0.1:9")));
+        _source.Releases["1.1.0"].Files[SampleRelease.BrokerAsset][0] ^= 1;
+
+        await AssertNotVerifiedAsync(environment => environment with { User = world.User });
+
+        Assert.False(broker.Run.IsCompleted);
+        Assert.Equal(BrokerWorld.Profile, Assert.Single((await broker.StatusAsync()).Profiles).Name);
+    }
+
+    [Fact]
+    public async Task A_release_signed_with_another_key_is_refused()
+    {
+        using var other = new SampleKey();
+        _source.Releases["1.1.0"].Sign(other);
+
+        await AssertNotVerifiedAsync();
+        Assert.DoesNotContain(_source.Asked, asked => asked.Contains("tdkd", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(ReleaseAssets.Checksums)]
+    [InlineData(ReleaseAssets.Signature)]
+    [InlineData("client")]
+    [InlineData("broker")]
+    public async Task A_file_with_one_changed_byte_is_refused(string file)
+    {
+        var asset = file switch { "client" => SampleRelease.ClientAsset, "broker" => SampleRelease.BrokerAsset, _ => file };
+        _source.Releases["1.1.0"].Files[asset][^2] ^= 1;
+
+        await AssertNotVerifiedAsync();
+    }
+
+    [Fact]
+    public async Task An_old_release_served_under_a_new_number_is_refused()
+    {
+        _source.Releases["1.1.0"] = SampleRelease.Create(_key, "0.9.0");
+
+        await AssertNotVerifiedAsync();
+    }
+
+    [Fact]
+    public async Task Programs_that_do_not_run_here_are_not_installed()
+    {
+        var release = _source.Releases["1.1.0"];
+        release.Files[SampleRelease.BrokerAsset] = "#!/bin/sh\nexit 3\n"u8.ToArray();
+        release.Sign(_key);
+
+        var refusal = await AssertRefusedAsync(ExitCodes.InternalError);
+        Assert.Contains("does not run on this machine", refusal.Message);
+    }
+
+    [Fact]
+    public async Task An_installed_version_is_installed_again_only_by_force()
+    {
+        _source.Releases["1.0.0"] = SampleRelease.Create(_key, "1.0.0");
+        _source.Latest = "1.0.0";
+        var marked = Path.Combine(Own, "tdkd");
+        File.AppendAllText(marked, "# not from the release\n");
+
+        Assert.Equal(ExitCodes.Success, await RunAsync());
+        Assert.Equal(ExitCodes.Success, await RunAsync(new UpdateOptions("1.0.0", Force: false)));
+        Assert.Contains("not from the release", File.ReadAllText(marked));
+        Assert.Contains("already installed. Use --force", _terminal.Shown[^1]);
+        Assert.DoesNotContain(_source.Asked, asked => asked.Contains(ReleaseAssets.Checksums, StringComparison.Ordinal));
+
+        Assert.Equal(ExitCodes.Success, await RunAsync(new UpdateOptions("1.0.0", Force: true)));
+        Assert.DoesNotContain("not from the release", File.ReadAllText(marked));
+        AssertInstalled(Own, "1.0.0");
+    }
+
+    [Fact]
+    public async Task Only_a_named_version_can_be_older_than_the_installed_one()
+    {
+        _source.Latest = "0.9.0";
+        _source.Releases["0.9.0"] = SampleRelease.Create(_key, "0.9.0");
+
+        Assert.Equal(ExitCodes.Success, await RunAsync(new UpdateOptions(null, Force: true)));
+        AssertInstalled(Own, "1.0.0");
+        Assert.Equal(["latest"], _source.Asked);
+
+        Assert.Equal(ExitCodes.Success, await RunAsync(new UpdateOptions("0.9.0", Force: false)));
+        AssertInstalled(Own, "0.9.0");
+    }
+
+    [Fact]
+    public async Task A_missing_client_next_to_the_broker_is_installed()
+    {
+        File.Delete(Path.Combine(Own, "tdkd"));
+
+        Assert.Equal(ExitCodes.Success, await RunAsync());
+        AssertInstalled(Own, "1.1.0");
+    }
+
+    [Theory]
+    [InlineData("v1.1.0")]
+    [InlineData("1.1")]
+    [InlineData("latest")]
+    [InlineData("1.1.0/../1.0.0")]
+    [InlineData("")]
+    public async Task Other_spellings_of_a_version_are_wrong_usage(string version)
+    {
+        await AssertRefusedAsync(ExitCodes.InvalidUsage, new UpdateOptions(version, false));
+        Assert.Empty(_source.Asked);
+    }
+
+    [Fact]
+    public async Task Without_a_terminal_nothing_is_even_asked()
+    {
+        await Assert.ThrowsAsync<NoTerminalException>(() => RunAsync(adjust: environment => environment with
+        {
+            OpenTerminal = () => throw new NoTerminalException(),
+        }));
+
+        Assert.Empty(_source.Asked);
+        AssertInstalled(Own, "1.0.0");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("tdkd")]
+    [InlineData("tdkd-broker")]
+    public async Task Programs_that_another_user_can_change_are_not_updated(string name)
+    {
+        var path = Path.Combine(Own, name);
+        File.SetUnixFileMode(path, File.GetUnixFileMode(path) | UnixFileMode.OtherWrite);
+
+        var refusal = await AssertRefusedAsync(ExitCodes.UnsafeEnvironment);
+        Assert.Contains("chmod go-w", refusal.Message);
+        Assert.DoesNotContain(_source.Asked, asked => asked != "latest");
+    }
+
+    [Fact]
+    public async Task Without_write_permission_nothing_is_downloaded_and_sudo_is_named()
+    {
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "Root may write everywhere");
+        File.SetUnixFileMode(Own, ReadOnlyFolder);
+
+        var refusal = await Assert.ThrowsAsync<UpdateException>(() => RunAsync());
+
+        File.SetUnixFileMode(Own, Executable);
+        Assert.Equal(ExitCodes.InvalidUsage, refusal.ExitCode);
+        Assert.Contains($"'sudo {Own}/tdkd-broker update'", refusal.Message);
+        Assert.DoesNotContain(_source.Asked, asked => asked != "latest");
+        AssertInstalled(Own, "1.0.0");
+    }
+
+    [Fact]
+    public async Task The_copy_the_service_runs_is_updated_too()
+    {
+        Directory.CreateDirectory(Service);
+        File.SetUnixFileMode(Service, Executable);
+        Write(Path.Combine(Service, "tdkd-broker"), SampleRelease.Program("tdkd-broker", "1.0.0"));
+
+        Assert.Equal(ExitCodes.Success, await RunAsync());
+
+        AssertInstalled(Own, "1.1.0");
+        Assert.Equal(["tdkd-broker"], FilesIn(Service));
+        Assert.Equal(SampleRelease.Program("tdkd-broker", "1.1.0"), File.ReadAllBytes(Path.Combine(Service, "tdkd-broker")));
+    }
+
+    [Fact]
+    public async Task When_the_copy_of_the_service_cannot_be_changed_nothing_is()
+    {
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "Root may write everywhere");
+        Directory.CreateDirectory(Service);
+        Install(Service, "1.0.0");
+        File.SetUnixFileMode(Service, ReadOnlyFolder);
+
+        var refusal = await AssertRefusedAsync(ExitCodes.InvalidUsage);
+
+        File.SetUnixFileMode(Service, Executable);
+        Assert.Contains($"'sudo {Service}/tdkd-broker update'", refusal.Message);
+        AssertInstalled(Service, "1.0.0");
+    }
+
+    [Fact]
+    public async Task Stopping_the_update_removes_what_was_downloaded()
+    {
+        using var stop = new CancellationTokenSource();
+        _source.OnDownload = asset =>
+        {
+            if (asset == SampleRelease.BrokerAsset)
+            {
+                stop.Cancel();
+            }
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => UpdateFlow.RunAsync(
+            new UpdateOptions(null, false), CreateEnvironment(), stop.Token));
+
+        AssertInstalled(Own, "1.0.0");
+    }
+
+    [Fact]
+    public async Task A_second_update_at_the_same_time_is_refused_and_leftovers_of_a_killed_one_are_removed()
+    {
+        using (StagingFolder.Create(Own))
+        {
+            await Assert.ThrowsAsync<UpdateException>(() => RunAsync());
+        }
+
+        var leftovers = Directory.CreateDirectory(Path.Combine(Own, ".tdkd-update")).FullName;
+        File.WriteAllText(Path.Combine(leftovers, "tdkd"), "left behind");
+
+        Assert.Equal(ExitCodes.Success, await RunAsync());
+        AssertInstalled(Own, "1.1.0");
+    }
+
+    [Fact]
+    public async Task The_command_reports_a_refusal_with_its_exit_code()
+    {
+        var root = new RootCommand { UpdateCommand.Create(CreateEnvironment) };
+        using var error = new StringWriter();
+
+        var exitCode = await root.Parse(["update", "--version", "2.0.0"])
+            .InvokeAsync(new InvocationConfiguration { Error = error }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.InvalidUsage, exitCode);
+        Assert.Equal("tdkd-broker: There is no release 2.0.0", error.ToString().Trim());
+    }
+
+    [Fact]
+    public async Task A_program_that_is_not_installed_does_not_update_anything()
+    {
+        var refusal = await Assert.ThrowsAsync<UpdateException>(() => RunAsync(adjust: environment => environment with
+        {
+            RunningProgram = DotnetHost.FileName,
+        }));
+
+        Assert.Equal(ExitCodes.InvalidUsage, refusal.ExitCode);
+        Assert.Empty(_source.Asked);
+    }
+
+    private Task<int> RunAsync(UpdateOptions? options = null, Func<UpdateEnvironment, UpdateEnvironment>? adjust = null)
+    {
+        var environment = CreateEnvironment();
+        return UpdateFlow.RunAsync(
+            options ?? new UpdateOptions(null, false),
+            adjust?.Invoke(environment) ?? environment,
+            TestContext.Current.CancellationToken);
+    }
+
+    private UpdateEnvironment CreateEnvironment() => new()
+    {
+        User = new UserEnvironment(OsFamily.Linux, _directory.PathOf("home"), "sample", _ => null),
+        OpenTerminal = () => _terminal,
+        OpenSource = () => _source,
+        PublicKeyPem = _key.PublicPem,
+        RunningProgram = Path.Combine(Own, "tdkd-broker"),
+        RunningVersion = "1.0.0",
+        Platform = SampleRelease.Platform,
+        ServiceFolder = Service,
+    };
+
+    private async Task AssertNotVerifiedAsync(Func<UpdateEnvironment, UpdateEnvironment>? adjust = null)
+    {
+        await Assert.ThrowsAsync<ReleaseVerificationException>(() => RunAsync(adjust: adjust));
+        AssertInstalled(Own, "1.0.0");
+    }
+
+    private async Task<UpdateException> AssertRefusedAsync(int exitCode, UpdateOptions? options = null)
+    {
+        var refusal = await Assert.ThrowsAsync<UpdateException>(() => RunAsync(options));
+        Assert.Equal(exitCode, refusal.ExitCode);
+        AssertInstalled(Own, "1.0.0");
+        return refusal;
+    }
+
+    private static void AssertInstalled(string folder, string version)
+    {
+        Assert.Equal(["tdkd", "tdkd-broker"], FilesIn(folder));
+        Assert.All(["tdkd", "tdkd-broker"], name =>
+            Assert.Equal(SampleRelease.Program(name, version), File.ReadAllBytes(Path.Combine(folder, name))));
+    }
+
+    private static IEnumerable<string?> FilesIn(string folder) =>
+        Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName).Order(StringComparer.Ordinal);
+
+    private static void Install(string folder, string version)
+    {
+        Write(Path.Combine(folder, "tdkd"), SampleRelease.Program("tdkd", version));
+        Write(Path.Combine(folder, "tdkd-broker"), SampleRelease.Program("tdkd-broker", version));
+    }
+
+    private static void Write(string path, byte[] content)
+    {
+        File.WriteAllBytes(path, content);
+        File.SetUnixFileMode(path, Executable);
+    }
+
+    private string CreateFolder(string name)
+    {
+        var folder = Directory.CreateDirectory(_directory.PathOf(name)).FullName;
+        File.SetUnixFileMode(folder, Executable);
+        return folder;
+    }
+}
