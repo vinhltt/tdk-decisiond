@@ -165,7 +165,7 @@ public sealed class SetupCommandTests : IDisposable
             ],
             "setup");
 
-        Assert.Equal(ExitCodes.Success, exitCode);
+        Assert.True(exitCode == ExitCodes.Success, $"setup exited with {exitCode}: {output}");
         Assert.Contains("The vault is ready", output);
         Assert.True(_world.Opens(_world.Passphrase));
     }
