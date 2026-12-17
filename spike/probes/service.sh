@@ -8,7 +8,7 @@ plist="/Library/LaunchDaemons/$label.plist"
 home="/Library/Application Support/macspike-service"
 program="/Library/Application Support/macspike-program/macspike"
 
-limited 60 sudo sysadminctl -addUser "$account" -UID 399 -roleAccount -fullName "sample service" -shell /usr/bin/false -home /var/empty >"$WORK/account.txt" 2>&1
+limited 60 sudo sysadminctl -addUser "$account" -UID 471 -roleAccount -fullName "sample service" -shell /usr/bin/false -home /var/empty >"$WORK/account.txt" 2>&1
 result service "account from sysadminctl -roleAccount" "exit=$? $(first_lines "$WORK/account.txt" 4) id: $(id "$account" 2>&1) record: $(dscl . -read "/Users/$account" UserShell NFSHomeDirectory IsHidden PrimaryGroupID 2>&1 | tr '\n' ' ')"
 if ! id "$account" >/dev/null 2>&1; then
   for entry in "UniqueID 399" "PrimaryGroupID 20" "UserShell /usr/bin/false" "NFSHomeDirectory /var/empty" "IsHidden 1"; do
@@ -18,7 +18,7 @@ if ! id "$account" >/dev/null 2>&1; then
 fi
 
 sudo mkdir -p "$home" "$(dirname "$program")"
-sudo cp "$TARGETS/runtime/macspike" "$program"
+sudo cp "$TARGETS/runtime-library/macspike" "$program"
 sudo cp "$secret_file" "$home/identity"
 sudo chown -R "$account" "$home"
 sudo chmod 700 "$home"
@@ -78,6 +78,23 @@ sudo chown "$account" /var/run/macspike
 install_job ""
 result service "socket folder made before by root" "ready=$(sudo cat "$home/ready" 2>&1) $(ls -la /var/run/macspike 2>&1 | tail -n 2)"
 
+# A folder of the service that stays. The job needs no rights, also after it was killed and left its socket behind.
+run="/Library/Application Support/macspike-run"
+sudo mkdir -m 755 "$run"
+sudo chown "$account" "$run"
+arguments="<string>serve</string><string>--socket=$run/broker.sock</string><string>--count=2</string><string>--open-to-everyone</string><string>--ready-file=$home/ready</string>"
+for round in first "after a kill that left the socket behind"; do
+  install_job ""
+  limited 5 "$TARGETS/runtime/macspike" connect --socket="$run/broker.sock" --leave >"$WORK/connect.txt" 2>&1
+  result service "socket in a folder of the service, $round" "ready=$(sudo cat "$home/ready" 2>&1) $(ls -la "$run" 2>&1 | tail -n 1) $(cat "$WORK/connect.txt")"
+  sudo pkill -9 -u "$account" macspike
+  sleep 1
+done
+rm -f "$run/broker.sock" 2>"$WORK/remove.txt"
+result service "socket replaced by the user" "exit=$? $(cat "$WORK/remove.txt")"
+mv "$run" "$run-moved" 2>"$WORK/remove.txt"
+result service "socket folder moved by the user" "exit=$? $(cat "$WORK/remove.txt")"
+
 sockets() { echo "<key>Sockets</key><dict><key>broker</key><dict><key>SockPathName</key><string>$1</string><key>SockPathMode</key><integer>438</integer></dict></dict>"; }
 arguments="<string>hold</string><string>--ready-file=$home/ready</string>"
 sudo rm -rf /var/run/macspike /var/run/macspike.sock
@@ -89,6 +106,6 @@ limited 5 "$TARGETS/runtime/macspike" connect --socket=/var/run/macspike.sock --
 result service "client at the socket of launchd" "$(cat "$WORK/connect.txt")"
 
 sudo launchctl bootout "system/$label" >/dev/null 2>&1
-sudo rm -rf "$plist" "$home" "$(dirname "$program")" /var/run/macspike /var/run/macspike.sock
+sudo rm -rf "$plist" "$home" "$(dirname "$program")" "$run" /var/run/macspike /var/run/macspike.sock
 sudo dscl . -delete "/Users/$account"
 result service "account removed" "$(id "$account" 2>&1)"

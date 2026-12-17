@@ -16,6 +16,8 @@ inject() {
   status=$?
   if [ -s "$marker" ]; then
     result injection "$name" "LOADED exit=$status $(cat "$marker")"
+  elif grep -q "$WORK/fake/" "$WORK/injection.txt"; then
+    result injection "$name" "TAKEN exit=$status $(first_lines "$WORK/injection.txt" 4)"
   else
     result injection "$name" "not-loaded exit=$status $(first_lines "$WORK/injection.txt" 1)"
   fi
@@ -23,7 +25,7 @@ inject() {
 
 mkdir -p "$WORK/fake" "$WORK/fakeframework/Security.framework/Versions/A"
 cp "$TOOLS/libicucore.A.dylib" "$WORK/fake/"
-for variant in linker plain runtime restrict library runtime-restrict segment segment-runtime get-task-allow; do
+for variant in linker plain runtime restrict library runtime-library segment segment-runtime segment-runtime-library; do
   [ -x "$TARGETS/$variant/macspike" ] || { result injection "$variant" "HARNESS-ERROR no such program"; continue; }
   program="$TARGETS/$variant/macspike"
   inject "DYLD_INSERT_LIBRARIES signature=$variant" "DYLD_INSERT_LIBRARIES=$TOOLS/inject.dylib" "$program" env-report --key-env=MACSPIKE_KEY
@@ -38,6 +40,9 @@ for program in tdkd tdkd-broker; do
   inject "$program as published" "DYLD_INSERT_LIBRARIES=$TOOLS/inject.dylib" "$product/$program" --version
   inject "$program as published, DYLD_LIBRARY_PATH" "DYLD_LIBRARY_PATH=$WORK/fake" "$product/$program" --version
   cp "$product/$program" "$WORK/$program"
+  codesign --force --sign - --options runtime,library "$WORK/$program" 2>/dev/null
+  inject "$program signed with runtime,library" "DYLD_INSERT_LIBRARIES=$TOOLS/inject.dylib" "$WORK/$program" --version
+  inject "$program signed with runtime,library, DYLD_LIBRARY_PATH" "DYLD_LIBRARY_PATH=$WORK/fake" "$WORK/$program" --version
   codesign --force --sign - "$WORK/$program" 2>/dev/null
   inject "$program signed again without hardened runtime" "DYLD_INSERT_LIBRARIES=$TOOLS/inject.dylib" "$WORK/$program" --version
 done

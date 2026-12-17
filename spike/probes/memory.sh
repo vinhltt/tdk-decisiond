@@ -64,7 +64,7 @@ for cell in "$@"; do
     options=(--no-deny)
     deny="no-deny-attach"
   fi
-  name="$state: $label target, $who caller: signature=$variant $deny:"
+  name="$state, $label target, $who caller: signature=$variant $deny"
   if ! start_target "$variant" ${options[@]+"${options[@]}"}; then
     result memory "$name" "HARNESS-ERROR the target did not start"
     continue
@@ -81,7 +81,5 @@ for cell in "$@"; do
   run vmmap /usr/bin/vmmap PID
   run sample /usr/bin/sample PID 1 -mayDie
   run heap /usr/bin/heap PID
-  run stringdups xcrun stringdups -nostacks PID
-  run leaks /usr/bin/leaks PID
   stop_target
 done

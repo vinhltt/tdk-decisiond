@@ -22,10 +22,10 @@ case "$1" in
     build random-fork native/random-fork.c
     build helper-exec native/helper-exec.c
     build inject.dylib -dynamiclib native/inject.c
-    # Has the file name of a library that every Native AOT program needs, and hands all its functions through. The linker
-    # refuses to give it the install name as well, but the loader looks only for the file name in DYLD_LIBRARY_PATH.
+    # Has the file name of a library that every Native AOT program needs, but none of its functions. A loader that takes it
+    # ends the program with a message that names this file.
     build libicucore.A.dylib -dynamiclib -install_name /sample/libicucore.A.dylib -compatibility_version 1.0.0 \
-      -current_version 100.0.0 -Wl,-reexport-licucore native/inject.c
+      -current_version 100.0.0 native/inject.c
     sign_copy "$TOOLS/memread" "$TOOLS/memread-debugger" --entitlements native/debugger.entitlements
     codesign --force --sign - "$TOOLS/memread" "$TOOLS/window" "$TOOLS/inject.dylib" "$TOOLS/libicucore.A.dylib"
     ls -l "$TOOLS"
@@ -50,6 +50,7 @@ case "$1" in
       otool -l "$program" | grep -A 2 __RESTRICT | head -n 3
       sign_copy "$program" "$copies/segment/macspike"
       sign_copy "$program" "$copies/segment-runtime/macspike" --options runtime
+      sign_copy "$program" "$copies/segment-runtime-library/macspike" --options runtime,library
     else
       mkdir -p "$copies/linker"
       cp "$program" "$copies/linker/macspike"
@@ -58,6 +59,7 @@ case "$1" in
       sign_copy "$program" "$copies/restrict/macspike" --options restrict
       sign_copy "$program" "$copies/library/macspike" --options library
       sign_copy "$program" "$copies/runtime-restrict/macspike" --options runtime,restrict
+      sign_copy "$program" "$copies/runtime-library/macspike" --options runtime,library
       sign_copy "$program" "$copies/get-task-allow/macspike" --entitlements native/get-task-allow.entitlements
       for copy in "$copies"/*/macspike; do echo "$copy: $(codesign --display --verbose "$copy" 2>&1 | grep -E 'flags|not signed')"; done
     fi

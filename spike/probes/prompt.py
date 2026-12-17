@@ -17,28 +17,63 @@ PROMPT = b"Secret: "
 LIMIT_SECONDS = 8
 
 
+def lead(program, options, mode, out, slave, report):
+    """Does what a shell does: owns the terminal, runs the program in the foreground and looks at the terminal afterwards."""
+    os.setsid()
+    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+    for descriptor in (0, 1, 2):
+        os.dup2(slave, descriptor)
+    signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    child = os.fork()
+    if child == 0:
+        os.setpgid(0, 0)
+        os.tcsetpgrp(0, os.getpid())
+        signal.signal(signal.SIGTTOU, signal.SIG_DFL)
+        os.closerange(3, 256)
+        os.execv(program, [program, "prompt", "--mode=" + mode, "--out=" + out, *options])
+    os.write(report, b"%d\n" % child)
+    _, status = os.waitpid(child, 0)
+    # A process that is still going to restore the terminal gets a moment to do it.
+    time.sleep(0.1)
+    os.tcsetpgrp(0, os.getpgrp())
+    flags = termios.tcgetattr(0)[3]
+    os.write(report, b"%d %d\n" % (status, bool(flags & termios.ECHO) and bool(flags & termios.ICANON)))
+
+
 def run(program, options, mode, typed, out):
     if os.path.exists(out):
         os.remove(out)
     master, slave = pty.openpty()
-    child = os.fork()
-    if child == 0:
-        os.setsid()
-        fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-        for descriptor in (0, 1, 2):
-            os.dup2(slave, descriptor)
-        os.closerange(3, 256)
-        os.execv(program, [program, "prompt", "--mode=" + mode, "--out=" + out, *options])
+    report, report_end = os.pipe()
+    leader = os.fork()
+    if leader == 0:
+        try:
+            os.close(master)
+            lead(program, options, mode, out, slave, report_end)
+        finally:
+            os._exit(0)
+    os.close(slave)
+    os.close(report_end)
     os.set_blocking(master, False)
-    screen, pending, started, status = b"", typed, False, None
+    screen, told, pending, started, hung = b"", b"", typed, False, False
     deadline = time.monotonic() + LIMIT_SECONDS
-    while time.monotonic() < deadline:
-        readable, writable, _ = select.select([master], [master] if started and pending else [], [], 0.05)
-        if readable:
+    while told.count(b"\n") < 2:
+        if time.monotonic() > deadline and not hung:
+            hung = True
+            os.kill(int(told.split()[0]), signal.SIGKILL)
+            # With --launch, the program that reads the terminal is a child of the one killed here.
+            os.system("pkill -9 -f 'prompt --mode=" + mode + "' >/dev/null 2>&1")
+        readable, writable, _ = select.select([master, report], [master] if started and pending else [], [], 0.05)
+        if master in readable:
             try:
                 screen += os.read(master, 65536)
             except OSError:
                 pass
+        if report in readable:
+            part = os.read(report, 4096)
+            if not part:
+                break
+            told += part
         if PROMPT in screen:
             started = True
         if writable:
@@ -46,29 +81,17 @@ def run(program, options, mode, typed, out):
                 pending = pending[os.write(master, pending[:512]):]
             except BlockingIOError:
                 pass
-        if status is None:
-            ended, value = os.waitpid(child, os.WNOHANG)
-            if ended:
-                status = value
-                deadline = min(deadline, time.monotonic() + 0.3)
-    hung = status is None
-    if hung:
-        os.kill(child, signal.SIGKILL)
-        os.waitpid(child, 0)
-        # With --launch, the program that reads the terminal is a child of the one killed here.
-        os.system("pkill -9 -f 'prompt --mode=" + mode + "' >/dev/null 2>&1")
-    # A process that is still going to restore the terminal gets a moment to do it.
-    time.sleep(0.1)
-    echo = bool(termios.tcgetattr(slave)[3] & termios.ECHO)
-    canonical = bool(termios.tcgetattr(slave)[3] & termios.ICANON)
+    os.waitpid(leader, 0)
     os.close(master)
-    os.close(slave)
-    outcome = open(out).read() if os.path.exists(out) else "nothing"
+    os.close(report)
+    status, restored = (int(value) for value in told.split()[1:3])
     if hung:
         outcome = "HANG"
-    elif outcome == "nothing":
+    elif os.path.exists(out):
+        outcome = open(out).read()
+    else:
         outcome = "ended by signal %d" % os.WTERMSIG(status) if os.WIFSIGNALED(status) else "exit %d" % os.WEXITSTATUS(status)
-    return outcome, echo and canonical, screen
+    return outcome, bool(restored), screen
 
 
 def line(content):

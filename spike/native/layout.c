@@ -6,6 +6,7 @@
 #include <signal.h>
 #include <spawn.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <sys/ptrace.h>
 #include <sys/resource.h>
@@ -17,6 +18,9 @@
 #include <termios.h>
 
 #define NUMBER(x) printf("%s=%lld\n", #x, (long long)(x))
+
+// Not in a header, but exported by libSystem.
+extern int csr_get_active_config(uint32_t *config);
 
 int main(void) {
   NUMBER(sizeof(struct xucred));
@@ -69,5 +73,8 @@ int main(void) {
   NUMBER(F_GETPATH);
   NUMBER(EAGAIN);
   NUMBER(PATH_MAX);
+  uint32_t config = 0;
+  int answer = csr_get_active_config(&config);
+  printf("csr_get_active_config=%d:0x%x task_for_pid_allowed=%d\n", answer, config, (config & 4) != 0);
   return 0;
 }
