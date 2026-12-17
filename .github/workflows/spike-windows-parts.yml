@@ -1,7 +1,7 @@
 name: spike-windows-parts
 
 # Runs the Windows jobs of another branch before its pull request is opened. This file stays on its branch.
-# third run
+# fourth run
 on:
   push:
     branches: [feat/windows-broker]
@@ -23,34 +23,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: d629dcce829412e34c25b9fb45584af266e4fb6a
+          ref: 72247e0733a4a23cec176d0f7cf3a1b9d83fa2fb
           path: parts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: parts/global.json
       - run: eng/ci/unit-test.sh
-
-  stress:
-    runs-on: windows-2025
-    timeout-minutes: 30
-    defaults: { run: { shell: bash, working-directory: parts } }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: d629dcce829412e34c25b9fb45584af266e4fb6a
-          path: parts
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-          path: spike
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: parts/global.json
-      - run: git apply ../spike/spike/pty-diagnostics.patch && dotnet build tests/Tdkd.Broker.Tests -v quiet
-      - shell: pwsh
-        run: ../spike/spike/stress-pty.ps1
 
   programs:
     runs-on: windows-2025
@@ -62,7 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: d629dcce829412e34c25b9fb45584af266e4fb6a
+          ref: 72247e0733a4a23cec176d0f7cf3a1b9d83fa2fb
           path: parts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -88,7 +66,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: d629dcce829412e34c25b9fb45584af266e4fb6a
+          ref: 72247e0733a4a23cec176d0f7cf3a1b9d83fa2fb
           path: parts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
