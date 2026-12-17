@@ -102,7 +102,7 @@ internal static class UpdateFlow
         {
             foreach (var target in targets)
             {
-                staging.Add(OpenStaging(target.Folder, platform));
+                staging.Add(OpenStaging(target.Folder, version, platform));
             }
 
             terminal.WriteLine($"Downloading version {version}");
@@ -217,7 +217,7 @@ internal static class UpdateFlow
         return true;
     }
 
-    private static StagingFolder OpenStaging(string folder, string platform)
+    private static StagingFolder OpenStaging(string folder, Version version, string platform)
     {
         try
         {
@@ -231,7 +231,7 @@ internal static class UpdateFlow
                 $"You may not change the programs in {folder}, so nothing was changed. "
                 + (OperatingSystem.IsWindows()
                     ? "Run the update in a terminal that was opened as administrator."
-                    : $"Run 'sudo {program} update' first."),
+                    : $"Run 'sudo {program} update --version {version}' first."),
                 exception);
         }
         catch (IOException exception)

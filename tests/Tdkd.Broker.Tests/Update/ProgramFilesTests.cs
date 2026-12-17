@@ -71,8 +71,14 @@ public sealed class ProgramFilesTests : IDisposable
             await process.WaitForExitAsync(TestContext.Current.CancellationToken);
         }
 
-        // Windows kept the file of the running program; it is removed as soon as that ended.
-        ProgramFiles.DeletePrevious([target]);
+        // Windows kept the file of the running program, and lets go of it a moment after the program ended.
+        var waiting = Stopwatch.StartNew();
+        while (Directory.GetFiles(_directory.Root).Length > 1 && waiting.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            ProgramFiles.DeletePrevious([target]);
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
         Assert.Equal([target], Directory.EnumerateFiles(_directory.Root));
     }
 

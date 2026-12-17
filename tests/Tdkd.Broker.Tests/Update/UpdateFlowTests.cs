@@ -219,7 +219,7 @@ public sealed class UpdateFlowTests : IDisposable
 
         File.SetUnixFileMode(Own, Executable);
         Assert.Equal(ExitCodes.InvalidUsage, refusal.ExitCode);
-        Assert.Contains($"'sudo {Own}/tdkd-broker update'", refusal.Message);
+        Assert.Contains($"'sudo {Own}/tdkd-broker update --version 1.1.0'", refusal.Message);
         Assert.DoesNotContain(_source.Asked, asked => asked != "latest");
         AssertInstalled(Own, "1.0.0");
     }
@@ -249,7 +249,7 @@ public sealed class UpdateFlowTests : IDisposable
         var refusal = await AssertRefusedAsync(ExitCodes.InvalidUsage);
 
         File.SetUnixFileMode(Service, Executable);
-        Assert.Contains($"'sudo {Service}/tdkd-broker update'", refusal.Message);
+        Assert.Contains($"'sudo {Service}/tdkd-broker update --version 1.1.0'", refusal.Message);
         AssertInstalled(Service, "1.0.0");
     }
 
