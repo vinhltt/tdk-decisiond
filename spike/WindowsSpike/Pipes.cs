@@ -231,9 +231,10 @@ internal static class Pipes
     {
         var name = arguments.Require("name");
         var server = arguments.Get("server") ?? ".";
-        for (var attempt = 0; attempt < arguments.Number("times", 1); attempt++)
+        var times = arguments.Number("times", 1);
+        for (var attempt = 0; attempt < times; attempt++)
         {
-            report.Add("client.result", await CallAsync(server, name, report, arguments.Get("path") ?? "/status", arguments.Get("expect-owner")));
+            report.Add("client.result", await CallAsync(server, name, attempt < times - 1 ? null : report, arguments.Get("path") ?? "/status", arguments.Get("expect-owner")));
         }
 
         return 0;

@@ -10,6 +10,7 @@ $Exe = "$Spike\bin\spike.exe"
 $Drop = "$Spike\drop"
 $Data = "$env:ProgramData\tdkd"
 $ServiceExe = "$env:ProgramFiles\tdkd\spike.exe"
+$OtherAdmin = "$env:RUNNER_TEMP\other-admin.xml"
 
 # A DLL that is no DLL would otherwise open a message box that nobody closes. Child processes inherit the mode.
 Add-Type -Namespace Spike -Name ErrorMode -MemberDefinition '[DllImport("kernel32")] public static extern uint SetErrorMode(uint mode);'
@@ -24,10 +25,10 @@ function Show-File([string]$Path, [string]$Prefix = '  ') {
 }
 
 function Start-Experiment([string]$As, [string[]]$Arguments, [string]$Program, [string]$Directory, [string]$Out) {
-    $list = @($Arguments[0], '--out', $Out) + @($Arguments | Select-Object -Skip 1)
+    $list = @(@($Arguments[0], '--out', $Out) + @($Arguments | Select-Object -Skip 1) | ForEach-Object { if ("$_".Contains(' ')) { '"{0}"' -f $_ } else { "$_" } })
     $start = @{ FilePath = $Program; ArgumentList = $list; WorkingDirectory = $Directory; PassThru = $true; WindowStyle = 'Hidden' }
-    if ($As -eq 'standard') {
-        $start.Credential = Import-Clixml $env:TDKD_STANDARD_USER_CREDENTIAL
+    if ($As -ne 'admin') {
+        $start.Credential = Import-Clixml $(if ($As -eq 'standard') { $env:TDKD_STANDARD_USER_CREDENTIAL } else { $OtherAdmin })
         $start.LoadUserProfile = $true
     }
     $process = Start-Process @start
@@ -79,6 +80,14 @@ function Invoke-Setup {
     Copy-Item artifacts\spike\spike.exe $Exe
     Copy-Item artifacts\spike-system-imports\spike.exe "$Spike\bin\spike-system-imports.exe"
 
+    # The runner itself has a full token without any elevation. Other administrators get a reduced one, like on a real machine.
+    if (-not (Test-Path $OtherAdmin)) {
+        $password = ConvertTo-SecureString -AsPlainText -Force ('aA1!' + [System.Security.Cryptography.RandomNumberGenerator]::GetHexString(40))
+        New-LocalUser -Name 'spike-admin' -Password $password | Out-Null
+        Add-LocalGroupMember -SID 'S-1-5-32-544' -Member 'spike-admin'
+        [System.Management.Automation.PSCredential]::new("$env:COMPUTERNAME\spike-admin", $password) | Export-Clixml $OtherAdmin
+    }
+
     Write-Title 'configuration of the runner'
     $os = Get-CimInstance Win32_OperatingSystem
     Write-Host "  system = $($os.Caption) $($os.Version), image $env:ImageOS $env:ImageVersion"
@@ -94,6 +103,8 @@ function Invoke-Setup {
 function Invoke-Users {
     Invoke-Experiment admin 'who the runner is' @('whoami')
     Invoke-Experiment standard 'CreateProcessWithLogonW through Start-Process -Credential' @('whoami')
+
+    Invoke-Experiment reduced-admin 'an administrator without elevation' @('whoami')
 
     Write-Title '[standard] scheduled task with a password'
     $credential = Import-Clixml $env:TDKD_STANDARD_USER_CREDENTIAL
@@ -112,6 +123,20 @@ function Invoke-Users {
     Invoke-Experiment standard 'crypto and the real vault' @('check')
 }
 
+function Invoke-Variants {
+    $system32 = '1000000000000000'; $noRemote = '10000000000000'; $noExtensions = '100000000'
+    $variants = [ordered]@{
+        'nothing' = @(); 'lists of the child' = @('--child-lists'); 'default list' = @('--default-list')
+        'own process list' = @('--own-process'); 'own thread list' = @('--own-thread')
+        'prefer System32' = @('--mitigations', $system32); 'no remote images' = @('--mitigations', $noRemote); 'no extension points' = @('--mitigations', $noExtensions)
+        'clean environment' = @('--clean'); 'default list and lists of the child' = @('--default-list', '--child-lists')
+        'default list and lists of the child, detached' = @('--default-list', '--child-lists', '--detached')
+        'everything but the own lists' = @('--default-list', '--child-lists', '--clean', '--mitigations', '1010000100000000')
+        'everything' = @('--own-process', '--own-thread', '--default-list', '--child-lists', '--clean', '--mitigations', '1010000100000000')
+    }
+    foreach ($name in $variants.Keys) { Invoke-Experiment standard "create a process with: $name" (@('launch-variant') + $variants[$name]) 20 }
+}
+
 function Invoke-SameUser {
     $folder = "$Drop\same-standard"
     New-Item -ItemType Directory -Force $folder, "$Drop\same-admin" | Out-Null
@@ -127,6 +152,8 @@ function Invoke-SameUser {
         Stop-Process -Id $target -Force -ErrorAction SilentlyContinue
     }
 
+    New-Item -ItemType Directory -Force "$Drop\same-reduced" | Out-Null
+    Invoke-Experiment reduced-admin 'attacks on a broker of the same user, an administrator without elevation' @('same-user-suite', '--folder', "$Drop\same-reduced") 240
     Invoke-Experiment admin 'attacks on a broker of the same user, who is an administrator' @('same-user-suite', '--folder', "$Drop\same-admin") 240
     Get-Process spike -ErrorAction SilentlyContinue | Stop-Process -Force
 }
@@ -167,6 +194,7 @@ function Invoke-Service {
     Invoke-Experiment standard 'join the pipe of the running service' @('pipe-squat', '--name', 'tdkd-broker', '--join', '--seconds', '3')
     $probe = @('probe', '--pid', $servicePid, '--truth', "$Drop\service.truth")
     Invoke-Experiment standard 'probe the memory of the service' ($probe + '--reopen')
+    Invoke-Experiment reduced-admin 'probe the memory of the service, administrator without elevation' ($probe + '--debug-privilege')
     Invoke-Experiment admin 'probe the memory of the service without SeDebugPrivilege' $probe
     Invoke-Experiment admin 'probe the memory of the service with SeDebugPrivilege' ($probe + '--debug-privilege')
     Show-ServiceLog
@@ -219,14 +247,21 @@ function Invoke-Pipes {
         Stop-Process -Id $server.Process.Id -Force -ErrorAction SilentlyContinue
     }
 
+    $credential = Import-Clixml $env:TDKD_STANDARD_USER_CREDENTIAL
     foreach ($network in 'open', 'refused') {
         $options = @('pipe-serve', '--name', "spike-network-$network", '--users', 'read-write', '--seconds', '25')
         if ($network -eq 'refused') { $options += '--refuse-network' }
         $server = Start-Background admin $options
         Wait-Line $server.Out 'serve.start'
-        foreach ($name in '.', '127.0.0.1', $env:COMPUTERNAME) {
+        foreach ($name in '.', '127.0.0.1') {
             Invoke-Experiment admin "network $network, through server name $name" @('pipe-connect', '--name', "spike-network-$network", '--server', $name)
         }
+        # With another account the connection is a real network logon, as from another machine.
+        New-SmbMapping -RemotePath '\\localhost\IPC$' -UserName $credential.UserName -Password $credential.GetNetworkCredential().Password -ErrorAction Continue | Out-Null
+        Invoke-Experiment admin "network $network, through a network logon" @('pipe-connect', '--name', "spike-network-$network", '--server', 'localhost')
+        Remove-SmbMapping -RemotePath '\\localhost\IPC$' -Force -ErrorAction SilentlyContinue
+        Write-Title 'log of the server'
+        Select-String -Path $server.Out -Pattern 'accepted.client-account-by' | ForEach-Object { Write-Host "  $($_.Line)" }
         Stop-Process -Id $server.Process.Id -Force -ErrorAction SilentlyContinue
     }
 }
@@ -234,6 +269,7 @@ function Invoke-Pipes {
 function Invoke-Console {
     foreach ($as in 'admin', 'standard') {
         Invoke-Experiment $as 'which programs have a console' @('console-matrix') 90
+        Invoke-Experiment $as 'the console of a terminal' @('pty', '--', $Exe, 'console')
         [IO.File]::WriteAllText("$Drop\typed.txt", 'sk-sample-typed-' + [guid]::NewGuid().ToString('N'))
         $pty = @('pty', '--wait', 'passphrase', '--type-file', "$Drop\typed.txt", '--', $Exe, 'prompt')
         Invoke-Experiment $as 'prompt without echo' ($pty + @('--out', "$Drop\prompt-$as.txt"))
@@ -308,10 +344,10 @@ function Invoke-Libraries {
     Show-Result $work (Start-Experiment admin @('work') $Exe $Spike $work) 60
     $line = (Select-String -Path $work -Pattern '^work.system-modules = (.*)$').Matches[0].Groups[1].Value
     $modules = $line.Split(' ') | Where-Object { $_ -match '\.dll$' -and $_ -notmatch '^(ntdll|kernel32|kernelbase|ucrtbase)\.dll$' }
-    foreach ($variant in 'plain', 'system-folder-only', 'system-imports', 'system-imports+system-folder-only') {
+    foreach ($variant in 'plain', 'system-imports+system-folder-only', 'mitigated') {
         $program = if ($variant -match 'system-imports') { 'spike-system-imports.exe' } else { 'spike.exe' }
-        $options = if ($variant -match 'system-folder-only') { @('work', '--system-folder-only') } else { @('work') }
-        foreach ($place in 'program folder', 'current folder', 'PATH') {
+        $options = if ($variant -match 'system-folder-only') { @('work', '--system-folder-only') } elseif ($variant -eq 'mitigated') { @('mitigated', '--', 'work') } else { @('work') }
+        foreach ($place in 'program folder') {
             $folder = "$Spike\search\$([guid]::NewGuid().ToString('N'))"
             New-Item -ItemType Directory "$folder\program", "$folder\planted" | Out-Null
             Copy-Item "$Spike\bin\$program" "$folder\program\program.exe"
@@ -329,7 +365,7 @@ function Invoke-Libraries {
 function Invoke-Settings {
     Invoke-Experiment admin 'settings without variables' @('settings')
     $variables = @{
-        DOTNET_gcServer = '1'; DOTNET_GCHeapHardLimit = '0x10000000'; HTTP_PROXY = 'http://127.0.0.1:18080'
+        DOTNET_gcServer = '1'; DOTNET_GCHeapHardLimit = '10000000'; DOTNET_SYSTEM_NET_DISABLEIPV6 = '1'; HTTP_PROXY = 'http://127.0.0.1:18080'
         HTTPS_PROXY = 'http://127.0.0.1:18080'; ALL_PROXY = 'http://127.0.0.1:18080'; SSLKEYLOGFILE = "$Drop\tls-keys.txt"
         DOTNET_EnableDiagnostics = '1'; DOTNET_DiagnosticPorts = 'spike-diagnostics'
     }
@@ -337,9 +373,11 @@ function Invoke-Settings {
     Invoke-Experiment admin 'settings with variables' @('settings', '--proxy-port', '18080')
     Write-Host "  key log file after the handshake = $(Test-Path "$Drop\tls-keys.txt")"
     foreach ($name in @($variables.Keys | Where-Object { $_ -ne 'SSLKEYLOGFILE' })) { Remove-Item "env:$name" }
-    # curl of Git uses OpenSSL, which honors the variable, so the check above can find such a file.
-    & "$env:ProgramFiles\Git\mingw64\bin\curl.exe" -sS -o NUL https://github.com
-    Write-Host "  key log file after curl of Git (control) = $(Test-Path "$Drop\tls-keys.txt")"
+    # Python uses OpenSSL and honors the variable, so the check above can find such a file.
+    python -c "import urllib.request; urllib.request.urlopen('https://github.com').read(1)"
+    Write-Host "  key log file after Python (control) = $(Test-Path "$Drop\tls-keys.txt")"
+    $pipes = [IO.Directory]::GetFiles('\\.\pipe\')
+    Write-Host "  diagnostics pipe of this PowerShell, which has a normal runtime (control) = $([bool]($pipes -match "dotnet-diagnostic-$PID"))"
     Remove-Item env:SSLKEYLOGFILE
 
     $env:DOTNET_GCName = 'planted-gc.dll'
@@ -350,9 +388,13 @@ function Invoke-Settings {
 function Invoke-Trust {
     Invoke-Experiment admin 'authorities for the real hosts' @('roots') 90
     Invoke-Experiment standard 'an authority that a program of the user added' @('plant-root') 60
-    $policy = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot' -ErrorAction SilentlyContinue
-    Write-Host "  DisableRootAutoUpdate = '$($policy.DisableRootAutoUpdate)' (empty means that the system fetches roots)"
+    # The image turns the download of roots off. An ordinary machine has it on, so it is on for this one experiment.
+    $key = 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot'
+    Write-Host "  DisableRootAutoUpdate of the image = '$((Get-ItemProperty $key -ErrorAction SilentlyContinue).DisableRootAutoUpdate)'"
+    Set-ItemProperty $key -Name DisableRootAutoUpdate -Value 0
+    Restart-Service CryptSvc -Force
     Invoke-Experiment admin 'take the roots these hosts use away for a moment, as on a new machine' @('roots', '--without-used') 200
+    Set-ItemProperty $key -Name DisableRootAutoUpdate -Value 1
     Invoke-Experiment admin 'authorities for the real hosts after that' @('roots') 90
 }
 
@@ -375,10 +417,10 @@ function Invoke-Crash {
 
 function Invoke-Product {
     Copy-Item artifacts\win-x64\tdkd.exe "$Spike\bin"
-    foreach ($as in 'admin', 'standard') {
+    foreach ($as in 'admin', 'reduced-admin', 'standard') {
         Write-Title "[$as] tdkd status of the current code"
         $start = @{ FilePath = "$Spike\bin\tdkd.exe"; ArgumentList = 'status'; WorkingDirectory = $Spike; PassThru = $true; WindowStyle = 'Hidden'; RedirectStandardOutput = "$Drop\status-$as.txt" }
-        if ($as -eq 'standard') { $start.Credential = Import-Clixml $env:TDKD_STANDARD_USER_CREDENTIAL; $start.LoadUserProfile = $true }
+        if ($as -ne 'admin') { $start.Credential = Import-Clixml $(if ($as -eq 'standard') { $env:TDKD_STANDARD_USER_CREDENTIAL } else { $OtherAdmin }); $start.LoadUserProfile = $true }
         $process = Start-Process @start
         $null = $process.Handle
         [void]$process.WaitForExit(20000)

@@ -53,10 +53,8 @@ internal static unsafe class Memory
         var processId = (uint)arguments.Number("pid", 0);
         var sentinel = Wait.ReadFile(arguments.Require("truth"), 5000)
             ?? throw new InvalidOperationException("The sentinel to look for is missing");
-        if (arguments.Has("debug-privilege"))
-        {
-            report.Try("SeDebugPrivilege", Protection.EnableDebugPrivilege);
-        }
+        // PowerShell turns the privilege on, and a child inherits that, so it is set either way.
+        report.Try("SeDebugPrivilege", () => Protection.SetDebugPrivilege(arguments.Has("debug-privilege")));
 
         Probe(report, processId, sentinel);
         if (arguments.Has("reopen"))

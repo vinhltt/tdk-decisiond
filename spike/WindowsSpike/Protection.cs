@@ -62,16 +62,16 @@ internal static unsafe class Protection
         }
     }
 
-    public static string EnableDebugPrivilege()
+    public static string SetDebugPrivilege(bool isEnabled)
     {
         const uint adjustAndQuery = 0x28;
         Check(Native.OpenProcessToken(Native.GetCurrentProcess(), adjustAndQuery, out var token));
         try
         {
             Check(Native.LookupPrivilegeValueW(null, "SeDebugPrivilege", out var luid));
-            var privilege = new Native.TokenPrivilege { Count = 1, Luid = luid, Attributes = 2 };
+            var privilege = new Native.TokenPrivilege { Count = 1, Luid = luid, Attributes = isEnabled ? 2u : 0 };
             Check(Native.AdjustTokenPrivileges(token, 0, &privilege, 0, 0, 0));
-            return Marshal.GetLastPInvokeError() == 0 ? "enabled" : "not held";
+            return Marshal.GetLastPInvokeError() == 0 ? (isEnabled ? "enabled" : "disabled") : "not held";
         }
         finally
         {

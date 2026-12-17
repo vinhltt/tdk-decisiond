@@ -184,7 +184,7 @@ internal static unsafe partial class Native
     [LibraryImport("kernel32")]
     public static partial uint SetErrorMode(uint mode);
 
-    [LibraryImport("wer")]
+    [LibraryImport("kernel32")]
     public static partial int WerSetFlags(uint flags);
 
     // Pipes and consoles.

@@ -70,6 +70,7 @@ internal static class Libraries
     public static async Task<int> SettingsAsync(Arguments arguments, Report report)
     {
         report.Add("settings.server-gc", GCSettings.IsServerGC);
+        report.Add("settings.ipv6", Socket.OSSupportsIPv6);
         report.Add("settings.heap-limit", GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
         report.Add("settings.diagnostics-pipe", HasDiagnosticsPipe());
         report.Try("settings.tls", () => HandshakeAsync().GetAwaiter().GetResult());

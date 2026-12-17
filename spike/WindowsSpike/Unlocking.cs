@@ -58,6 +58,7 @@ internal static class Unlocking
             }
         }
 
+        report.Add("launcher.step", "create the process");
         var child = Spawner.Start(command.ToString(), new SpawnOptions
         {
             Handles = handles,
@@ -68,6 +69,8 @@ internal static class Unlocking
             Flags = Native.CreateSuspended,
             Standard = (standard[0], standard[1], standard[2]),
         });
+
+        report.Add("launcher.step", "exchange the handles");
 
         // The handles of a creator carry every right, whatever the list says, so they are exchanged before the child runs.
         Protection.Check(Native.DuplicateHandle(
@@ -99,6 +102,48 @@ internal static class Unlocking
         var code = Spawner.WaitForExit(waitOnly, 10_000);
         report.Add("launcher.result", $"the child ended with {code}");
         return (int)(code ?? 1);
+    }
+
+    /// <summary>One combination of the protections a launcher may use, to find the one that does not work.</summary>
+    public static int TryVariant(Arguments arguments, Report report)
+    {
+        if (arguments.Has("own-process"))
+        {
+            Protection.Apply(Native.GetCurrentProcess(), Protection.WithoutOwnerRights);
+        }
+
+        if (arguments.Has("own-thread"))
+        {
+            Protection.Apply(Native.GetCurrentThread(), Protection.ForNewObjects);
+        }
+
+        if (arguments.Has("default-list"))
+        {
+            Protection.SetDefaultList(Protection.ForNewObjects);
+        }
+
+        report.Try("variant.result", () =>
+        {
+            var child = Spawner.Start($"\"{Environment.ProcessPath}\" check-start", new SpawnOptions
+            {
+                ProcessList = arguments.Has("child-lists") ? Protection.WithoutOwnerRights : null,
+                ThreadList = arguments.Has("child-lists") ? Protection.ForNewObjects : null,
+                Mitigations = arguments.Get("mitigations") is { } value ? Convert.ToUInt64(value, 16) : 0,
+                Flags = arguments.Has("detached") ? Native.DetachedProcess : 0,
+                Environment = arguments.Has("clean") ? CleanEnvironment() : null,
+            });
+            return $"created, exit {Spawner.WaitForExit(child.Process, 10_000)?.ToString("X8", System.Globalization.CultureInfo.InvariantCulture) ?? "never"}";
+        });
+        return 0;
+    }
+
+    /// <summary>Runs another experiment in a process that has the mitigations from its start.</summary>
+    public static int RunMitigated(Arguments arguments, Report report)
+    {
+        var child = Spawner.Start(
+            $"\"{Environment.ProcessPath}\" {arguments.Rest()} --out {arguments.Require("out")}", new SpawnOptions { Mitigations = Mitigations });
+        report.Add("mitigated.exit", Spawner.WaitForExit(child.Process, 60_000));
+        return 0;
     }
 
     public static async Task<int> LaunchedAsync(Arguments arguments, Report report)

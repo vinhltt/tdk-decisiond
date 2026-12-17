@@ -5,7 +5,7 @@ if ($env:GITHUB_ACTIONS -ne 'true') { throw 'run-wsl.ps1 runs only on a CI runne
 $env:WSL_UTF8 = '1'
 $name = 'sample'
 
-function Invoke-Wsl([string]$Title, [string[]]$Arguments, [int]$Seconds = 60) {
+function Invoke-Wsl([string]$Title, [string[]]$Arguments, [int]$Seconds = 150) {
     Write-Host ''
     Write-Host "### $Title"
     $out = New-TemporaryFile; $err = New-TemporaryFile; $in = New-TemporaryFile
