@@ -17,10 +17,10 @@ public class NetworkVariableTests
     [InlineData("https")]
     public async Task No_proxy_sees_the_key(string scheme)
     {
+        await using var user = new BrokerSandbox();
         using var authority = new TestCertificateAuthority();
         await using var upstream = await StartAsync(scheme == "https" ? authority : null);
         await using var proxy = new RecordingProxy(authority.IssueServerCertificate());
-        await using var user = new BrokerSandbox();
         var caFile = user.FileWith(authority.CertificatePem);
         var variables = new Dictionary<string, string?> { ["SSL_CERT_FILE"] = caFile };
         foreach (var name in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY" })
@@ -49,9 +49,9 @@ public class NetworkVariableTests
     [InlineData("SSL_CERT_DIR")]
     public async Task No_variable_adds_an_authority_the_broker_trusts(string variable)
     {
+        await using var user = new BrokerSandbox();
         using var authority = new TestCertificateAuthority();
         await using var upstream = await StartAsync(authority);
-        await using var user = new BrokerSandbox();
         var folder = Directory.CreateDirectory(user.TestFile("authorities")).FullName;
         var caFile = Path.Combine(folder, "sample.pem");
         await File.WriteAllTextAsync(caFile, authority.CertificatePem, TestContext.Current.CancellationToken);
@@ -81,9 +81,9 @@ public class NetworkVariableTests
     [Fact]
     public async Task The_secrets_of_a_TLS_session_are_not_written_to_a_file()
     {
+        await using var user = new BrokerSandbox();
         using var authority = new TestCertificateAuthority();
         await using var upstream = await StartAsync(authority);
-        await using var user = new BrokerSandbox();
         var sessionSecrets = user.TestFile("session-secrets");
         await user.SetUpWithEndpointAsync(upstream.Origin, user.FileWith(authority.CertificatePem));
         var unlocked = await user.TryUnlockAsync(
