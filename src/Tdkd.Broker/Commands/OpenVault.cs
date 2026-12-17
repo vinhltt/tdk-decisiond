@@ -72,7 +72,7 @@ internal sealed class OpenVault(IVaultSession session, IUserTerminal terminal, T
         }
         else if (vault.IsSaved)
         {
-            var listener = await RunningBroker.FindAsync(environment.SocketPath, StatusTimeout);
+            var listener = await RunningBroker.FindAsync(environment.Channel, StatusTimeout);
             if (listener.Kind == ListenerKind.Broker)
             {
                 vault.Output.WriteLine("The running broker still uses the old settings. The change takes effect after the next:");

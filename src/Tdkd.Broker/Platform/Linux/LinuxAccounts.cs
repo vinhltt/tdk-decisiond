@@ -1,8 +1,13 @@
 using System.Globalization;
+using Tdkd.Broker.Daemon;
 
 namespace Tdkd.Broker.Platform.Linux;
 
-internal sealed record LinuxAccount(string Name, uint UserId, uint GroupId);
+internal sealed record LinuxAccount(string Name, uint UserId, uint GroupId)
+{
+    /// <summary>The user id in the form of <see cref="BrokerPeer.Account"/>.</summary>
+    public string Account => UserId.ToString(CultureInfo.InvariantCulture);
+}
 
 /// <summary>The accounts of this machine, from the text of <c>/etc/passwd</c>.</summary>
 /// <remarks>The C library is not asked, because the static program cannot load what it needs for a directory service.</remarks>

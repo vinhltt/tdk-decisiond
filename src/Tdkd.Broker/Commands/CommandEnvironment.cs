@@ -16,8 +16,8 @@ internal sealed record CommandEnvironment
 
     public TdkdPaths Paths => TdkdPaths.For(User);
 
-    /// <summary>Where a broker that this user unlocked listens.</summary>
-    public string SocketPath => BrokerAddress.ForUser(User).Location;
+    /// <summary>Reaches a broker that this user unlocked.</summary>
+    public IBrokerChannel Channel => BrokerChannel.ForUser(User);
 
     /// <summary>Called only by a command that has to do with the broker service.</summary>
     /// <remarks>Throws a <see cref="CommandException"/> on a system that has no support for the service.</remarks>

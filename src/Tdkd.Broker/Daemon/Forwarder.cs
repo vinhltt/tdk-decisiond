@@ -9,7 +9,7 @@ using Tdkd.Contracts.Protocol;
 namespace Tdkd.Broker.Daemon;
 
 /// <summary>What a client asked for, as it arrived. Every text in it is untrusted.</summary>
-internal sealed record ForwardCall(string? Profile, string? Binding, string? Method, string? Path, SocketPeer? Caller);
+internal sealed record ForwardCall(string? Profile, string? Binding, string? Method, string? Path, BrokerPeer? Caller);
 
 /// <summary>
 /// What goes back to the client: either the upstream's answer, or an error of the broker's own when <see cref="Error"/> is
@@ -293,7 +293,7 @@ internal sealed class Forwarder(
             InputTokens = tokens,
             Usage = usage,
             CallerPid = call.Caller?.ProcessId,
-            CallerCwd = call.Caller?.WorkingDirectory(),
+            CallerCwd = call.Caller?.WorkingDirectory,
         };
         try
         {

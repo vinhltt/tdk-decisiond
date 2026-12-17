@@ -10,11 +10,11 @@ namespace Tdkd.Broker.Daemon;
 /// <summary>Serves a Unix socket and admits callers by the user id that the kernel recorded for them.</summary>
 /// <param name="socket">Bound by <see cref="BrokerSocket"/> and not listening yet.</param>
 /// <param name="admits">
-/// Decides who may use the broker. The permissions of the socket keep most others out already; this holds even if those are
+/// Decides which account may use the broker, in the form of <see cref="BrokerPeer.Account"/>. The permissions of the socket keep most others out already; this holds even if those are
 /// changed later.
 /// </param>
 [UnsupportedOSPlatform("windows")]
-internal sealed class UnixSocketListener(Socket socket, string path, Func<SocketPeer, bool> admits) : IBrokerListener
+internal sealed class UnixSocketListener(Socket socket, string path, Func<string, bool> admits) : IBrokerListener
 {
     private bool _isHandedOver;
 
@@ -27,11 +27,11 @@ internal sealed class UnixSocketListener(Socket socket, string path, Func<Socket
         _isHandedOver = true;
     }
 
-    public SocketPeer? Admit(ConnectionContext connection) =>
+    public BrokerPeer? Admit(ConnectionContext connection) =>
         connection.Features.Get<IConnectionSocketFeature>()?.Socket is { } connected
         && SocketPeer.Of(connected) is { } peer
-        && admits(peer)
-            ? peer
+        && admits(peer.Account)
+            ? peer.ToBrokerPeer()
             : null;
 
     public void Release()

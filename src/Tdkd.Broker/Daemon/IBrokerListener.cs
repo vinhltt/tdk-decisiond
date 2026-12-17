@@ -21,7 +21,7 @@ internal interface IBrokerListener : IDisposable
     /// Returns who is at the other end when they may use the broker, and null otherwise. The daemon drops a connection that
     /// is not admitted before it reads a byte of it.
     /// </summary>
-    SocketPeer? Admit(ConnectionContext connection);
+    BrokerPeer? Admit(ConnectionContext connection);
 
     /// <summary>
     /// Gives the address up while the server still answers on it, so that a broker that takes over sees a free address only

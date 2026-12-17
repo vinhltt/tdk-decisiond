@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.Versioning;
 using Tdkd.Broker.Commands;
 using Tdkd.Broker.Daemon;
@@ -42,19 +43,19 @@ internal sealed class SystemdServiceRuntime : IServiceRuntime
         var socket = BrokerSocket.BindInSharedDirectory(path);
 
         // Without access lists everybody reaches the socket, and the check of every connection is what keeps them out.
-        if (!SocketAccessList.TryAdmit(path, users))
+        if (!SocketAccessList.TryAdmit(path, users.Select(account => uint.Parse(account, CultureInfo.InvariantCulture))))
         {
             BrokerSocket.OpenToEveryone(path);
         }
 
-        return new UnixSocketListener(socket, path, peer => users.Contains(peer.UserId));
+        return new UnixSocketListener(socket, path, users.Contains);
     }
 
     /// <summary>systemd ends the service with a signal, so there is no call to wait for.</summary>
     public void ReportServing(Action stop) => SystemdNotification.Ready();
 
     /// <exception cref="CommandException">The list is missing or damaged, or somebody other than root can change it.</exception>
-    internal static IReadOnlySet<uint> ReadAllowedUsers(string path)
+    internal static IReadOnlySet<string> ReadAllowedUsers(string path)
     {
         try
         {
@@ -66,7 +67,10 @@ internal sealed class SystemdServiceRuntime : IServiceRuntime
                     ExitCodes.UnsafeEnvironment);
             }
 
-            return AllowedUsers.Parse(File.ReadAllText(path));
+            var users = AllowedUsers.Parse(File.ReadAllText(path));
+
+            // An account of another system is as wrong here as any other text.
+            return users.All(account => uint.TryParse(account, out _)) ? users : throw new FormatException("Not a user id");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FormatException)
         {

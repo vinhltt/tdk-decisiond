@@ -89,8 +89,8 @@ internal sealed class RequestHandler(
             Header(context, BrokerProtocol.BindingHeader),
             Header(context, BrokerProtocol.UpstreamMethodHeader),
             Header(context, BrokerProtocol.UpstreamPathHeader),
-            context.Features.Get<IConnectionItemsFeature>()?.Items.TryGetValue(typeof(SocketPeer), out var peer) == true
-                ? (SocketPeer?)peer
+            context.Features.Get<IConnectionItemsFeature>()?.Items.TryGetValue(typeof(BrokerPeer), out var peer) == true
+                ? (BrokerPeer?)peer
                 : null);
 
         var outcome = await forwarder.ForwardAsync(

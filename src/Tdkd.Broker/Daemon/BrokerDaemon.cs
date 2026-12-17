@@ -85,7 +85,7 @@ internal sealed class BrokerDaemon
                     return Task.CompletedTask;
                 }
 
-                connection.Items[typeof(SocketPeer)] = peer;
+                connection.Items[typeof(BrokerPeer)] = peer;
                 return next(connection);
             });
         });

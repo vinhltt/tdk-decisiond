@@ -72,7 +72,7 @@ internal sealed class SystemdServiceManager : IServiceManager
             HasFailed = state == "failed" || properties.GetValueOrDefault("SubState") == "auto-restart",
             StartsWithSystem = properties.GetValueOrDefault("UnitFileState") == "enabled",
             Identity = SystemdUnit.IdentityOf(unit),
-            Users = [.. ReadAllowedUsers().Select(id => FindUser(id)?.Name ?? $"{id}")],
+            Users = [.. ReadAllowedUsers().Select(account => FindByAccount(account)?.Name ?? account)],
         };
     }
 
@@ -266,7 +266,7 @@ internal sealed class SystemdServiceManager : IServiceManager
             .ToDictionary(parts => parts[0], parts => parts[1]);
     }
 
-    private IReadOnlyCollection<uint> ReadAllowedUsers()
+    private IReadOnlyCollection<string> ReadAllowedUsers()
     {
         try
         {
@@ -296,7 +296,7 @@ internal sealed class SystemdServiceManager : IServiceManager
         }
     }
 
-    private List<(uint Id, string Name)> ChooseUsers(IReadOnlyList<string> names)
+    private List<(string Account, string Name)> ChooseUsers(IReadOnlyList<string> names)
     {
         if (names.Count > 0)
         {
@@ -305,20 +305,20 @@ internal sealed class SystemdServiceManager : IServiceManager
                 .. names.Select(name => FindUser(name)
                         ?? throw new CommandException("This machine has no user of a name given with --user."))
                     .DistinctBy(user => user.UserId)
-                    .Select(user => (user.UserId, user.Name)),
+                    .Select(user => (user.Account, user.Name)),
             ];
         }
 
         if (ReadAllowedUsers() is { Count: > 0 } present)
         {
-            return [.. present.Select(id => (id, FindUser(id)?.Name ?? "unknown"))];
+            return [.. present.Select(account => (account, FindByAccount(account)?.Name ?? "unknown"))];
         }
 
         // Root itself gets no access by default: it needs none, and a list that names it would hide a mistake.
         return uint.TryParse(Environment.GetEnvironmentVariable(CallerVariable), out var caller)
             && caller != LinuxIdentity.Root
             && FindUser(caller) is { } user
-                ? [(user.UserId, user.Name)]
+                ? [(user.Account, user.Name)]
                 : throw new CommandException(
                     "It is not known who may use the service, because this command was not started with sudo by a user. Name "
                     + "each of them with --user <name>.");
@@ -328,6 +328,9 @@ internal sealed class SystemdServiceManager : IServiceManager
 
     private static LinuxAccount? FindUser(string name) =>
         LinuxAccounts.Read().Find(name) ?? AskDirectory(name)?.Find(name);
+
+    private static LinuxAccount? FindByAccount(string account) =>
+        uint.TryParse(account, out var id) ? FindUser(id) : null;
 
     private static LinuxAccount? FindUser(uint id) => LinuxAccounts.Read().Find(id) ?? AskDirectory($"{id}")?.Find(id);
 

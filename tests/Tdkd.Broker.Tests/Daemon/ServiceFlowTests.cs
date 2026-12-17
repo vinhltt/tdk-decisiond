@@ -222,7 +222,7 @@ public sealed class ServiceFlowTests : IAsyncDisposable
         }
 
         public IBrokerListener Listen() =>
-            new UnixSocketListener(BrokerSocket.Bind(SocketPath), SocketPath, peer => AdmitsThisUser && peer.IsThisUser);
+            new UnixSocketListener(BrokerSocket.Bind(SocketPath), SocketPath, account => AdmitsThisUser && account == SocketPeer.OwnAccount);
 
         public void ReportServing(Action stop)
         {

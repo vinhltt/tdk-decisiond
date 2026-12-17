@@ -371,7 +371,7 @@ public sealed class UnlockTests
         using var directory = new TemporaryDirectory();
         var path = directory.PathOf(new string('s', 120), "broker.sock");
 
-        var exception = Assert.Throws<BrokerSocketException>(() => BrokerSocket.Bind(path));
+        var exception = Assert.Throws<BrokerChannelException>(() => BrokerSocket.Bind(path));
 
         Assert.Contains("107 bytes", exception.Message);
     }

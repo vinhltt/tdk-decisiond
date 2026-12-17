@@ -1,4 +1,3 @@
-using System.Runtime.Versioning;
 using System.Security.Cryptography.X509Certificates;
 using Tdkd.Broker.Hardening;
 using Tdkd.Broker.Hardening.Linux;
@@ -33,6 +32,9 @@ internal sealed record UnlockEnvironment
     public required Func<IUserTerminal> OpenTerminal { get; init; }
 
     public required Func<TdkdPaths, IVaultStore> OpenStore { get; init; }
+
+    /// <summary>The address to serve at.</summary>
+    public Func<UserEnvironment, IBrokerChannel> OpenChannel { get; init; } = BrokerChannel.ForUser;
 
     public Func<X509Certificate2Collection> SystemRoots { get; init; } = SystemTrustRoots.Load;
 
@@ -90,19 +92,18 @@ internal static class UnlockFlow
 
         if (OperatingSystem.IsWindows())
         {
-            // The broker listens on a Unix socket; the Windows transport is a named pipe that this build does not have.
+            // Before the user types a passphrase for nothing. See BrokerChannel for what is missing.
             throw new UnlockRefusedException(ExitCodes.InternalError, "This build cannot unlock on Windows yet");
         }
 
         var paths = TdkdPaths.For(environment.User);
-        var socketPath = BrokerAddress.ForUser(environment.User).Location;
         if (environment.OwnsProcess && OperatingSystem.IsLinux())
         {
             // Before any file or socket exists, so none of them is ever open to another user.
             LinuxProcess.CreateFilesForOwnerOnly();
         }
 
-        var (daemon, audit) = await StartAsync(options, environment, paths, socketPath);
+        var (daemon, audit) = await StartAsync(options, environment, paths);
         using (audit)
         {
             if (environment.OwnsProcess)
@@ -117,11 +118,11 @@ internal static class UnlockFlow
         return ExitCodes.Success;
     }
 
-    [UnsupportedOSPlatform("windows")]
     private static async Task<(BrokerDaemon Daemon, FileAuditLog Audit)> StartAsync(
-        UnlockOptions options, UnlockEnvironment environment, TdkdPaths paths, string socketPath)
+        UnlockOptions options, UnlockEnvironment environment, TdkdPaths paths)
     {
         using var terminal = environment.OpenTerminal();
+        var channel = environment.OpenChannel(environment.User);
         var store = environment.OpenStore(paths);
         if (!store.Exists)
         {
@@ -141,7 +142,7 @@ internal static class UnlockFlow
                     + "'tdkd-broker vault accept-rollback'.");
             }
 
-            previous = await RunningBroker.FindAsync(socketPath, environment.HandoverTimeout);
+            previous = await RunningBroker.FindAsync(channel, environment.HandoverTimeout);
             var profiles = ChooseProfiles(session.Payload, options, previous.Status, terminal);
 
             (routes, keys) = LoadKeys(session.Payload, profiles, options, terminal);
@@ -154,15 +155,15 @@ internal static class UnlockFlow
 
         UpstreamClients? clients = null;
         FileAuditLog? audit = null;
-        UnixSocketListener? listener = null;
+        IBrokerListener? listener = null;
         try
         {
             clients = CreateClients(routes, environment);
             audit = OpenAudit(paths);
             var ledger = new InMemoryBudgetLedger(environment.Clock);
-            await TakeOverAsync(previous, routes, ledger, socketPath, environment, terminal);
+            await TakeOverAsync(previous, routes, ledger, channel, environment.HandoverTimeout, terminal);
 
-            listener = new UnixSocketListener(BrokerSocket.Bind(socketPath), socketPath, peer => peer.IsThisUser);
+            listener = channel.Listen();
             var parts = new DaemonParts(routes, keys, clients, ledger, audit, environment.Limits, environment.Clock);
             var daemon = await BrokerDaemon.StartAsync(parts, listener, DaemonPolicy.ForUser(environment.Lifetime));
             terminal.WriteLine(
@@ -176,7 +177,7 @@ internal static class UnlockFlow
             clients?.Dispose();
             audit?.Dispose();
             listener?.Dispose();
-            if (exception is BrokerSocketException or TrustRootsException)
+            if (exception is BrokerChannelException or TrustRootsException)
             {
                 throw new UnlockRefusedException(ExitCodes.InternalError, exception.Message);
             }
@@ -269,19 +270,26 @@ internal static class UnlockFlow
     }
 
     /// <summary>
-    /// Makes the socket path free. A broker hands over its budget numbers and is told to stop. Anything else that listens
-    /// there is simply replaced; nothing was sent to it besides the question for its status.
+    /// Makes the address free. A broker hands over its budget numbers and is told to stop. Anything else that listens there
+    /// is replaced where the system allows that; nothing was sent to it besides the question for its status.
     /// </summary>
+    /// <exception cref="UnlockRefusedException">Something keeps the address, and it cannot be taken away.</exception>
     private static async Task TakeOverAsync(
         Listener previous,
         RouteTable routes,
         InMemoryBudgetLedger ledger,
-        string socketPath,
-        UnlockEnvironment environment,
+        IBrokerChannel channel,
+        TimeSpan timeout,
         IUserTerminal terminal)
     {
         switch (previous.Kind)
         {
+            case ListenerKind.Stranger when !channel.CanReplaceListener:
+                throw new UnlockRefusedException(
+                    ExitCodes.InternalError,
+                    "Something that is not tdkd-broker listens at the address of the broker, and only its own end frees the "
+                    + "address. No passphrase and no key was sent to it. End that program, then unlock again.");
+
             case ListenerKind.Stranger:
                 terminal.WriteLine(
                     "Something that is not tdkd-broker listens on the broker socket. It is replaced. No passphrase and no "
@@ -290,10 +298,18 @@ internal static class UnlockFlow
 
             case ListenerKind.Broker:
                 // Asked again right before the stop, so that requests it served while this process loaded keys count.
-                var latest = await RunningBroker.FindAsync(socketPath, environment.HandoverTimeout);
+                var latest = await RunningBroker.FindAsync(channel, timeout);
                 RestoreBudgets((latest.Kind == ListenerKind.Broker ? latest : previous).Status!, routes, ledger);
-                var stopped = await RunningBroker.LockAsync(socketPath, environment.HandoverTimeout)
-                    && await RunningBroker.WaitUntilFreeAsync(socketPath, environment.HandoverTimeout);
+                var stopped = await RunningBroker.LockAsync(channel, timeout)
+                    && await RunningBroker.WaitUntilFreeAsync(channel, timeout);
+                if (!stopped && !channel.CanReplaceListener)
+                {
+                    throw new UnlockRefusedException(
+                        ExitCodes.InternalError,
+                        "The broker that is running did not stop when asked, and only its end frees its address. End its "
+                        + "process, then unlock again.");
+                }
+
                 if (!stopped)
                 {
                     terminal.WriteLine(

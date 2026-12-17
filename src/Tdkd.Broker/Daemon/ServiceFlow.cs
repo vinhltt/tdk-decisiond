@@ -95,7 +95,7 @@ internal static class ServiceFlow
             clients?.Dispose();
             audit?.Dispose();
             listener?.Dispose();
-            if (exception is BrokerSocketException or TrustRootsException)
+            if (exception is BrokerChannelException or TrustRootsException)
             {
                 throw new CommandException(exception.Message, ExitCodes.InternalError);
             }
