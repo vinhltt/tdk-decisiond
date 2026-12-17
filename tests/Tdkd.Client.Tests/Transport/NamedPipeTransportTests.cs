@@ -12,6 +12,9 @@ namespace Tdkd.Client.Tests.Transport;
 [SupportedOSPlatform("windows")]
 public sealed class NamedPipeTransportTests
 {
+    /// <summary>Without a buffer, whoever writes waits until the other side reads.</summary>
+    private const int BufferSize = 4096;
+
     private readonly string _name = $"tdkd-test-{Guid.NewGuid():N}";
 
     public NamedPipeTransportTests() => Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows pipes only");
@@ -152,7 +155,7 @@ public sealed class NamedPipeTransportTests
             : new PipeAccessRule(
                 new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
         return NamedPipeServerStreamAcl.Create(
-            _name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, security);
+            _name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, BufferSize, BufferSize, security);
     }
 
     private static async Task<int> CountBytesAsync(NamedPipeServerStream pipe)

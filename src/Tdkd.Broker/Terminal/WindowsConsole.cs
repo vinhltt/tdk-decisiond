@@ -35,6 +35,8 @@ internal static partial class WindowsConsole
     public static SafeFileHandle Open(string name) =>
         CreateFileW(name, ReadAndWrite, ShareReadAndWrite, 0, OpenExisting, 0, 0);
 
+    public static bool IsConsole(SafeFileHandle handle) => GetConsoleMode(handle, out _) != 0;
+
     public static uint GetMode(SafeFileHandle console)
     {
         Require(GetConsoleMode(console, out var mode));

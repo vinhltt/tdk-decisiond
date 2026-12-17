@@ -56,7 +56,9 @@ public class SystemTrustRootsTests
         Assert.NotEmpty(SystemTrustRoots.Load());
     }
 
-    /// <summary>A program of the user can add an authority for that user, and answer the question of Windows about it.</summary>
+    /// <summary>
+    /// A program of the user can add an authority for that user, and answer the question of Windows about it by itself.
+    /// </summary>
     [Fact]
     [SupportedOSPlatform("windows")]
     public void On_Windows_an_authority_that_only_the_user_trusts_is_not_used()
@@ -83,11 +85,15 @@ public class SystemTrustRootsTests
         return [.. store.Certificates.Select(root => root.Thumbprint)];
     }
 
-    /// <summary>An authority in the root store of the user, written where Windows keeps it, because adding it opens a dialog.</summary>
+    /// <summary>
+    /// An authority in the root store of the user. It is written where the policies of the user belong, because the usual way
+    /// opens a dialog.
+    /// </summary>
     [SupportedOSPlatform("windows")]
     private sealed class PlantedRoot(string key) : IDisposable
     {
         private const string Stores = @"Software\Microsoft\SystemCertificates";
+        private const string Policies = @"Software\Policies\Microsoft\SystemCertificates";
 
         public static PlantedRoot Create(X509Certificate2 certificate)
         {
@@ -96,7 +102,7 @@ public class SystemTrustRootsTests
             other.Open(OpenFlags.ReadWrite);
             other.Add(certificate);
             using var source = Registry.CurrentUser.OpenSubKey($@"{Stores}\TrustedPeople\Certificates\{certificate.Thumbprint}")!;
-            var root = new PlantedRoot($@"{Stores}\Root\Certificates\{certificate.Thumbprint}");
+            var root = new PlantedRoot($@"{Policies}\Root\Certificates\{certificate.Thumbprint}");
             using var target = Registry.CurrentUser.CreateSubKey(root.Key);
             target.SetValue("Blob", source.GetValue("Blob")!, RegistryValueKind.Binary);
             other.Remove(certificate);

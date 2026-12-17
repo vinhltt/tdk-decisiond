@@ -63,33 +63,6 @@ internal static unsafe partial class WindowsCalls
         public uint Type;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    public struct ProcessEntry
-    {
-        public uint Size;
-        public uint Usage;
-        public uint ProcessId;
-        public nuint HeapId;
-        public uint ModuleId;
-        public uint Threads;
-        public uint ParentProcessId;
-        public int Priority;
-        public uint Flags;
-        public fixed char FileName[260];
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct ThreadEntry
-    {
-        public uint Size;
-        public uint Usage;
-        public uint ThreadId;
-        public uint ProcessId;
-        public int BasePriority;
-        public int PriorityChange;
-        public uint Flags;
-    }
-
     [LibraryImport("kernel32", SetLastError = true)]
     public static partial int CreatePipe(out SafeFileHandle read, out SafeFileHandle write, nint attributes, uint size);
 
@@ -101,6 +74,9 @@ internal static unsafe partial class WindowsCalls
 
     [LibraryImport("kernel32", SetLastError = true)]
     public static partial nint GetStdHandle(int stream);
+
+    [LibraryImport("kernel32", SetLastError = true)]
+    public static partial int SetConsoleCtrlHandler(nint handler, int add);
 
     [LibraryImport("kernel32", SetLastError = true)]
     public static partial int SetHandleInformation(nint handle, uint mask, uint flags);
@@ -150,21 +126,6 @@ internal static unsafe partial class WindowsCalls
     [LibraryImport("ntdll")]
     public static partial int NtQueryInformationProcess(
         SafeProcessHandle process, int kind, out uint information, uint length, nint returnLength);
-
-    [LibraryImport("kernel32", SetLastError = true)]
-    public static partial SafeFileHandle CreateToolhelp32Snapshot(uint flags, uint processId);
-
-    [LibraryImport("kernel32", SetLastError = true)]
-    public static partial int Process32FirstW(SafeFileHandle snapshot, ref ProcessEntry entry);
-
-    [LibraryImport("kernel32", SetLastError = true)]
-    public static partial int Process32NextW(SafeFileHandle snapshot, ref ProcessEntry entry);
-
-    [LibraryImport("kernel32", SetLastError = true)]
-    public static partial int Thread32First(SafeFileHandle snapshot, ref ThreadEntry entry);
-
-    [LibraryImport("kernel32", SetLastError = true)]
-    public static partial int Thread32Next(SafeFileHandle snapshot, ref ThreadEntry entry);
 
     [LibraryImport("kernel32", SetLastError = true)]
     public static partial int QueryFullProcessImageNameW(SafeProcessHandle process, uint flags, char* name, ref uint length);

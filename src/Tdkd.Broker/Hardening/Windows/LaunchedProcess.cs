@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
+using Tdkd.Broker.Terminal;
 
 namespace Tdkd.Broker.Hardening.Windows;
 
@@ -37,8 +38,8 @@ internal static class LaunchedProcess
             s_ready = new SafeFileHandle(handle, ownsHandle: true);
         }
 
-        Console.SetOut(s_output = new ReleasableWriter(Console.Out));
-        Console.SetError(s_error = new ReleasableWriter(Console.Error));
+        Console.SetOut(s_output = new ReleasableWriter(ConsoleWriter.For(StandardStream.Output.Handle) ?? Console.Out));
+        Console.SetError(s_error = new ReleasableWriter(ConsoleWriter.For(StandardStream.Error.Handle) ?? Console.Error));
         return true;
     }
 

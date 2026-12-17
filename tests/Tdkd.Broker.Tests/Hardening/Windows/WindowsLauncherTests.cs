@@ -15,6 +15,7 @@ namespace Tdkd.Broker.Tests.Hardening.Windows;
 [SupportedOSPlatform("windows")]
 public sealed class WindowsLauncherTests : IDisposable
 {
+    private const uint NoCrashReport = 0x2; // SEM_NOGPFAULTERRORBOX
     private const string GoOnFile = "go-on";
     private const string ReportFile = "report";
 
@@ -44,7 +45,9 @@ public sealed class WindowsLauncherTests : IDisposable
 
         File.WriteAllText(PathOf(GoOnFile), "");
         var report = await ReadWhenCompleteAsync(PathOf(ReportFile));
-        Assert.Equal(["console: none", "streams: 0 0 0", $"folder: {Environment.SystemDirectory}", "variables: "], report);
+        Assert.Equal(
+            ["console: none", "streams: 0 0 0", $"folder: {Environment.SystemDirectory}", "variables: ", "crash reports: off"],
+            report);
         Assert.DoesNotContain("after the release", result.StandardOutput + result.Screen);
     }
 
@@ -105,6 +108,7 @@ public sealed class WindowsLauncherTests : IDisposable
                 $"streams: {StandardStream.Input.Handle} {StandardStream.Output.Handle} {StandardStream.Error.Handle}",
                 $"folder: {Environment.CurrentDirectory}",
                 $"variables: {string.Join(' ', WindowsEnvironment.UnexpectedNames(ProcessHardening.CurrentVariableNames(), []))}",
+                $"crash reports: {((SystemCalls.GetErrorMode() & NoCrashReport) != 0 ? "off" : "on")}",
             ]);
         File.Move(PathInFolder(ReportFile + ".tmp"), PathInFolder(ReportFile));
         Environment.Exit(0);

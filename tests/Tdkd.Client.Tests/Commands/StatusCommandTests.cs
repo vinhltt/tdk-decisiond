@@ -36,6 +36,9 @@ public sealed class StatusCommandTests : IDisposable
 
         Assert.Equal((ExitCodes.Success, ""), (result.ExitCode, result.Error));
         var projectFile = Path.Combine(_client.WorkingDirectory, ".agents", ".tdkd.json");
+        var ofWindows = OperatingSystem.IsWindows()
+            ? "\n  warning: on Windows every program of this user can read the memory of an L1 broker; the service (L2) prevents that"
+            : "";
         Assert.Equal(
             $"""
             tdkd {ClientVersion.Current}
@@ -43,7 +46,7 @@ public sealed class StatusCommandTests : IDisposable
             broker: unlocked, version 1.2.3, locks itself at 2026-01-02 03:30 UTC
             protection: L1, the broker runs as your own user
               warning: this user is in the group lxd, which gives root access without a password. Root can read the memory of the broker, so L2 is not effective on this machine
-              warning: this user can use sudo through the group sudo, so L2 is effective only while sudo asks for a password
+              warning: this user can use sudo through the group sudo, so L2 is effective only while sudo asks for a password{ofWindows}
             selected profile: sample-dev, from {projectFile}
             unlocked profiles:
               sample-dev

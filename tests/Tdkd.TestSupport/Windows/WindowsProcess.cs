@@ -70,6 +70,9 @@ internal sealed class WindowsProcess : IDisposable
             WindowsCalls.Require(WindowsCalls.SetHandleInformation(handle, inherit, inherit));
         }
 
+        // Whether Ctrl-C is ignored is inherited, and some build servers start everything that way. A terminal does not.
+        WindowsCalls.Require(WindowsCalls.SetConsoleCtrlHandler(0, 0));
+
         var attributes = new byte[256];
         var size = (nuint)attributes.Length;
         fixed (byte* list = attributes)
