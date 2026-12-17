@@ -23,17 +23,15 @@ internal sealed class ClientHarness : IDisposable
     {
         WorkingDirectory = Directory.CreateDirectory(_folder.PathOf("work")).FullName;
         User = new UserEnvironment(
-            UserEnvironment.Current.Os, _folder.PathOf("home"), "sample", name => Variables.GetValueOrDefault(name));
-        Addresses = [new BrokerAddress(ProtectionLevel.L1, BrokerTransport.UnixSocket, UserSocket)];
+            UserEnvironment.Current.Os, _folder.PathOf("home"), "sample", name => Variables.GetValueOrDefault(name));        Addresses = [new BrokerAddress(ProtectionLevel.L1, BrokerTransport.UnixSocket, UserSocket)];
         Trust = new BrokerTrust(CurrentUser, serviceUser: null);
     }
 
     public static uint CurrentUser => OperatingSystem.IsWindows() ? 0 : new UnixSystem().UserId;
 
-    public UserEnvironment User { get; }
+    public UserEnvironment User { get; set; }
 
     public Dictionary<string, string> Variables { get; } = [];
-
     public string WorkingDirectory { get; set; }
 
     /// <summary>Short names, because the system limits the length of a socket path.</summary>

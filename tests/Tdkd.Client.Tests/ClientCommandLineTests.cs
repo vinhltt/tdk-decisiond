@@ -14,18 +14,6 @@ public class ClientCommandLineTests
     }
 
     [Theory]
-    [InlineData("skill install --agent claude --global --force", "tdkd skill install")]
-    [InlineData("skill print", "tdkd skill print")]
-    public void A_command_without_behavior_says_so(string commandLine, string path)
-    {
-        var (exitCode, output, error) = Run(commandLine.Split(' '));
-
-        Assert.Equal(ExitCodes.InternalError, exitCode);
-        Assert.Empty(output);
-        Assert.Equal($"{path}: not implemented yet", error.Trim());
-    }
-
-    [Theory]
     [InlineData("")]
     [InlineData("sample")]
     [InlineData("skill")]
