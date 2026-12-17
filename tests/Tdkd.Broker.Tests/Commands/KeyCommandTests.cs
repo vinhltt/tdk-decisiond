@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Tdkd.Contracts;
 using Tdkd.TestSupport.Pty;
 using Tdkd.Vault;
@@ -202,15 +203,16 @@ public sealed class KeyCommandTests : IDisposable
         var digest = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(helper)));
         Assert.Equal((ExitCodes.InvalidUsage, 0), (declined.ExitCode, afterDeclined));
         Assert.Equal(ExitCodes.Success, added.ExitCode);
-        Assert.Contains($"  Program:   {helper}", added.User.Screen);
+        Assert.Matches($@"  Program:   {ResolvedPath(helper)}\r?\n", added.User.Screen);
         Assert.Contains($"  SHA-256:   {digest}", added.User.Screen);
         Assert.Contains("  Arguments: \"show\" \"a \\\"b\\\"\\u{1b}[2J\"", added.User.Screen);
         Assert.Contains("  Variables: HOME, SAMPLE_TOKEN", added.User.Screen);
-        Assert.Contains($"exec {helper}", list.Output);
+        Assert.Matches($"exec {ResolvedPath(helper)} ", list.Output);
         _world.Read(payload =>
         {
             var key = Assert.IsType<HelperKey>(payload.Profiles[0].Bindings[0].Key);
-            Assert.Equal((helper, digest), (key.FileName, key.Sha256));
+            Assert.Matches($"^{ResolvedPath(helper)}$", key.FileName);
+            Assert.Equal(digest, key.Sha256);
             Assert.Equal(["show", "a \"b\"\u001b[2J"], key.Arguments);
             Assert.Equal(["HOME", "SAMPLE_TOKEN"], key.PassedVariables);
             return true;
@@ -235,7 +237,7 @@ public sealed class KeyCommandTests : IDisposable
         var result = await AddAsync("openrouter", new UserAtTerminal(), "--source", "exec", "--", helper);
 
         Assert.Equal(ExitCodes.InvalidUsage, result.ExitCode);
-        Assert.Contains($"Other users can change {(onFile == UnixFileMode.None ? directory : helper)}", result.Error);
+        Assert.Matches($"Other users can change {ResolvedPath(onFile == UnixFileMode.None ? directory : helper)},", result.Error);
         Assert.Contains("chmod go-w", result.Error);
     }
 
@@ -253,7 +255,7 @@ public sealed class KeyCommandTests : IDisposable
         var replaceable = await AddAsync("openrouter", new UserAtTerminal(), "--source", "exec", "--", deep);
         var notExecutable = await AddAsync("openrouter", new UserAtTerminal(), "--source", "exec", "--", plain);
 
-        Assert.Contains($"Other users can change {open}", replaceable.Error);
+        Assert.Matches($"Other users can change {ResolvedPath(open)},", replaceable.Error);
         Assert.Contains("is not executable", notExecutable.Error);
     }
 
@@ -351,6 +353,9 @@ public sealed class KeyCommandTests : IDisposable
 
     private Task<CommandResult> RemoveAsync(string name, UserAtTerminal user) =>
         _world.RunAsync(user, "key", "rm", name, "--profile", CommandWorld.Profile);
+
+    /// <summary>The temporary directory of macOS is behind a link, so a resolved path has something in front there.</summary>
+    private static string ResolvedPath(string path) => $"(/private)?{Regex.Escape(path)}";
 
     [UnsupportedOSPlatform("windows")]
     private string CreateHelper(params string[] path)
