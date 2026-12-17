@@ -1,3 +1,65 @@
 # Request design
 
-Placeholder. This page will explain how to phrase questions, states and options.
+A request is one judgment about some content. Provider-independent, it has a `kind`, a `question`, a `state` and, for a choice or a score, `options`.
+
+## The request JSON of `tdkd decide`
+
+```json
+{
+  "kind": "choice",
+  "question": "Which handling of a missing sample-config.json fits the excerpt?",
+  "state": "The loader reads sample-config.json at startup. The excerpt shows no default and no error message.",
+  "options": [
+    { "name": "Fail at startup with a message", "description": "The program stops and names the missing file" },
+    { "name": "Use built-in defaults", "description": "The program starts and uses the defaults of the code" }
+  ]
+}
+```
+
+- Field names use snake case. An unknown field is an error, so a typing mistake is not silently ignored.
+- `state` is a JSON string, object or array, and not empty. Use an object with named fields when the content has parts, for example `{"claim": "...", "excerpt": "..."}`.
+- `model` is an optional field with a model id. Leave it out to use the default of the provider.
+- Send it with `tdkd decide` on standard input, or with `--request-file <path>`. The size limit is 10 MiB, far more than a question needs.
+
+The shortcuts build the same request: `tdkd is`, `tdkd choose` and `tdkd score` take `--question`, `--option` and `--state-file`. The file becomes a string state. Without `--state-file`, the question is sent as the state too, because providers refuse a request without content.
+
+## State
+
+- Send only what a person would need to answer quickly: the item and the excerpt it points to, under named fields.
+- Each question gets its own state. Questions cannot see each other or each other's answers.
+- Leave out what would steer the answer, such as a recommended option, the severity of a finding or a verdict that was already reached.
+- Redact before writing the file: secrets, tokens, personal data, names of customers.
+
+## Noul
+
+A noul rates how likely a statement is true. It takes no options.
+
+- Phrase the question so that a true statement means yes: "The retry rule covers timeouts." Not "Is it wrong that the rule ignores timeouts?".
+- The answer is `true` when the probability of yes is at least 0.5.
+
+## Choice
+
+A choice picks one of several options. It takes 2 to 255 options, and the answer is the name of one of them.
+
+- **Name an option by its content.** The name is the answer and is read back by people. "Retry only on timeouts" is a name; "A", "option 2" and "the first one" are not. Letters and positions invite the model to answer by position.
+- Put what the option means in its `description`, not in the question.
+- Send the options in a neutral order, for example alphabetical by name, so that the first one is not the likely pick.
+- A name is unique, has no control characters and no space at either end.
+- Leave out an option that stands for "skip" or "none of these"; ask the companion noul instead.
+
+### Companion noul
+
+A choice always names an option, even when none fits. For a decision that matters, ask a second call with the same state: a noul such as "At least one of these options fits the excerpt." Read the two together: a pick with a noul that answers `false` is not a settled pick.
+
+## Score
+
+A score places the content on an ordered scale. It takes 2 to 10 levels. Give them from the lowest to the highest in `options`; the first level is 0.
+
+- Name a level by what it looks like in content, such as "Does not mention error handling" and "Handles every error the excerpt shows".
+- `answer` is the expected level counted from 0, and it may fall between two levels. `probabilities` is keyed by level number.
+
+## Reading the probability
+
+- A probability from one model is not comparable with one from another model. Providers calibrate differently and one clamps its values between 0.01 and 0.99. Always report `model` and `provider` with it, and never apply a threshold that was set for one model to another.
+- **The unsettled zone.** A noul with a probability of yes from 0.3 to 0.7 is not settled; report it as unsettled and not as yes or no. Above 0.7 reads as yes and below 0.3 as no. For a choice, when the top two probabilities differ by less than 0.15, report both options as a low separation. These are starting points; use the thresholds of the workflow that called you when it has its own, and do not fit them again to a handful of cases.
+- When `p` is absent, the provider did not report a probability. Say so; do not invent one.
