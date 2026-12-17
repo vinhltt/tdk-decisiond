@@ -43,5 +43,11 @@ Invoke-Wsl 'facts and attack with interop turned off' @('-d', $name, '-u', 'samp
 if ($env:TDKD_LINUX_CLIENT) {
     Invoke-Wsl 'tdkd status without interop' @('-d', $name, '-u', 'sample', '--', '/usr/local/bin/tdkd', 'status')
 }
+Invoke-Wsl 'stop the virtual machine, not only the distribution' @('--shutdown')
+Start-Sleep -Seconds 9
+Invoke-Wsl 'facts and attack with interop turned off, after the shutdown' @('-d', $name, '-u', 'sample', '--', 'sh', "$tools/wsl-inside.sh", $name)
+if ($env:TDKD_LINUX_CLIENT) {
+    Invoke-Wsl 'tdkd status without interop, after the shutdown' @('-d', $name, '-u', 'sample', '--', '/usr/local/bin/tdkd', 'status')
+}
 Invoke-Wsl 'remove' @('--unregister', $name)
 exit 0

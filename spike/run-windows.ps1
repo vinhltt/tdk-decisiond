@@ -350,7 +350,9 @@ function Invoke-Settings {
 function Invoke-Trust {
     Invoke-Experiment admin 'authorities for the real hosts' @('roots') 90
     Invoke-Experiment standard 'an authority that a program of the user added' @('plant-root') 60
-    Invoke-Experiment admin 'remove the roots these hosts use, as on a new machine' @('roots', '--remove-used') 90
+    $policy = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot' -ErrorAction SilentlyContinue
+    Write-Host "  DisableRootAutoUpdate = '$($policy.DisableRootAutoUpdate)' (empty means that the system fetches roots)"
+    Invoke-Experiment admin 'take the roots these hosts use away for a moment, as on a new machine' @('roots', '--without-used') 200
     Invoke-Experiment admin 'authorities for the real hosts after that' @('roots') 90
 }
 

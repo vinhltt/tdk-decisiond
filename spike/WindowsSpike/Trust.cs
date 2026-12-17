@@ -108,26 +108,58 @@ internal static class Trust
             }
         }
 
-        if (arguments.Has("remove-used"))
+        if (arguments.Has("without-used"))
         {
-            // A machine that was installed a moment ago has only a few roots; the system fetches the others when it needs them.
-            foreach (var root in used.Values)
-            {
-                foreach (var name in (StoreName[])[StoreName.Root, StoreName.AuthRoot])
-                {
-                    report.Try($"roots.remove.{name}.{root.GetNameInfo(X509NameType.SimpleName, false)}", () =>
-                    {
-                        using var store = new X509Store(name, StoreLocation.LocalMachine);
-                        store.Open(OpenFlags.ReadWrite);
-                        var found = store.Certificates.Find(X509FindType.FindByThumbprint, root.Thumbprint, validOnly: false);
-                        store.RemoveRange(found);
-                        return $"{found.Count} removed";
-                    });
-                }
-            }
+            CheckWithout(used.Values, arguments, report);
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// A machine that was installed a moment ago has only a few roots, and the system fetches the others when it needs them.
+    /// This takes the used roots away, looks again from a new process, and puts them back, because the runner needs them too.
+    /// </summary>
+    private static void CheckWithout(IEnumerable<X509Certificate2> used, Arguments arguments, Report report)
+    {
+        var removed = new List<(StoreName Store, X509Certificate2Collection Roots)>();
+        try
+        {
+            foreach (var name in (StoreName[])[StoreName.Root, StoreName.AuthRoot])
+            {
+                using var store = new X509Store(name, StoreLocation.LocalMachine);
+                store.Open(OpenFlags.ReadWrite);
+                foreach (var root in used)
+                {
+                    var found = store.Certificates.Find(X509FindType.FindByThumbprint, root.Thumbprint, validOnly: false);
+                    if (found.Count > 0)
+                    {
+                        removed.Add((name, found));
+                        store.RemoveRange(found);
+                        report.Add($"roots.removed.{name}", root.GetNameInfo(X509NameType.SimpleName, false));
+                    }
+                }
+            }
+
+            for (var pass = 1; pass <= 2; pass++)
+            {
+                report.Add("===== without the used roots, pass", pass);
+                var child = Spawner.Start(
+                    $"\"{Environment.ProcessPath}\" roots --out {arguments.Require("out")}", new SpawnOptions { Flags = Native.CreateNoWindow });
+                report.Add("exit of the check", Spawner.WaitForExit(child.Process, 60_000));
+            }
+        }
+        finally
+        {
+            foreach (var (name, roots) in removed)
+            {
+                using var store = new X509Store(name, StoreLocation.LocalMachine);
+                store.Open(OpenFlags.ReadWrite);
+                store.AddRange(roots);
+            }
+
+            report.Add("roots.restored", removed.Count);
+        }
     }
 
     /// <summary>Adds an authority the way a program of the user can do it without a question to the user.</summary>
