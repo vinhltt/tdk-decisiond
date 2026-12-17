@@ -59,7 +59,6 @@ public sealed class StatusCommandTests : IDisposable
     [Fact]
     public void A_locked_broker_is_a_state_and_not_a_failure()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix sockets only");
         _client.Host = new HostFacts { Groups = ["docker"] };
 
         var result = _client.Run("status");

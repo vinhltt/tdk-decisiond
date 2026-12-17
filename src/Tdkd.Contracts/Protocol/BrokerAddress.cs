@@ -14,6 +14,9 @@ public sealed record BrokerAddress(ProtectionLevel Level, BrokerTransport Transp
     /// <summary>System account that the broker service runs as on Linux and macOS.</summary>
     public const string ServiceAccount = "_tdkd";
 
+    /// <summary>Name of the broker service on Windows. The system derives the account that it runs as from this name.</summary>
+    public const string WindowsServiceName = "tdkd-broker";
+
     private const string SocketName = "broker.sock";
 
     /// <summary>Addresses the client tries in order: the service first, then the broker the user unlocked.</summary>
