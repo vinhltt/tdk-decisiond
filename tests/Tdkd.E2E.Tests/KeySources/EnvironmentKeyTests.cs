@@ -111,10 +111,11 @@ public sealed class EnvironmentKeyTests
         world.CreateVault(new EnvironmentKey(Variable));
         var key = SentinelKey.Create();
 
-        // As under a secret manager, which gives the program it runs a pipe and not its own terminal.
+        // As under a secret manager, which gives the program it runs a pipe, not its own terminal, and reads it to the end.
         var unlocked = await world.UnlockFromShellAsync(
-            "{ \"$@\"; echo \"exit $?\" >/dev/tty; } 2>&1 | sleep 0", Set(key), "--key-env", Variable);
+            "{ \"$@\"; echo \"exit $?\" >/dev/tty; } 2>&1 | cat", Set(key), "--key-env", Variable);
 
+        Assert.Equal((ExitCodes.Success, ""), (unlocked.ExitCode, unlocked.StandardOutput));
         Assert.Contains(UnlockWorld.Prompt, unlocked.Screen);
         Assert.Contains("Unlocked 1 profile(s).", unlocked.Screen);
         Assert.Contains("exit 0", unlocked.Screen);
