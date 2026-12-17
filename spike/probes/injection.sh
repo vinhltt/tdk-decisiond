@@ -3,7 +3,7 @@
 # itself, because the system's own programs, env and perl among them, remove them.
 #   injection.sh <folder with the published product>
 . "$(dirname "$0")/common.sh"
-product="$1"
+product="${1:-}"
 marker="$WORK/marker"
 
 # inject <name> <NAME=value> <program> <arguments...>
@@ -34,6 +34,7 @@ inject "DYLD_INSERT_LIBRARIES into the daemon after spawn, signature=plain" "DYL
 
 # The programs of the product, signed by its own publish script, and a copy without the hardened runtime as the control.
 for program in tdkd tdkd-broker; do
+  [ -n "$product" ] || break
   inject "$program as published" "DYLD_INSERT_LIBRARIES=$TOOLS/inject.dylib" "$product/$program" --version
   inject "$program as published, DYLD_LIBRARY_PATH" "DYLD_LIBRARY_PATH=$WORK/fake" "$product/$program" --version
   cp "$product/$program" "$WORK/$program"

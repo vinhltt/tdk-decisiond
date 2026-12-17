@@ -18,12 +18,13 @@ new_secret() {
   chmod 644 "$secret_file"
 }
 
-# limited <seconds> <command...>: ends the command and everything it started when the time is over, with status 124.
+# limited <seconds> <command...>: ends the command and everything it started when the time is over, with status 124. It uses
+# sudo for that, because the command may have started something as root.
 limited() {
   perl -e '
     my $limit = shift; my $pid = fork();
     if ($pid == 0) { setpgrp(0, 0); exec @ARGV or exit 127; }
-    $SIG{ALRM} = sub { kill "KILL", -$pid; waitpid($pid, 0); exit 124; };
+    $SIG{ALRM} = sub { system("sudo", "/bin/kill", "-KILL", "-$pid"); waitpid($pid, 0); exit 124; };
     alarm $limit; waitpid($pid, 0);
     exit(($? & 127) ? 128 + ($? & 127) : $? >> 8);' "$@"
 }

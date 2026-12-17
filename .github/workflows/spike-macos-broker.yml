@@ -22,7 +22,7 @@ jobs:
           - { platform: osx-arm64, runner: macos-26 }
           - { platform: osx-x64, runner: macos-26-intel }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 70
     defaults:
       run:
         shell: bash
@@ -47,6 +47,7 @@ jobs:
         run: spike/probes/machine.sh
       - name: Publish the experiment program
         if: "!cancelled()"
+        timeout-minutes: 10
         run: spike/probes/compile.sh program "${{ matrix.platform }}" "$TARGETS"
       - name: Launcher, fork and spawn
         if: "!cancelled()"
@@ -56,10 +57,18 @@ jobs:
         if: "!cancelled()"
         timeout-minutes: 5
         run: spike/probes/environment.sh
+      - name: Memory, machine as found
+        if: "!cancelled()"
+        timeout-minutes: 8
+        run: STATE="as found" spike/probes/memory.sh own-user same plain+open runtime
+      - name: Allow debugging
+        if: "!cancelled()"
+        timeout-minutes: 3
+        run: spike/probes/allow-debugging.sh
       - name: Memory, read as the same user
         if: "!cancelled()"
         timeout-minutes: 12
-        run: spike/probes/memory.sh own-user same plain+open plain runtime+open runtime restrict+open runtime-restrict
+        run: STATE="debugging allowed" spike/probes/memory.sh own-user same plain+open plain runtime+open runtime restrict+open runtime-restrict
       - name: Socket peers
         if: "!cancelled()"
         timeout-minutes: 3
@@ -79,11 +88,11 @@ jobs:
       - name: Memory, read as root
         if: "!cancelled()"
         timeout-minutes: 8
-        run: spike/probes/memory.sh own-user root plain runtime+open runtime
+        run: STATE="debugging allowed" spike/probes/memory.sh own-user root plain runtime+open runtime
       - name: Memory of a user without administrator rights
         if: "!cancelled()"
         timeout-minutes: 6
-        run: spike/probes/memory.sh standard-user same plain+open runtime
+        run: STATE="debugging allowed" spike/probes/memory.sh standard-user same plain+open runtime
       - name: Start under a debugger
         if: "!cancelled()"
         timeout-minutes: 5
@@ -145,6 +154,12 @@ jobs:
           global-json-file: global.json
       - name: Compile the probes
         run: spike/probes/compile.sh tools
+      - name: Allow debugging
+        run: |
+          sudo DevToolsSecurity -enable
+          sudo dseditgroup -o edit -a "$(id -un)" -t user _developer
+          sudo security authorizationdb write system.privilege.taskport allow
+          sudo security authorizationdb write system.privilege.taskport.debug allow
       - name: Apply the changes
         run: git apply spike/product-flow/seams.patch
       - name: Publish the product the way CI does

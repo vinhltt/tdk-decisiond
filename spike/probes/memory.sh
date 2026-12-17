@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Reads the memory of a running target in every way at hand, for each combination of signature and PT_DENY_ATTACH.
-#   memory.sh <own-user|standard-user> <same|root> <cell>...    a cell is a signature, with "+open" when the target does not
+#   STATE=<state of the machine> memory.sh <own-user|standard-user> <same|root> <cell>...    a cell is a signature, with "+open" when the target does not
 #                                                                call PT_DENY_ATTACH
 . "$(dirname "$0")/common.sh"
 new_secret
+state="${STATE:?}"
 label="$1"
 who="$2"
 shift 2
@@ -34,7 +35,7 @@ run() {
     [ "$argument" = "PID" ] && argument="$target_pid"
     command+=("$argument")
   done
-  limited 60 /bin/bash "$caller" "${command[@]}" >"$output" 2>&1
+  limited "${limit:-15}" /bin/bash "$caller" "${command[@]}" >"$output" 2>&1
   status=$?
   outcome="exit=$status"
   [ "$status" -eq 124 ] && outcome="TIMEOUT"
@@ -63,7 +64,7 @@ for cell in "$@"; do
     options=(--no-deny)
     deny="no-deny-attach"
   fi
-  name="$label target, $who caller: signature=$variant $deny:"
+  name="$state: $label target, $who caller: signature=$variant $deny:"
   if ! start_target "$variant" ${options[@]+"${options[@]}"}; then
     result memory "$name" "HARNESS-ERROR the target did not start"
     continue
@@ -75,8 +76,8 @@ for cell in "$@"; do
   run task_read_for_pid-debugger-entitlement "$TOOLS/memread-debugger" read PID "$secret_file"
   run ptrace-attach "$TOOLS/memread-debugger" attach PID "$secret_file"
   [ "$who" = "root" ] && run task-list-of-the-host "$TOOLS/memread-debugger" set PID "$secret_file"
-  lines=8 run_dump lldb xcrun lldb --batch --no-lldbinit -p PID -o "process save-core --style modified-memory $WORK/dump/lldb.core" -o detach
-  [ -x /usr/bin/gcore ] && run_dump gcore /usr/bin/gcore -o "$WORK/dump/gcore.core" PID
+  lines=8 limit=45 run_dump lldb xcrun lldb --batch --no-lldbinit -p PID -o "process save-core --style modified-memory $WORK/dump/lldb.core" -o detach
+  [ -x /usr/bin/gcore ] && limit=30 run_dump gcore /usr/bin/gcore -o "$WORK/dump/gcore.core" PID
   run vmmap /usr/bin/vmmap PID
   run sample /usr/bin/sample PID 1 -mayDie
   run heap /usr/bin/heap PID

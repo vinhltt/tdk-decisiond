@@ -122,8 +122,15 @@ def forward(binding):
 
 
 def run(*command):
-    done = subprocess.run(command, capture_output=True, text=True, timeout=60, env=base, errors="replace")
-    return done.returncode, done.stdout + done.stderr
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True,
+                               env=base, errors="replace", start_new_session=True)
+    try:
+        text = process.communicate(timeout=20)[0]
+        return process.returncode, text
+    except subprocess.TimeoutExpired:
+        # The command may have started something as root.
+        subprocess.run(["sudo", "/bin/kill", "-KILL", "-%d" % process.pid])
+        return 124, "TIMEOUT " + process.communicate()[0]
 
 
 def daemons():

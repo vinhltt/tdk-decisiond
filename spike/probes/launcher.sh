@@ -43,5 +43,7 @@ start_target runtime --launch=fork 7</etc/hosts && {
   stop_target
 }
 pkill -9 -f 'macspike hold' 2>/dev/null
+cp "$TOOLS/helper-exec" "$WORK/helper"
+result helper "run a checked file" "$("$TOOLS/helper-exec" "$WORK/helper" 2>&1)"
 result launcher "random numbers after fork" "$("$TOOLS/random-fork")"
 result launcher "diagnostics sockets" "$(ls -d "${TMPDIR:-/tmp}"/dotnet-diagnostic-* /tmp/dotnet-diagnostic-* 2>/dev/null | wc -l | tr -d ' ')"

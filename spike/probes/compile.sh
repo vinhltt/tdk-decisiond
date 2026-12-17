@@ -20,6 +20,7 @@ case "$1" in
     build window native/window.c
     build layout native/layout.c
     build random-fork native/random-fork.c
+    build helper-exec native/helper-exec.c
     build inject.dylib -dynamiclib native/inject.c
     # Has the file name of a library that every Native AOT program needs, and hands all its functions through. The linker
     # refuses to give it the install name as well, but the loader looks only for the file name in DYLD_LIBRARY_PATH.
@@ -41,7 +42,9 @@ case "$1" in
       properties=(-p:RestrictSegment=true)
       output="$output-segment"
     fi
-    dotnet publish MacSpike -c Release -r "$platform" ${properties[@]+"${properties[@]}"} -o "$output"
+    publish() { dotnet publish MacSpike -c Release -r "$platform" ${properties[@]+"${properties[@]}"} -o "$output"; }
+    # The package feed is sometimes out of reach on these machines.
+    publish || publish
     program="$output/macspike"
     if [ "${4:-}" = "segment" ]; then
       otool -l "$program" | grep -A 2 __RESTRICT | head -n 3
