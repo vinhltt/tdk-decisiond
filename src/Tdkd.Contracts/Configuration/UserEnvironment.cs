@@ -13,7 +13,9 @@ public sealed record UserEnvironment(OsFamily Os, string Home, string UserName, 
 {
     public static UserEnvironment Current { get; } = new(
         OperatingSystem.IsWindows() ? OsFamily.Windows : OperatingSystem.IsMacOS() ? OsFamily.MacOS : OsFamily.Linux,
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        // Without this option, a home directory that does not exist yet becomes an empty text, and every path derived from it
+        // would start at the root of the file system.
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify),
         Environment.UserName,
         Environment.GetEnvironmentVariable);
 }
