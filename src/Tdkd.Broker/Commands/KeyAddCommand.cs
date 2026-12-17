@@ -70,7 +70,8 @@ internal static class KeyAddCommand
                            tdkd-broker unlock --key-env SAMPLE_KEY
               exec         The vault keeps the path, checksum and arguments of a
                            program. Every unlock runs it and takes the key from its
-                           output. You see all of it and confirm it here.
+                           output. You see all of it and confirm it here. It gets
+                           only the variables you name with --pass-env.
 
             If the provider already has a key in this profile, you are asked before it is replaced. Its models and
             limits stay.
@@ -79,7 +80,7 @@ internal static class KeyAddCommand
               tdkd-broker key add --profile sample-dev --provider openai \
                 --source env --key-env SAMPLE_KEY
               tdkd-broker key add --profile sample-dev --provider gemini \
-                --source exec -- /usr/bin/pass show sample
+                --source exec --pass-env HOME -- /usr/local/bin/sample-vault read gemini
             """)
         {
             profile,
@@ -134,6 +135,14 @@ internal static class KeyAddCommand
             case KeyText.EnvironmentSource:
                 CheckVariable("--key-env", keyVariable
                     ?? throw new CommandException("--source env needs --key-env with the name of the variable."));
+                if (EnvironmentPolicy.AllowedNames.Contains(keyVariable, StringComparer.Ordinal))
+                {
+                    throw new CommandException(
+                        $"--key-env cannot name {keyVariable}: the broker reads that variable itself, so it would stay visible "
+                        + "to your other processes. Use a variable of its own for the key.",
+                        ExitCodes.UnsafeEnvironment);
+                }
+
                 return (_, _) => new EnvironmentKey(keyVariable);
 
             case KeyText.HelperSource:
@@ -244,10 +253,19 @@ internal static class KeyAddCommand
             vault.Output.WriteLine(aboutDefault);
         }
 
-        vault.NextStep = key is EnvironmentKey variable
-            ? $"Next, set {variable.Variable} and run:{Environment.NewLine}  tdkd-broker unlock --key-env {variable.Variable}"
+        vault.NextStep = VariablesToSet(key) is { Count: > 0 } variables
+            ? $"Next, set {string.Join(" and ", variables)} and run:{Environment.NewLine}  tdkd-broker unlock "
+                + string.Join(' ', variables.Select(variable => $"--key-env {variable}"))
             : OpenVault.UnlockNext;
     }
+
+    /// <summary>The variables that reach the broker only when the user names them at unlock.</summary>
+    private static IReadOnlyList<string> VariablesToSet(VaultKey key) => key switch
+    {
+        EnvironmentKey variable => [variable.Variable],
+        HelperKey helper => [.. helper.PassedVariables.Except(EnvironmentPolicy.AllowedNames, StringComparer.Ordinal)],
+        _ => [],
+    };
 
     private static string AskForAccountId(IUserTerminal terminal, string provider)
     {
