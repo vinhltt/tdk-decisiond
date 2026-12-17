@@ -90,6 +90,37 @@ for round in first "after a kill that left the socket behind"; do
   sudo pkill -9 -u "$account" macspike
   sleep 1
 done
+
+# Only users on an access list reach a socket that its mode keeps closed. The account of the service sets the list itself.
+arguments="<string>serve</string><string>--socket=$run/broker.sock</string><string>--count=9</string><string>--ready-file=$home/ready</string>"
+install_job ""
+sudo -u "$account" chmod 755 "$run"
+knock() {
+  limited 5 sudo -u "$1" "$TARGETS/runtime/macspike" connect --socket="$run/broker.sock" --leave >"$WORK/connect.txt" 2>&1
+  result service "$2" "exit=$? $(grep -E -o 'client pid=.*uid=[0-9]*|SocketException.*' "$WORK/connect.txt" | head -n 1)"
+}
+knock "$(id -un)" "closed socket without a list, the user"
+sudo -u "$account" chmod +a "user:$(id -un) allow read,write" "$run/broker.sock" 2>"$WORK/list.txt"
+result service "access list set by the account of the service" "exit=$? $(cat "$WORK/list.txt") $(ls -le "$run" | tail -n 2)"
+knock "$(id -un)" "closed socket with a list, the user on it"
+knock "$TDKD_STANDARD_USER" "closed socket with a list, a user not on it"
+
+# What the commands of the service need from launchd.
+keep="<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>5</integer><key>ProcessType</key><string>Interactive</string>"
+install_job "$keep"
+facts() { launchctl print "system/$label" 2>&1 | grep -E '^[[:space:]]*(state|pid|last exit code|runs|username|path) =' | tr -s '\t' ' ' | tr '\n' ' '; }
+result service "launchctl print by the user" "$(facts)"
+result service "launchctl print of a job that does not exist" "$(launchctl print system/sample.missing 2>&1 | head -n 1) exit=$(launchctl print system/sample.missing >/dev/null 2>&1; echo $?)"
+started="$(date +%s)"
+sudo launchctl kickstart -k "system/$label" >"$WORK/kickstart.txt" 2>&1
+result service "kickstart -k" "exit=$? after $(($(date +%s) - started))s $(sleep 1; facts)"
+sudo pkill -9 -u "$account" macspike
+sleep 8
+result service "8 seconds after a kill, with KeepAlive" "$(facts)"
+sudo launchctl disable "system/$label"
+result service "disabled" "$(launchctl print-disabled system 2>&1 | grep "$label")"
+sudo launchctl enable "system/$label"
+
 rm -f "$run/broker.sock" 2>"$WORK/remove.txt"
 result service "socket replaced by the user" "exit=$? $(cat "$WORK/remove.txt")"
 mv "$run" "$run-moved" 2>"$WORK/remove.txt"

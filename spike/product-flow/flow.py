@@ -191,6 +191,9 @@ def main():
     with open(home + "/Library/Application Support/tdkd/state/audit.log") as log:
         lines = [json.loads(line) for line in log]
     result("audit", "caller pid known=%s caller cwd=%s" % (lines[-1].get("caller_pid") == os.getpid(), lines[-1].get("caller_cwd")))
+    modes = subprocess.run(["find", home + "/Library/Application Support/tdkd", "-exec", "stat", "-f", "%Sp %N", "{}", ";"],
+                           capture_output=True, text=True).stdout.replace(home, "~")
+    result("modes of the files", " ".join(modes.split("\n")))
     step("second unlock takes over", ["unlock", "--key-env", "SAMPLE_KEY"], [unlock], {"SAMPLE_KEY": env_key})
     time.sleep(1)
     running = daemons()

@@ -1,14 +1,3 @@
-diff --git a/src/Tdkd.Broker/Daemon/BrokerDaemon.cs b/src/Tdkd.Broker/Daemon/BrokerDaemon.cs
-index 4a99d45..645a918 100644
---- a/src/Tdkd.Broker/Daemon/BrokerDaemon.cs
-+++ b/src/Tdkd.Broker/Daemon/BrokerDaemon.cs
-@@ -181,5 +181,5 @@ internal sealed class BrokerDaemon
-         return next(connection);
-     };
- 
--    internal static bool IsOwnUser(SocketPeer peer) => OperatingSystem.IsLinux() && peer.UserId == Hardening.LinuxProcess.EffectiveUserId;
-+    internal static bool IsOwnUser(SocketPeer peer) => peer.UserId == Hardening.UnixProcess.EffectiveUserId;
- }
 diff --git a/src/Tdkd.Broker/Daemon/MacSocketPeer.cs b/src/Tdkd.Broker/Daemon/MacSocketPeer.cs
 new file mode 100644
 index 0000000..61aae7f
@@ -67,11 +56,27 @@ index 0000000..61aae7f
 +    [LibraryImport("libc", SetLastError = true)]
 +    private static partial int proc_pidinfo(int process, int flavor, ulong argument, ref byte buffer, int size);
 +}
+diff --git a/src/Tdkd.Broker/Daemon/ServiceFlow.cs b/src/Tdkd.Broker/Daemon/ServiceFlow.cs
+index 68cc47f..5597d9c 100644
+--- a/src/Tdkd.Broker/Daemon/ServiceFlow.cs
++++ b/src/Tdkd.Broker/Daemon/ServiceFlow.cs
+@@ -58,9 +58,9 @@ internal static class ServiceFlow
+     public static async Task<int> RunAsync(ServiceEnvironment environment)
+     {
+         environment.Runtime.RequireServiceProcess();
+-        if (environment.OwnsProcess && OperatingSystem.IsLinux())
++        if (environment.OwnsProcess && !OperatingSystem.IsWindows())
+         {
+-            LinuxProcess.CreateFilesForOwnerOnly();
++            UnixProcess.CreateFilesForOwnerOnly();
+         }
+ 
+         var (daemon, audit) = await StartAsync(environment);
 diff --git a/src/Tdkd.Broker/Daemon/SocketPeer.cs b/src/Tdkd.Broker/Daemon/SocketPeer.cs
-index 6a0a6d0..5bae6e4 100644
+index 86eaeb0..e07c1ca 100644
 --- a/src/Tdkd.Broker/Daemon/SocketPeer.cs
 +++ b/src/Tdkd.Broker/Daemon/SocketPeer.cs
-@@ -13,7 +13,7 @@ internal readonly record struct SocketPeer(int ProcessId, uint UserId)
+@@ -29,7 +29,7 @@ internal readonly record struct SocketPeer(int ProcessId, uint UserId)
      /// <summary>Returns null where the kernel cannot be asked; callers treat that as a stranger.</summary>
      public static SocketPeer? Of(Socket socket)
      {
@@ -80,7 +85,7 @@ index 6a0a6d0..5bae6e4 100644
          {
              return null;
          }
-@@ -21,6 +21,11 @@ internal readonly record struct SocketPeer(int ProcessId, uint UserId)
+@@ -37,6 +37,11 @@ internal readonly record struct SocketPeer(int ProcessId, uint UserId)
          Span<byte> peer = stackalloc byte[PeerSize];
          try
          {
@@ -92,9 +97,9 @@ index 6a0a6d0..5bae6e4 100644
              if (socket.GetRawSocketOption(SocketLevel, PeerOption, peer) != PeerSize)
              {
                  return null;
-@@ -38,6 +43,11 @@ internal readonly record struct SocketPeer(int ProcessId, uint UserId)
-     /// <summary>The directory the peer works in, or null when it cannot be read, for example after the peer ended.</summary>
-     public string? WorkingDirectory()
+@@ -56,6 +61,11 @@ internal readonly record struct SocketPeer(int ProcessId, uint UserId)
+     /// <summary>Null when it cannot be read, for example after the peer ended.</summary>
+     private string? WorkingDirectory()
      {
 +        if (OperatingSystem.IsMacOS())
 +        {
@@ -132,13 +137,13 @@ index a1a9950..41e1a59 100644
      private static partial int setsid();
  
 diff --git a/src/Tdkd.Broker/Daemon/UnlockFlow.cs b/src/Tdkd.Broker/Daemon/UnlockFlow.cs
-index e111dc4..0383744 100644
+index bd3fc29..6dd9888 100644
 --- a/src/Tdkd.Broker/Daemon/UnlockFlow.cs
 +++ b/src/Tdkd.Broker/Daemon/UnlockFlow.cs
 @@ -97,10 +97,10 @@ internal static class UnlockFlow
+         }
  
          var paths = TdkdPaths.For(environment.User);
-         var socketPath = BrokerAddress.ForUser(environment.User).Location;
 -        if (environment.OwnsProcess && OperatingSystem.IsLinux())
 +        if (environment.OwnsProcess)
          {
@@ -147,23 +152,18 @@ index e111dc4..0383744 100644
 +            UnixProcess.CreateFilesForOwnerOnly();
          }
  
-         var (daemon, audit) = await StartAsync(options, environment, paths, socketPath);
-@@ -146,11 +146,8 @@ internal static class UnlockFlow
+         var (daemon, audit) = await StartAsync(options, environment, paths);
+@@ -146,7 +146,7 @@ internal static class UnlockFlow
              var profiles = ChooseProfiles(session.Payload, options, previous.Status, terminal);
  
              (routes, keys) = LoadKeys(session.Payload, profiles, options, terminal);
 -            if (OperatingSystem.IsLinux())
--            {
--                // When loading fails instead, the process ends.
--                EnvironBlock.DiscardKeyVariables();
--            }
-+            // When loading fails instead, the process ends.
-+            EnvironBlock.DiscardKeyVariables();
-         }
- 
-         UpstreamClients? clients = null;
++            if (!OperatingSystem.IsWindows())
+             {
+                 // When loading fails instead, the process ends.
+                 EnvironBlock.DiscardKeyVariables();
 diff --git a/src/Tdkd.Broker/Hardening/EnvironmentPolicy.cs b/src/Tdkd.Broker/Hardening/EnvironmentPolicy.cs
-index 4378be7..36196e2 100644
+index feba616..addbc26 100644
 --- a/src/Tdkd.Broker/Hardening/EnvironmentPolicy.cs
 +++ b/src/Tdkd.Broker/Hardening/EnvironmentPolicy.cs
 @@ -20,7 +20,7 @@ internal static class EnvironmentPolicy
@@ -699,7 +699,7 @@ index 0000000..cf74483
 +  launcher_descriptor = -1;
 +}
 diff --git a/src/Tdkd.Broker/Hardening/Native/early-hardening.c b/src/Tdkd.Broker/Hardening/Native/early-hardening.c
-index acc6736..031e840 100644
+index f9a2a16..26139af 100644
 --- a/src/Tdkd.Broker/Hardening/Native/early-hardening.c
 +++ b/src/Tdkd.Broker/Hardening/Native/early-hardening.c
 @@ -52,7 +52,7 @@ static const char *const allowed_names[] = {
@@ -893,6 +893,32 @@ index 534ee8e..d2f11f6 100644
              || HelperLibC.access(DescriptorPath(_file), HelperLibC.MayWrite) == 0)
          {
              throw new HelperException(
+diff --git a/src/Tdkd.Broker/Platform/Linux/SystemdServiceManager.cs b/src/Tdkd.Broker/Platform/Linux/SystemdServiceManager.cs
+index babd92b..46c58ff 100644
+--- a/src/Tdkd.Broker/Platform/Linux/SystemdServiceManager.cs
++++ b/src/Tdkd.Broker/Platform/Linux/SystemdServiceManager.cs
+@@ -45,7 +45,7 @@ internal sealed class SystemdServiceManager : IServiceManager
+ 
+     public string RestartCommand => $"sudo systemctl restart {SystemdUnit.Name}";
+ 
+-    public bool IsAdministrator => LinuxProcess.EffectiveUserId == LinuxIdentity.Root;
++    public bool IsAdministrator => UnixProcess.EffectiveUserId == LinuxIdentity.Root;
+ 
+     public bool HasVault => File.Exists(DataFile(VaultStore.FileName));
+ 
+diff --git a/src/Tdkd.Broker/Platform/Linux/SystemdServiceRuntime.cs b/src/Tdkd.Broker/Platform/Linux/SystemdServiceRuntime.cs
+index e088700..f16b901 100644
+--- a/src/Tdkd.Broker/Platform/Linux/SystemdServiceRuntime.cs
++++ b/src/Tdkd.Broker/Platform/Linux/SystemdServiceRuntime.cs
+@@ -26,7 +26,7 @@ internal sealed class SystemdServiceRuntime : IServiceRuntime
+     public void RequireServiceProcess()
+     {
+         var account = LinuxAccounts.Read().Find(BrokerAddress.ServiceAccount);
+-        if (account is null || LinuxProcess.EffectiveUserId != account.UserId || LinuxIdentity.RealUserId != account.UserId
++        if (account is null || UnixProcess.EffectiveUserId != account.UserId || LinuxIdentity.RealUserId != account.UserId
+             || HasTerminal())
+         {
+             throw new CommandException(
 diff --git a/tests/Tdkd.Broker.Tests/Commands/FirstUseTests.cs b/tests/Tdkd.Broker.Tests/Commands/FirstUseTests.cs
 index b9d1885..84174f5 100644
 --- a/tests/Tdkd.Broker.Tests/Commands/FirstUseTests.cs
@@ -929,10 +955,10 @@ index 11939a5..2fd7bca 100644
      [Fact]
      public async Task Unlock_serves_until_lock_and_leaves_nothing_behind()
 diff --git a/tests/Tdkd.Broker.Tests/Daemon/ForwardingTests.cs b/tests/Tdkd.Broker.Tests/Daemon/ForwardingTests.cs
-index 061b4fe..25752bf 100644
+index 0a95aea..7747954 100644
 --- a/tests/Tdkd.Broker.Tests/Daemon/ForwardingTests.cs
 +++ b/tests/Tdkd.Broker.Tests/Daemon/ForwardingTests.cs
-@@ -12,7 +12,7 @@ namespace Tdkd.Broker.Tests.Daemon;
+@@ -15,7 +15,7 @@ namespace Tdkd.Broker.Tests.Daemon;
  [UnsupportedOSPlatform("windows")]
  public sealed class ForwardingTests
  {
@@ -941,17 +967,17 @@ index 061b4fe..25752bf 100644
  
      [Fact]
      public async Task The_upstream_request_carries_the_body_and_the_real_key_and_nothing_else_of_the_client()
-@@ -444,7 +444,7 @@ public sealed class ForwardingTests
+@@ -517,7 +517,7 @@ public sealed class ForwardingTests
      [SupportedOSPlatform("linux")]
      public void Only_the_user_who_runs_the_broker_is_admitted()
      {
 -        var own = Tdkd.Broker.Hardening.LinuxProcess.EffectiveUserId;
 +        var own = Tdkd.Broker.Hardening.UnixProcess.EffectiveUserId;
  
-         Assert.True(BrokerDaemon.IsOwnUser(new SocketPeer(Environment.ProcessId, own)));
-         Assert.False(BrokerDaemon.IsOwnUser(new SocketPeer(Environment.ProcessId, own + 1)));
+         Assert.True(new SocketPeer(Environment.ProcessId, own).IsThisUser);
+         Assert.False(new SocketPeer(Environment.ProcessId, own + 1).IsThisUser);
 diff --git a/tests/Tdkd.Broker.Tests/Daemon/UnlockTests.cs b/tests/Tdkd.Broker.Tests/Daemon/UnlockTests.cs
-index 9a488ff..335c4b7 100644
+index c6b908d..f94ac68 100644
 --- a/tests/Tdkd.Broker.Tests/Daemon/UnlockTests.cs
 +++ b/tests/Tdkd.Broker.Tests/Daemon/UnlockTests.cs
 @@ -22,7 +22,7 @@ public sealed class UnlockTests

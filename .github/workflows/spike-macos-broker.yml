@@ -13,16 +13,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  spike:
-    name: spike (${{ matrix.platform }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { platform: osx-arm64, runner: macos-26 }
-          - { platform: osx-x64, runner: macos-26-intel }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 70
+  service:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -38,88 +31,31 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      # First, because a program that asks for this right before it is given waits for somebody to answer a window.
       - name: Allow debugging
         run: spike/probes/allow-debugging.sh
       - name: Create a user without administrator rights
         run: eng/ci/create-standard-user.sh
       - name: Compile the probes
         run: spike/probes/compile.sh tools
-      - name: Record the machine
-        if: "!cancelled()"
-        run: spike/probes/machine.sh
       - name: Publish the experiment program
-        if: "!cancelled()"
         timeout-minutes: 10
-        run: |
-          spike/probes/compile.sh program "${{ matrix.platform }}" "$TARGETS"
-          spike/probes/compile.sh program "${{ matrix.platform }}" "$TARGETS" segment
-      - name: Memory, read as the same user
-        if: "!cancelled()"
-        timeout-minutes: 12
-        run: STATE="debugging allowed" spike/probes/memory.sh own-user same plain+open plain runtime+open runtime runtime-library segment-runtime-library
-      - name: Prompt
-        if: "!cancelled()"
-        timeout-minutes: 8
-        run: |
-          mkdir -p "$WORK/prompt"
-          for options in "" "--launch=spawn"; do
-            python3 spike/probes/prompt.py "$TARGETS/runtime/macspike" "$WORK/prompt" $options | tee -a "$RESULTS"
-          done
-      - name: Strictest signature
-        if: "!cancelled()"
-        timeout-minutes: 5
-        run: spike/probes/signature.sh
+        run: spike/probes/compile.sh program osx-x64 "$TARGETS"
       - name: Service
-        if: "!cancelled()"
         timeout-minutes: 6
         run: spike/probes/service.sh
-      - name: Publish the product the way CI does
-        if: "!cancelled()"
-        timeout-minutes: 10
-        run: eng/ci/publish.sh "${{ matrix.platform }}"
-      - name: Injection
-        if: "!cancelled()"
-        timeout-minutes: 4
-        run: spike/probes/injection.sh "artifacts/${{ matrix.platform }}"
-      - name: Gatekeeper
-        if: "!cancelled()"
-        timeout-minutes: 5
-        run: spike/probes/gatekeeper.sh "artifacts/${{ matrix.platform }}"
-      - name: Memory of a user without administrator rights
-        if: "!cancelled()"
-        timeout-minutes: 6
-        run: STATE="debugging allowed" spike/probes/memory.sh standard-user same plain+open runtime-library
-      - name: Memory, read as root
-        if: "!cancelled()"
-        timeout-minutes: 5
-        run: STATE="debugging allowed" spike/probes/memory.sh own-user root runtime-library
-      - name: Start under a debugger
-        if: "!cancelled()"
-        timeout-minutes: 5
-        run: spike/probes/start-under-debugger.sh
-      - name: Core dumps
-        if: "!cancelled()"
-        timeout-minutes: 6
-        run: spike/probes/core-dump.sh
       - name: All results
         if: always()
-        run: spike/probes/verdict.sh machine layout memory prompt signature service injection gatekeeper debugger-start core
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: spike-results-${{ matrix.platform }}
-          path: /private/tmp/macspike/results.txt
-          retention-days: 14
+        run: spike/probes/verdict.sh service
 
-  # The broker itself with the proposed changes to the shared code, which exist only as a patch here.
+  # The broker of main with the proposed changes, which exist only as a patch here.
   product-flow:
     runs-on: macos-26-intel
-    timeout-minutes: 50
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
     env:
+      MAIN_COMMIT: 31fa7b353d2389d1e469c1a85e5129b058cc912e
       TOOLS: /private/tmp/macspike/tools
       WORK: /private/tmp/macspike/work
       RESULTS: /private/tmp/macspike/results.txt
@@ -134,30 +70,29 @@ jobs:
         run: spike/probes/compile.sh tools
       - name: Allow debugging
         run: spike/probes/allow-debugging.sh
-      - name: Apply the changes
-        run: git apply spike/product-flow/seams.patch
+      - name: Apply the changes to main
+        run: |
+          git fetch --depth 1 origin "$MAIN_COMMIT"
+          git worktree add --detach "$RUNNER_TEMP/product" "$MAIN_COMMIT"
+          git -C "$RUNNER_TEMP/product" apply "$PWD/spike/product-flow/seams-on-service.patch"
       - name: Publish the product the way CI does
         run: |
+          flow="$PWD/spike/product-flow/flow.py"
+          cd "$RUNNER_TEMP/product"
+          cp "$flow" .
           eng/ci/publish.sh osx-x64
           for program in tdkd tdkd-broker; do
             codesign --force --sign - --options runtime,library "artifacts/osx-x64/$program"
-            codesign --display --verbose "artifacts/osx-x64/$program" 2>&1 | grep flags
           done
       - name: From setup to lock
         if: "!cancelled()"
         timeout-minutes: 5
-        run: python3 spike/product-flow/flow.py "$PWD/artifacts/osx-x64" "$TOOLS" released | tee -a "$RESULTS"
-      - name: The same without protections
+        run: cd "$RUNNER_TEMP/product" && python3 flow.py "$PWD/artifacts/osx-x64" "$TOOLS" released | tee -a "$RESULTS"
+      - name: Shared broker tests, no longer skipped on macOS, in a folder with a short name
         if: "!cancelled()"
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: |
-          dotnet publish src/Tdkd.Broker -c SecurityControl -r osx-x64 -p:RestoreLockedMode=true -o artifacts/control
-          codesign --force --sign - artifacts/control/tdkd-broker
-          cp artifacts/osx-x64/tdkd artifacts/control/tdkd
-          python3 spike/product-flow/flow.py "$PWD/artifacts/control" "$TOOLS" control | tee -a "$RESULTS"
-      - name: Shared broker tests, no longer skipped on macOS
-        if: "!cancelled()"
-        timeout-minutes: 12
-        run: |
-          dotnet test tests/Tdkd.Broker.Tests --logger 'console;verbosity=normal' --blame-hang-timeout 2m --blame-hang-dump-type none \
-            --filter 'FullyQualifiedName!~UserTerminalTests.A_line_the_kernel_would_cut_off_is_refused' || true
+          cd "$RUNNER_TEMP/product"
+          mkdir -p /private/tmp/t
+          TMPDIR=/private/tmp/t dotnet test tests/Tdkd.Broker.Tests --logger 'console;verbosity=normal' --blame-hang-timeout 2m \
+            --blame-hang-dump-type none --filter 'FullyQualifiedName!~UserTerminalTests.A_line_the_kernel_would_cut_off_is_refused' || true
