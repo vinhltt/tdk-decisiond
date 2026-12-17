@@ -22,6 +22,9 @@ public sealed record FakeResponse(int Status, string Body)
     /// <summary>Added to the response; may replace the default JSON content type.</summary>
     public IReadOnlyDictionary<string, string> Headers { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>Sent instead of <see cref="Body"/> when set, for an answer that is not text.</summary>
+    public byte[]? BinaryBody { get; init; }
+
     /// <summary>Time before the response starts, to provoke timeouts.</summary>
     public TimeSpan Delay { get; init; }
 }
@@ -85,6 +88,7 @@ public sealed class FakeUpstream : IAsyncDisposable
             context.Response.Headers[name] = value;
         }
 
-        await context.Response.WriteAsync(response.Body, context.RequestAborted);
+        await context.Response.Body.WriteAsync(
+            response.BinaryBody ?? Encoding.UTF8.GetBytes(response.Body), context.RequestAborted);
     }
 }
