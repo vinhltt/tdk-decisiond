@@ -23,7 +23,7 @@ internal static partial class HelperProgram
     {
         if (commandLine.Count == 0)
         {
-            throw new CommandException("--source exec needs the helper after --, for example: -- /usr/bin/pass show sample");
+            throw new CommandException("--source exec needs the helper after --, for example: -- /usr/local/bin/sample-vault read gemini");
         }
 
         if (!Path.IsPathFullyQualified(commandLine[0]))
@@ -44,6 +44,7 @@ internal static partial class HelperProgram
         }
 
         using var content = File.OpenRead(file);
+        RefuseScript(content, file);
         return new HelperKey
         {
             FileName = file,
@@ -69,6 +70,21 @@ internal static partial class HelperProgram
     {
         var all = string.Join(separator, items);
         return all.Length == 0 ? "none" : all;
+    }
+
+    /// <summary>The checksum would cover only the script, not the interpreter that its first line starts.</summary>
+    private static void RefuseScript(FileStream content, string file)
+    {
+        Span<byte> start = stackalloc byte[2];
+        var isScript = content.ReadAtLeast(start, start.Length, throwOnEndOfStream: false) == start.Length
+            && start.SequenceEqual("#!"u8);
+        content.Position = 0;
+        if (isScript)
+        {
+            throw new CommandException(
+                $"{VisibleText.Of(file)} is a script, and its checksum would not cover the interpreter that runs it. Name the "
+                + "interpreter as the helper and the script as its first argument; only the interpreter is checked then.");
+        }
     }
 
     private static void RefuseUnlessExecutable(string file)
