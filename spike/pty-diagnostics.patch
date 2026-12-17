@@ -1,0 +1,51 @@
+diff --git a/tests/Tdkd.TestSupport/Pty/WindowsPty.cs b/tests/Tdkd.TestSupport/Pty/WindowsPty.cs
+index 96699b2..e7d3b9c 100644
+--- a/tests/Tdkd.TestSupport/Pty/WindowsPty.cs
++++ b/tests/Tdkd.TestSupport/Pty/WindowsPty.cs
+@@ -14,6 +14,8 @@ internal sealed class WindowsPty : IPty
+     private const uint Columns = 400;
+     private const uint Rows = 100;
+ 
++    private static readonly List<byte> s_raw = [];
++
+     public bool IsSupported => true;
+ 
+     public async Task<PtyResult> RunAsync(PtyCommand command)
+@@ -45,6 +47,29 @@ internal sealed class WindowsPty : IPty
+         }
+         catch (Exception exception)
+         {
++            var length = screen.ToString().Length;
++            console.Type("x"u8.ToArray());
++            await Task.Delay(2000);
++            var afterX = screen.ToString()[length..];
++            length = screen.ToString().Length;
++            console.Type("\r"u8.ToArray());
++            await Task.Delay(2000);
++            var afterEnter = screen.ToString()[length..];
++            System.Console.WriteLine($"DIAGNOSTICS after x '{afterX}', after enter '{afterEnter}', raw {Convert.ToHexString(s_raw.ToArray())}");
++            foreach (var other in System.Diagnostics.Process.GetProcessesByName("dotnet"))
++            {
++                try
++                {
++                    var threads = string.Join(' ', other.Threads.Cast<System.Diagnostics.ProcessThread>().Select(thread =>
++                        thread.ThreadState == System.Diagnostics.ThreadState.Wait ? thread.WaitReason.ToString() : thread.ThreadState.ToString()));
++                    System.Console.WriteLine($"DIAGNOSTICS {other.Id} started {other.StartTime:O} cpu {other.TotalProcessorTime} {threads}");
++                }
++                catch (Exception problem)
++                {
++                    System.Console.WriteLine($"DIAGNOSTICS {other.Id} {problem.Message}");
++                }
++            }
++
+             process.Kill();
+             console.Close();
+             await showing.ContinueWith(_ => { }, TaskScheduler.Default);
+@@ -73,6 +98,7 @@ internal sealed class WindowsPty : IPty
+         var searchFrom = 0;
+         while (console.Read(bytes) is var count and > 0)
+         {
++            s_raw.AddRange(bytes.AsSpan(0, count));
+             screen.Add(characters.AsSpan(0, decoder.GetChars(bytes, 0, count, characters, 0)));
+             while (steps.TryPeek(out var step))
+             {
