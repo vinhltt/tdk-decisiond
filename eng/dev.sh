@@ -3,7 +3,7 @@
 # directory mounted at /src. Run it from the repo root (or the root of the
 # tree you want to build), because only that directory is visible inside.
 #
-#   eng/dev.sh dotnet publish src/Tdkd.Broker -c Release -r linux-x64 -o out
+#   eng/dev.sh dotnet publish src/Tdkd.Broker -c Release -r linux-musl-x64 -o out
 #   eng/dev.sh sh -c 'age --version && clang --version | head -1'
 #
 # User namespace: the podman rootless default is used on purpose, not

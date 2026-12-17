@@ -5,7 +5,10 @@
 # Alpine, because the Linux binaries are static musl executables. Without a
 # dynamic loader, LD_PRELOAD cannot run code inside the key-holding process, and
 # one binary runs on every distribution.
-FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine
+#
+# The SDK version is the one in global.json. The lock files name the compiler
+# packages of exactly that SDK, so another version fails a locked restore.
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405-alpine3.24
 
 # clang, build-base and the *-dev / *-static packages are the static link
 # toolchain. cmake builds the runtime's OpenSSL shim, which StaticOpenSslLinking
