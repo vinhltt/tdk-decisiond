@@ -53,7 +53,7 @@ internal sealed record ClientContext
         }
 
         var system = new UnixSystem();
-        var trust = new BrokerTrust(system.UserId, system.ReadAccounts().FindUserId(BrokerTrust.ServiceAccount));
+        var trust = new BrokerTrust(system.UserId, system.ReadAccounts().FindUserId(BrokerAddress.ServiceAccount));
         return (new UnixSocketTransport(trust), new UnixHostInspector(system));
     }
 }

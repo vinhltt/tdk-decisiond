@@ -11,6 +11,9 @@ public enum BrokerTransport
 /// <summary>Where a broker listens. <paramref name="Location"/> is a socket path or a pipe name.</summary>
 public sealed record BrokerAddress(ProtectionLevel Level, BrokerTransport Transport, string Location)
 {
+    /// <summary>System account that the broker service runs as on Linux and macOS.</summary>
+    public const string ServiceAccount = "_tdkd";
+
     private const string SocketName = "broker.sock";
 
     /// <summary>Addresses the client tries in order: the service first, then the broker the user unlocked.</summary>
