@@ -27,7 +27,8 @@ public interface IVaultStore
     NewVault CreateWithIdentity(bool withRecovery);
 
     /// <exception cref="VaultException">
-    /// <see cref="VaultError.WrongUnlockSecret"/>, <see cref="VaultError.NotFound"/> or <see cref="VaultError.Corrupted"/>.
+    /// <see cref="VaultError.WrongUnlockSecret"/>, <see cref="VaultError.NotFound"/>, <see cref="VaultError.Corrupted"/>, or
+    /// <see cref="VaultError.Conflict"/> when another process keeps the vault locked.
     /// </exception>
     IVaultSession Open(ReadOnlySpan<byte> passphrase);
 
@@ -58,19 +59,24 @@ public interface IVaultSession : IDisposable
     /// Encrypts <paramref name="payload"/> with the next generation number and replaces <c>vault.age</c> atomically.
     /// </summary>
     /// <exception cref="VaultException">
-    /// <see cref="VaultError.Conflict"/> when another process saved the vault after this session opened it.
+    /// <see cref="VaultError.Conflict"/> when another process saved the vault after this session opened it, or
+    /// <see cref="VaultError.RolledBack"/> when the vault is older than one this machine has seen.
     /// </exception>
     /// <exception cref="InvalidOperationException">The session was opened with the recovery key.</exception>
     void Save(VaultPayload payload);
 
     /// <summary>Creates a new main identity, encrypts the vault to it, and wraps it with the new passphrase.</summary>
     /// <remarks>An old copy of <c>identity.age</c> with the old passphrase cannot open the result.</remarks>
+    /// <exception cref="VaultException">As for <see cref="Save"/>.</exception>
+    /// <exception cref="InvalidOperationException">The session was opened with the main identity itself.</exception>
     void ChangePassphrase(ReadOnlySpan<byte> newPassphrase);
 
     /// <summary>Compares the payload's generation with the highest one this machine has seen.</summary>
+    /// <exception cref="VaultException"><see cref="VaultError.Conflict"/>, as for <see cref="Save"/>.</exception>
     RollbackCheck CheckRollback();
 
     /// <summary>Makes the current generation the highest one seen. Call it only after the user confirmed at a terminal.</summary>
+    /// <exception cref="VaultException"><see cref="VaultError.Conflict"/>, as for <see cref="Save"/>.</exception>
     void AcceptRollback();
 }
 

@@ -392,13 +392,41 @@ public sealed class UnlockTests
     }
 
     [Fact]
-    public void The_program_has_no_vault_to_open_yet_and_says_so()
+    public async Task The_vault_on_disk_opens_with_its_passphrase_and_its_key_goes_to_the_upstream()
     {
-        var paths = TdkdPaths.For(new UserEnvironment(OsFamily.Linux, "/home/sample", "sample", _ => null));
+        await using var upstream = await FakeUpstream.StartAsync();
+        await using var world = new BrokerWorld();
+        using (var created = LocalVault.Open(TdkdPaths.For(world.User)).Create(world.Passphrase.Bytes, withRecovery: false))
+        {
+            var payload = new VaultPayload();
+            payload.Profiles.Add(world.ProfileFor(upstream.Origin));
+            created.Session.Save(payload);
+        }
 
-        var exception = Assert.Throws<UnlockRefusedException>(() => LocalVault.Open(paths));
+        var wrong = await Assert.ThrowsAsync<VaultException>(() => world.UnlockAsync(
+            world.Vault(), adjust: WithVaultOnDisk, terminal: new ScriptedTerminal(SentinelKey.Create())));
+        var broker = await world.UnlockAsync(world.Vault(), adjust: WithVaultOnDisk);
+        var answer = await broker.ForwardAsync();
 
-        Assert.Equal(ExitCodes.InternalError, exception.ExitCode);
+        Assert.Equal(VaultError.WrongUnlockSecret, wrong.Error);
+        Assert.Equal(200, answer.Status);
+        Assert.Equal($"Bearer {world.Key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
+
+        static UnlockEnvironment WithVaultOnDisk(UnlockEnvironment environment) =>
+            environment with { OpenStore = LocalVault.Open };
+    }
+
+    [Fact]
+    public async Task Without_a_vault_on_disk_unlock_points_to_setup_and_creates_nothing()
+    {
+        await using var world = new BrokerWorld();
+
+        var exception = await Assert.ThrowsAsync<VaultException>(() => world.UnlockAsync(
+            world.Vault(), adjust: environment => environment with { OpenStore = LocalVault.Open }));
+
+        Assert.Equal(VaultError.NotFound, exception.Error);
+        Assert.Contains("tdkd-broker setup", exception.Message);
+        Assert.False(Directory.Exists(TdkdPaths.For(world.User).DataDirectory));
     }
 
     [Fact]
