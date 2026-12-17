@@ -28,8 +28,8 @@ Releases ship through GitHub Releases with an install script and a signed `SHA25
 ## Build and test
 
 - Host: .NET SDK 10 without a Native AOT toolchain. Run `dotnet build` and `dotnet test` (non-AOT) on the host.
-- Native AOT publish, `age` interop tests and `gcore` run in the podman rootless dev image (`build/Containerfile`)
-  through `build/dev.sh <cmd>`, run from the repo root.
+- Native AOT publish, `age` interop tests and `gcore` run in the podman rootless dev image (`eng/Containerfile`)
+  through `eng/dev.sh <cmd>`, run from the repo root.
 - Do not install toolchains on the host and do not use the Docker daemon.
 - Run heavy builds and tests through `ak host gate -- <cmd>` when `ak` is available.
 
