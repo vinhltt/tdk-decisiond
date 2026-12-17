@@ -44,7 +44,7 @@ public class OlderVaultTests
     [Fact]
     public async Task There_is_nothing_to_accept_in_the_newest_vault()
     {
-        await using var user = new BrokerSandbox();
+        await using var user = new BrokerSandbox(neverUnlocks: true);
         await user.SetUpAsync();
 
         var result = await user.RunVaultCommandAsync(["vault", "accept-rollback"]);

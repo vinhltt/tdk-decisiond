@@ -20,16 +20,18 @@ public static class PublishedBinaries
     /// The broker of the SecurityControl configuration, which has no process protection and is never released. A probe has
     /// to succeed against it before its failure against <see cref="Broker"/> means anything.
     /// </summary>
-    public static string UnprotectedBroker
+    public static string UnprotectedBroker => ControlPathOf("tdkd-broker");
+
+    /// <summary>The client of that configuration, which only differs on Windows: it loads libraries as any program does.</summary>
+    public static string UnprotectedClient => ControlPathOf("tdkd");
+
+    private static string ControlPathOf(string program)
     {
-        get
-        {
-            var folder = Environment.GetEnvironmentVariable(ControlFolderVariable);
-            Requirements.Need(
-                !string.IsNullOrEmpty(folder),
-                $"Set {ControlFolderVariable} to a folder with a broker of the SecurityControl configuration");
-            return FileIn(folder!, "tdkd-broker", ControlFolderVariable);
-        }
+        var folder = Environment.GetEnvironmentVariable(ControlFolderVariable);
+        Requirements.Need(
+            !string.IsNullOrEmpty(folder),
+            $"Set {ControlFolderVariable} to a folder with a {program} of the SecurityControl configuration");
+        return FileIn(folder!, program, ControlFolderVariable);
     }
 
     /// <summary>Skips the current test when no folder is given, and fails it when the folder lacks a program.</summary>
