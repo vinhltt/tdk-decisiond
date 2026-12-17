@@ -45,7 +45,10 @@ jobs:
       - run: |
           foreach ($side in 'before', 'after') {
             git -C $side log -1 --format="$side = %H %s"
-            dotnet build $side/tests/Tdkd.Vault.Tests -v quiet
+            # The version of the SDK comes from the global.json above the current folder.
+            Push-Location $side
+            dotnet build tests/Tdkd.Vault.Tests -v quiet
             if ($LASTEXITCODE) { exit 1 }
+            Pop-Location
           }
       - run: spike/spike/repeat-saves.ps1
