@@ -1,0 +1,166 @@
+using System.CommandLine;
+using Tdkd.Broker.Daemon;
+using Tdkd.Broker.Terminal;
+using Tdkd.Contracts;
+using Tdkd.Contracts.Upstream;
+using Tdkd.Vault;
+using Tdkd.Vault.Payload;
+
+namespace Tdkd.Broker.Commands;
+
+/// <summary>The vault while one user command works on it.</summary>
+/// <remarks>
+/// Questions go to the terminal and results to standard output, so a command also works when its output is a pipe.
+/// </remarks>
+internal sealed class OpenVault(IVaultSession session, IUserTerminal terminal, TextWriter output)
+{
+    private static readonly TimeSpan StatusTimeout = TimeSpan.FromSeconds(2);
+
+    public IUserTerminal Terminal { get; } = terminal;
+
+    public TextWriter Output { get; } = output;
+
+    public VaultPayload Payload => session.Payload;
+
+    /// <summary>Shown at the end when a change was saved and no broker is running.</summary>
+    public string? NextStep { get; set; }
+
+    private bool IsSaved { get; set; }
+
+    /// <summary>Asks for the passphrase, runs <paramref name="work"/> and wipes the vault from memory again.</summary>
+    /// <exception cref="NoTerminalException">There is no terminal, and nothing else was looked at.</exception>
+    /// <exception cref="VaultException">The vault cannot be opened, was rolled back, or changed in the meantime.</exception>
+    /// <exception cref="CommandException"><paramref name="work"/> refused.</exception>
+    /// <exception cref="OperationCanceledException">The user ended a prompt or did not agree.</exception>
+    public static async Task<int> RunAsync(ParseResult parsed, CommandEnvironment environment, Action<OpenVault> work)
+    {
+        OpenVault vault;
+        using (var terminal = environment.OpenTerminal())
+        using (var session = Unlock(environment, terminal))
+        {
+            vault = new OpenVault(session, terminal, parsed.InvocationConfiguration.Output);
+            work(vault);
+        }
+
+        if (vault.IsSaved)
+        {
+            var listener = await RunningBroker.FindAsync(environment.SocketPath, StatusTimeout);
+            if (listener.Kind == ListenerKind.Broker)
+            {
+                vault.Output.WriteLine(
+                    "The running broker still uses the old settings. The change takes effect after the next "
+                    + "'tdkd-broker unlock'.");
+            }
+            else if (vault.NextStep is { } next)
+            {
+                vault.Output.WriteLine(next);
+            }
+        }
+
+        return ExitCodes.Success;
+    }
+
+    /// <param name="acceptOlder">Only the command that accepts a rollback goes on with an older vault.</param>
+    public static IVaultSession Unlock(CommandEnvironment environment, IUserTerminal terminal, bool acceptOlder = false)
+    {
+        var session = new PassphraseIdentitySource(terminal).OpenVault(FindStore(environment));
+        return acceptOlder ? session : RefuseRollback(session);
+    }
+
+    /// <exception cref="VaultException">There is no vault.</exception>
+    public static IVaultStore FindStore(CommandEnvironment environment)
+    {
+        var store = environment.OpenStore();
+        return store.Exists
+            ? store
+            : throw new VaultException(VaultError.NotFound, "There is no vault yet. Create one with 'tdkd-broker setup'.");
+    }
+
+    /// <summary>Returns the session, or disposes it when the vault is older than one this machine has seen.</summary>
+    public static IVaultSession RefuseRollback(IVaultSession session)
+    {
+        try
+        {
+            return !session.CheckRollback().IsRollback
+                ? session
+                : throw new VaultException(
+                    VaultError.RolledBack,
+                    "The vault is older than one this machine has seen, so nothing was changed. If you restored it on "
+                    + "purpose, run 'tdkd-broker vault accept-rollback'.");
+        }
+        catch
+        {
+            session.Dispose();
+            throw;
+        }
+    }
+
+    /// <exception cref="VaultException">Another process changed the vault; nothing was saved.</exception>
+    public void Save()
+    {
+        session.Save(session.Payload);
+        IsSaved = true;
+    }
+
+    /// <exception cref="CommandException">The vault has no such profile.</exception>
+    public VaultProfile RequireProfile(string name) => Payload.FindProfile(name) ?? throw new CommandException(
+        $"The vault has no profile of that name. {ListOf("It has", Payload.Profiles.Select(profile => profile.Name))} "
+        + "Create one with 'tdkd-broker profile add <name>'.");
+
+    /// <summary>The named profile, or all of them when no name was given.</summary>
+    public IReadOnlyList<VaultProfile> SelectProfiles(string? name) => name is null ? Payload.Profiles : [RequireProfile(name)];
+
+    /// <param name="name">A provider name in any case, or the exact name of a declared endpoint.</param>
+    /// <exception cref="CommandException">The profile has no such provider or endpoint.</exception>
+    public static VaultBinding RequireBinding(VaultProfile profile, string name) =>
+        profile.FindBinding(BindingNames.Canonical(name)) ?? throw new CommandException(
+            $"Profile {profile.Name} has no provider or endpoint of that name. "
+            + ListOf("It has", profile.Bindings.Select(binding => binding.Name)));
+
+    private static string ListOf(string start, IEnumerable<string> names)
+    {
+        var all = string.Join(", ", names);
+        return all.Length == 0 ? $"{start} none yet." : $"{start}: {all}.";
+    }
+}
+
+/// <summary>Names and defaults of the providers and endpoints in a profile.</summary>
+internal static class BindingNames
+{
+    /// <summary>Returns the built-in spelling of a provider name, and any other name unchanged.</summary>
+    public static string Canonical(string name) =>
+        ProviderNames.All.FirstOrDefault(known => known.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? name;
+
+    /// <summary>Adds a binding. The first one of a profile becomes its default.</summary>
+    /// <returns>What to tell the user about the default, or null.</returns>
+    public static string? AddBinding(this VaultProfile profile, VaultBinding binding)
+    {
+        var isFirst = profile.Bindings.Count == 0;
+        profile.Bindings.Add(binding);
+        if (!isFirst)
+        {
+            return null;
+        }
+
+        profile.DefaultBinding = binding.Name;
+        return $"{binding.Name} is now the default provider of {profile.Name}, because it is the first one. "
+            + $"To change that: tdkd-broker profile set-provider {profile.Name} <name>";
+    }
+
+    /// <summary>Removes a binding, and the default when that was it. The caller disposes the key.</summary>
+    /// <returns>What to tell the user about the default, or null.</returns>
+    public static string? RemoveBinding(this VaultProfile profile, VaultBinding binding)
+    {
+        profile.Bindings.Remove(binding);
+        if (profile.DefaultBinding != binding.Name)
+        {
+            return null;
+        }
+
+        profile.DefaultBinding = null;
+        return profile.Bindings.Count == 0
+            ? $"{binding.Name} was the default provider of {profile.Name}. The next one you add becomes the default."
+            : $"{binding.Name} was the default provider of {profile.Name}, which has none now. "
+                + $"To choose one: tdkd-broker profile set-provider {profile.Name} <name>";
+    }
+}
