@@ -357,7 +357,9 @@ public sealed class KeyCommandTests : IDisposable
             (["key", "rm", "openrouter", "--profile", "sample-dev"],
                 [_world.TypePassphrase(), PtyStep.TypeText("[y/N] ", "y\n")], "Removed the key of openrouter"),
         ];
-        foreach (var (args, steps, expected) in commands)
+
+        // Keys come only from the vault on Windows.
+        foreach (var (args, steps, expected) in commands.Where(command => !OperatingSystem.IsWindows() || !command.Args.Contains("--source")))
         {
             var (exitCode, output) = await _world.RunInTerminalAsync(redirect, steps, args);
 
