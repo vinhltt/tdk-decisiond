@@ -1,10 +1,14 @@
 using System.CommandLine;
+using Tdkd.Broker.Daemon;
 
 namespace Tdkd.Broker.Commands;
 
 internal static class UnlockCommand
 {
-    public static Command Create()
+    public static Command Create() => Create(UnlockEnvironment.ForProcess);
+
+    /// <param name="environment">Called when the command runs, so that building the command tree touches nothing.</param>
+    public static Command Create(Func<UnlockEnvironment> environment)
     {
         var profiles = new Option<string[]>("--profile")
         {
@@ -27,7 +31,20 @@ internal static class UnlockCommand
             all,
             keyVariables,
         };
-        command.SetAction(PendingCommand.Run);
+        command.SetAction(async (parsed, _) =>
+        {
+            var options = new UnlockOptions(
+                parsed.GetValue(profiles) ?? [], parsed.GetValue(all), parsed.GetValue(keyVariables) ?? []);
+            try
+            {
+                return await UnlockFlow.RunAsync(options, environment());
+            }
+            catch (UnlockRefusedException exception)
+            {
+                parsed.InvocationConfiguration.Error.WriteLine($"tdkd-broker: {exception.Message}");
+                return exception.ExitCode;
+            }
+        });
         return command;
     }
 }

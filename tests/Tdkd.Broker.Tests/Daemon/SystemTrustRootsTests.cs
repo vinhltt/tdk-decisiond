@@ -1,0 +1,55 @@
+using Tdkd.Broker.Daemon;
+using Tdkd.TestSupport;
+using Tdkd.TestSupport.Upstream;
+
+namespace Tdkd.Broker.Tests.Daemon;
+
+public class SystemTrustRootsTests
+{
+    [Fact]
+    public void The_first_path_that_holds_certificates_is_used()
+    {
+        using var directory = new TemporaryDirectory();
+        using var first = new TestCertificateAuthority();
+        using var second = new TestCertificateAuthority();
+        File.WriteAllText(directory.PathOf("empty.pem"), "");
+        File.WriteAllText(directory.PathOf("broken.pem"), "-----BEGIN CERTIFICATE-----\nsample\n-----END CERTIFICATE-----\n");
+        File.WriteAllText(directory.PathOf("first.pem"), first.CertificatePem + "\n" + second.CertificatePem);
+        File.WriteAllText(directory.PathOf("second.pem"), second.CertificatePem);
+
+        var roots = SystemTrustRoots.Load(
+        [
+            directory.PathOf("missing.pem"), directory.PathOf("empty.pem"), directory.PathOf("broken.pem"),
+            directory.PathOf("first.pem"), directory.PathOf("second.pem"),
+        ]);
+
+        Assert.Equal(2, roots.Count);
+    }
+
+    [Fact]
+    public void Without_any_bundle_the_failure_names_the_paths()
+    {
+        var exception = Assert.Throws<TrustRootsException>(() => SystemTrustRoots.Load(["/nonexistent/a.pem", "/nonexistent/b.pem"]));
+
+        Assert.Contains("/nonexistent/a.pem, /nonexistent/b.pem", exception.Message);
+    }
+
+    [Fact]
+    public void The_paths_are_fixed_and_absolute()
+    {
+        Assert.NotEmpty(SystemTrustRoots.BundlePaths);
+        Assert.All(SystemTrustRoots.BundlePaths, path => Assert.StartsWith("/", path));
+        Assert.Contains("/etc/ssl/certs/ca-certificates.crt", SystemTrustRoots.BundlePaths);
+        Assert.Contains("/etc/pki/tls/certs/ca-bundle.crt", SystemTrustRoots.BundlePaths);
+        Assert.Contains("/etc/ssl/cert.pem", SystemTrustRoots.BundlePaths);
+    }
+
+    [Fact]
+    public void This_machine_has_a_bundle_at_one_of_the_paths()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The paths are those of Linux distributions");
+        Assert.SkipUnless(SystemTrustRoots.BundlePaths.Any(File.Exists), "No certificate bundle is installed");
+
+        Assert.NotEmpty(SystemTrustRoots.Load());
+    }
+}

@@ -27,6 +27,9 @@ public static class BrokerErrorCodes
     public const string UpstreamTlsFailed = "upstream_tls_failed";
     public const string UpstreamTimeout = "upstream_timeout";
     public const string UpstreamResponseTooLarge = "upstream_response_too_large";
+
+    /// <summary>The upstream's answer contained the key, or could not be checked for it.</summary>
+    public const string UpstreamResponseWithheld = "upstream_response_withheld";
     public const string InternalError = "internal_error";
 
     public static IReadOnlyList<BrokerErrorInfo> All { get; } =
@@ -44,6 +47,7 @@ public static class BrokerErrorCodes
         new(UpstreamTlsFailed, 502, ExitCodes.UpstreamFailed),
         new(UpstreamTimeout, 504, ExitCodes.UpstreamFailed),
         new(UpstreamResponseTooLarge, 502, ExitCodes.UpstreamFailed),
+        new(UpstreamResponseWithheld, 502, ExitCodes.UpstreamFailed),
         new(InternalError, 500, ExitCodes.InternalError),
     ];
 

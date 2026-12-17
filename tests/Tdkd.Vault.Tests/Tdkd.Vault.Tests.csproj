@@ -3,4 +3,8 @@
     <ProjectReference Include="../../src/Tdkd.Vault/Tdkd.Vault.csproj" />
     <ProjectReference Include="../Tdkd.TestSupport/Tdkd.TestSupport.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Vectors/age/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

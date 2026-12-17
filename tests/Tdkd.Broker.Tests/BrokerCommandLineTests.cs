@@ -26,9 +26,6 @@ public class BrokerCommandLineTests
 
     [Theory]
     [InlineData("setup")]
-    [InlineData("unlock --profile sample-dev --profile sample-work --key-env SAMPLE_KEY")]
-    [InlineData("unlock --all")]
-    [InlineData("lock")]
     [InlineData("provision")]
     [InlineData("recover")]
     [InlineData("update --version 1.0.0 --force")]

@@ -1,0 +1,57 @@
+<Project>
+  <!-- Compiles early-hardening.c and links it into the static Linux broker. The object is built during publish, by the
+       same compiler that links the program, so a published broker always carries it. -->
+  <PropertyGroup>
+    <TdkdEarlyHardeningSource>$(MSBuildThisFileDirectory)early-hardening.c</TdkdEarlyHardeningSource>
+  </PropertyGroup>
+
+  <!-- An object file, not an archive: the linker would drop an archive member that nothing refers to, and with it the
+       constructor. Items are evaluated after every property, so StaticExecutable and IntermediateOutputPath, which the
+       SDK sets after this file is read, already have their final values here. Keep the path equal to
+       TdkdEarlyHardeningObject below. -->
+  <ItemGroup Condition="'$(StaticExecutable)' == 'true'">
+    <NativeLibrary Include="$(MSBuildProjectDirectory)/$(IntermediateOutputPath)native/early-hardening.o" />
+    <DirectPInvoke Include="tdkd-early" />
+  </ItemGroup>
+
+  <!-- Tells the managed startup check that the constructor is part of this program. Without the constant, a Linux
+       release build refuses to run. -->
+  <Target Name="DefineNativeHardening" BeforeTargets="CoreCompile" Condition="'$(StaticExecutable)' == 'true'">
+    <PropertyGroup>
+      <DefineConstants>$(DefineConstants);TDKD_NATIVE_HARDENING</DefineConstants>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="LocateEarlyHardeningObject">
+    <PropertyGroup>
+      <TdkdEarlyHardeningObject>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)native/early-hardening.o</TdkdEarlyHardeningObject>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="CompileEarlyHardening"
+          BeforeTargets="SetupOSSpecificProps;LinkNative"
+          DependsOnTargets="LocateEarlyHardeningObject"
+          Condition="'$(StaticExecutable)' == 'true'"
+          Inputs="$(TdkdEarlyHardeningSource);$(MSBuildThisFileFullPath)"
+          Outputs="$(TdkdEarlyHardeningObject)">
+    <PropertyGroup>
+      <TdkdNativeCompiler Condition="'$(TdkdNativeCompiler)' == ''">clang</TdkdNativeCompiler>
+      <TdkdNativeArchitecture Condition="$(RuntimeIdentifier.EndsWith('-x64'))">x86_64</TdkdNativeArchitecture>
+      <TdkdNativeArchitecture Condition="$(RuntimeIdentifier.EndsWith('-arm64'))">aarch64</TdkdNativeArchitecture>
+      <TdkdNativeDefines Condition="'$(Configuration)' == 'SecurityControl'">-DSECURITY_CONTROL</TdkdNativeDefines>
+    </PropertyGroup>
+    <Error Condition="'$(TdkdNativeArchitecture)' == ''"
+           Text="early-hardening.c is built for linux-musl-x64 and linux-musl-arm64 only, not for $(RuntimeIdentifier)." />
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(TdkdEarlyHardeningObject)'))" />
+    <Exec Command="&quot;$(TdkdNativeCompiler)&quot; --target=$(TdkdNativeArchitecture)-alpine-linux-musl -c -O2 -fPIE -fstack-protector-strong -Wall -Wextra -Werror $(TdkdNativeDefines) -o &quot;$(TdkdEarlyHardeningObject)&quot; &quot;$(TdkdEarlyHardeningSource)&quot;" />
+  </Target>
+
+  <!-- A static Linux broker without the object would start unprotected, so the link must not go on without it. -->
+  <Target Name="CheckEarlyHardening" BeforeTargets="LinkNative" DependsOnTargets="LocateEarlyHardeningObject;CompileEarlyHardening"
+          Condition="'$(PublishAot)' == 'true' and $(RuntimeIdentifier.StartsWith('linux-'))">
+    <Error Condition="'$(StaticExecutable)' != 'true'"
+           Text="The Linux broker is released only as a static program (linux-musl-x64 or linux-musl-arm64); $(RuntimeIdentifier) would run without its startup protection." />
+    <Error Condition="!Exists('$(TdkdEarlyHardeningObject)')"
+           Text="early-hardening.o was not built, so the broker would start unprotected." />
+  </Target>
+</Project>

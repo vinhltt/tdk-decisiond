@@ -1,7 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Key derivation is deliberately expensive; without optimization a debug build needs many times longer for it. -->
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="../Tdkd.Contracts/Tdkd.Contracts.csproj" />
     <PackageReference Include="BouncyCastle.Cryptography" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Passphrases/eff-large-wordlist.txt" LogicalName="eff-large-wordlist.txt" />
   </ItemGroup>
 
   <ItemGroup>
