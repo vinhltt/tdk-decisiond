@@ -1,9 +1,9 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography.X509Certificates;
-using Microsoft.Win32;
 using Tdkd.Broker.Daemon;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Upstream;
+using Tdkd.TestSupport.Windows;
 
 namespace Tdkd.Broker.Tests.Daemon;
 
@@ -68,7 +68,7 @@ public class SystemTrustRootsTests
             Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true", "Changes the certificates of the user, so it runs only on a CI runner");
         using var authority = new TestCertificateAuthority();
         using var certificate = X509Certificate2.CreateFromPem(authority.CertificatePem);
-        using var planted = PlantedRoot.Create(certificate);
+        using var planted = new UserTrustedRoot(certificate);
 
         var roots = SystemTrustRoots.Load();
 
@@ -83,34 +83,5 @@ public class SystemTrustRootsTests
         using var store = new X509Store(StoreName.Root, location);
         store.Open(OpenFlags.ReadOnly);
         return [.. store.Certificates.Select(root => root.Thumbprint)];
-    }
-
-    /// <summary>
-    /// An authority in the root store of the user. It is written where the policies of the user belong, because the usual way
-    /// opens a dialog.
-    /// </summary>
-    [SupportedOSPlatform("windows")]
-    private sealed class PlantedRoot(string key) : IDisposable
-    {
-        private const string Stores = @"Software\Microsoft\SystemCertificates";
-        private const string Policies = @"Software\Policies\Microsoft\SystemCertificates";
-
-        public static PlantedRoot Create(X509Certificate2 certificate)
-        {
-            // Another store of the user takes a certificate without a question and shows the form in which it is kept.
-            using var other = new X509Store(StoreName.TrustedPeople, StoreLocation.CurrentUser);
-            other.Open(OpenFlags.ReadWrite);
-            other.Add(certificate);
-            using var source = Registry.CurrentUser.OpenSubKey($@"{Stores}\TrustedPeople\Certificates\{certificate.Thumbprint}")!;
-            var root = new PlantedRoot($@"{Policies}\Root\Certificates\{certificate.Thumbprint}");
-            using var target = Registry.CurrentUser.CreateSubKey(root.Key);
-            target.SetValue("Blob", source.GetValue("Blob")!, RegistryValueKind.Binary);
-            other.Remove(certificate);
-            return root;
-        }
-
-        private string Key { get; } = key;
-
-        public void Dispose() => Registry.CurrentUser.DeleteSubKey(Key, throwOnMissingSubKey: false);
     }
 }

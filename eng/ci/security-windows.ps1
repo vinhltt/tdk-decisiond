@@ -22,7 +22,7 @@ Invoke-DotNet build tests/Tdkd.E2E.Tests -warnaserror
 # part of a release.
 $control = 'artifacts/security-control'
 foreach ($project in 'Tdkd.Client', 'Tdkd.Broker') {
-    Invoke-DotNet publish "src/$project" -c SecurityControl -r win-x64 -p:RestoreLockedMode=true -o $control
+    Invoke-DotNet publish "src/$project" -c SecurityControl -r win-x64 '-p:RestoreLockedMode=true' -o $control
 }
 
 # The other user cannot enter the folder with the checkout. The solution file marks the root of the copy.
