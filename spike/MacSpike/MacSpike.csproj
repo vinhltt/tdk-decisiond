@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>macspike</AssemblyName>
+    <RootNamespace>MacSpike</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <IsAotCompatible>true</IsAotCompatible>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The same setting as the product: no diagnostics socket. -->
+    <EventSourceSupport>false</EventSourceSupport>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+    <RestoreLockedMode>false</RestoreLockedMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- Product code under test. SocketPeer.cs of this project takes the place of the Linux one. -->
+    <Compile Include="../../src/Tdkd.Broker/Daemon/BrokerSocket.cs" Link="Product/BrokerSocket.cs" />
+    <Compile Include="../../src/Tdkd.Broker/Daemon/SystemTrustRoots.cs" Link="Product/SystemTrustRoots.cs" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('osx-'))">
+    <DefineConstants>$(DefineConstants);EARLY</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('osx-'))">
+    <NativeLibrary Include="$(MSBuildProjectDirectory)/$(IntermediateOutputPath)native/early.o" />
+    <DirectPInvoke Include="macspike-early" />
+    <!-- The old way to tell the loader that DYLD_ variables do not count, independent of the signature. -->
+    <LinkerArg Include="-Wl,-sectcreate,__RESTRICT,__restrict,/dev/null" Condition="'$(RestrictSegment)' == 'true'" />
+  </ItemGroup>
+
+  <Target Name="CompileEarly" BeforeTargets="SetupOSSpecificProps;LinkNative" Condition="$(RuntimeIdentifier.StartsWith('osx-'))">
+    <PropertyGroup>
+      <EarlyArchitecture>arm64</EarlyArchitecture>
+      <EarlyArchitecture Condition="$(RuntimeIdentifier.EndsWith('-x64'))">x86_64</EarlyArchitecture>
+    </PropertyGroup>
+    <MakeDir Directories="$(MSBuildProjectDirectory)/$(IntermediateOutputPath)native" />
+    <Exec Command="clang --target=$(EarlyArchitecture)-apple-macos12.0 -c -O2 -fstack-protector-strong -Wall -Wextra -Werror -o &quot;$(MSBuildProjectDirectory)/$(IntermediateOutputPath)native/early.o&quot; &quot;$(MSBuildProjectDirectory)/native/early.c&quot;" />
+  </Target>
+</Project>

@@ -1,0 +1,124 @@
+name: spike-macos-broker
+
+# Experiments for the macOS broker. This file exists only on its own branch and never reaches main.
+on:
+  push:
+    branches: [feat/macos-broker]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spike-macos-broker
+  cancel-in-progress: true
+
+jobs:
+  spike:
+    name: spike (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: osx-arm64, runner: macos-26 }
+          - { platform: osx-x64, runner: macos-26-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      TOOLS: /private/tmp/macspike/tools
+      TARGETS: /private/tmp/macspike/targets
+      WORK: /private/tmp/macspike/work
+      RESULTS: /private/tmp/macspike/results.txt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Create a user without administrator rights
+        run: eng/ci/create-standard-user.sh
+      - name: Compile the probes
+        run: spike/probes/compile.sh tools
+      - name: Record the machine
+        run: spike/probes/machine.sh
+      - name: Publish the experiment program
+        run: spike/probes/compile.sh program "${{ matrix.platform }}" "$TARGETS"
+      - name: Launcher, fork and spawn
+        if: "!cancelled()"
+        timeout-minutes: 8
+        run: spike/probes/launcher.sh 25
+      - name: Environment as others see it
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: spike/probes/environment.sh
+      - name: Memory, read as the same user
+        if: "!cancelled()"
+        timeout-minutes: 12
+        run: spike/probes/memory.sh own-user same plain+open plain runtime+open runtime restrict+open runtime-restrict
+      - name: Socket peers
+        if: "!cancelled()"
+        timeout-minutes: 3
+        run: spike/probes/peer.sh
+      - name: Prompt
+        if: "!cancelled()"
+        timeout-minutes: 6
+        run: |
+          mkdir -p "$WORK/prompt"
+          for options in "" "--launch=fork" "--launch=spawn"; do
+            python3 spike/probes/prompt.py "$TARGETS/runtime/macspike" "$WORK/prompt" $options | tee -a "$RESULTS"
+          done
+      - name: Core dumps
+        if: "!cancelled()"
+        timeout-minutes: 6
+        run: spike/probes/core-dump.sh
+      - name: Memory, read as root
+        if: "!cancelled()"
+        timeout-minutes: 8
+        run: spike/probes/memory.sh own-user root plain runtime+open runtime
+      - name: Memory of a user without administrator rights
+        if: "!cancelled()"
+        timeout-minutes: 6
+        run: spike/probes/memory.sh standard-user same plain+open runtime
+      - name: Start under a debugger
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: spike/probes/start-under-debugger.sh
+      - name: Service
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: spike/probes/service.sh
+      - name: Publish the product the way CI does
+        if: "!cancelled()"
+        timeout-minutes: 10
+        run: eng/ci/publish.sh "${{ matrix.platform }}"
+      - name: Publish the experiment program with a restrict segment
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: spike/probes/compile.sh program "${{ matrix.platform }}" "$TARGETS" segment
+      - name: Injection
+        if: "!cancelled()"
+        timeout-minutes: 4
+        run: spike/probes/injection.sh "artifacts/${{ matrix.platform }}"
+      - name: Intel program on Apple silicon
+        if: "!cancelled() && matrix.platform == 'osx-arm64'"
+        timeout-minutes: 6
+        run: |
+          rm -rf spike/MacSpike/obj spike/MacSpike/bin
+          spike/probes/compile.sh program osx-x64 /private/tmp/macspike/targets-x64
+          TARGETS=/private/tmp/macspike/targets-x64 spike/probes/rosetta.sh
+      - name: Gatekeeper
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: spike/probes/gatekeeper.sh "artifacts/${{ matrix.platform }}"
+      - name: All results
+        if: always()
+        run: spike/probes/verdict.sh machine layout launcher environment window memory peer path prompt core debugger-start service injection gatekeeper
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: spike-results-${{ matrix.platform }}
+          path: /private/tmp/macspike/results.txt
+          retention-days: 14
