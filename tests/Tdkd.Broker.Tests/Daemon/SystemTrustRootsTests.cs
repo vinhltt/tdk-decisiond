@@ -1,6 +1,9 @@
+using System.Runtime.Versioning;
+using System.Security.Cryptography.X509Certificates;
 using Tdkd.Broker.Daemon;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Upstream;
+using Tdkd.TestSupport.Windows;
 
 namespace Tdkd.Broker.Tests.Daemon;
 
@@ -51,5 +54,34 @@ public class SystemTrustRootsTests
         Assert.SkipUnless(SystemTrustRoots.BundlePaths.Any(File.Exists), "No certificate bundle is installed");
 
         Assert.NotEmpty(SystemTrustRoots.Load());
+    }
+
+    /// <summary>
+    /// A program of the user can add an authority for that user, and answer the question of Windows about it by itself.
+    /// </summary>
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void On_Windows_an_authority_that_only_the_user_trusts_is_not_used()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
+        Assert.SkipUnless(
+            Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true", "Changes the certificates of the user, so it runs only on a CI runner");
+        using var authority = new TestCertificateAuthority();
+        using var certificate = X509Certificate2.CreateFromPem(authority.CertificatePem);
+        using var planted = new UserTrustedRoot(certificate);
+
+        var roots = SystemTrustRoots.Load();
+
+        Assert.NotEmpty(roots);
+        Assert.Contains(certificate.Thumbprint, ThumbprintsIn(StoreLocation.CurrentUser));
+        Assert.DoesNotContain(certificate.Thumbprint, roots.Select(root => root.Thumbprint));
+        Assert.Equal(ThumbprintsIn(StoreLocation.LocalMachine).Order(), roots.Select(root => root.Thumbprint).Order());
+    }
+
+    private static IReadOnlyList<string> ThumbprintsIn(StoreLocation location)
+    {
+        using var store = new X509Store(StoreName.Root, location);
+        store.Open(OpenFlags.ReadOnly);
+        return [.. store.Certificates.Select(root => root.Thumbprint)];
     }
 }

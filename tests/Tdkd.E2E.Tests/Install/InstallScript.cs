@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using Tdkd.TestSupport;
 
@@ -26,6 +27,14 @@ internal sealed partial class InstallScript
     }
 
     public static InstallScript Downloaded(string text) => new(text);
+
+    /// <summary>A copy that takes another folder for Program Files, so that a test may choose who can change it.</summary>
+    public InstallScript WithProgramFilesAt(string folder)
+    {
+        const string question = "[Environment]::GetFolderPath('ProgramFiles')";
+        Assert.Equal(2, Text.Split(question).Length);
+        return new InstallScript(Text.Replace(question, $"'{folder}'"));
+    }
 
     public InstallScript CutAfter(int length) => new(Text[..length]);
 
@@ -99,19 +108,22 @@ internal sealed partial class InstallScript
 internal sealed class InstallUser : IDisposable
 {
     private readonly TemporaryDirectory _directory = new();
-    private readonly UserPath? _path = OperatingSystem.IsWindows() ? new UserPath() : null;
+    private readonly StoredPath? _path = OperatingSystem.IsWindows() ? StoredPath.OfUser() : null;
 
     public InstallUser()
     {
         Home = Directory.CreateDirectory(_directory.PathOf("home")).FullName;
         InstallFolder = OperatingSystem.IsWindows()
-            ? Path.Combine(Home, "tdkd", "bin")
-            : Path.Combine(Home, ".local", "bin");
+            ? System.IO.Path.Combine(Home, "tdkd", "bin")
+            : System.IO.Path.Combine(Home, ".local", "bin");
     }
 
     public string Home { get; }
 
     public string InstallFolder { get; }
+
+    [SupportedOSPlatform("windows")]
+    public StoredPath Path => _path!;
 
     public string Client => ProgramPath("tdkd");
 
@@ -138,5 +150,5 @@ internal sealed class InstallUser : IDisposable
     }
 
     private string ProgramPath(string name) =>
-        Path.Combine(InstallFolder, OperatingSystem.IsWindows() ? $"{name}.exe" : name);
+        System.IO.Path.Combine(InstallFolder, OperatingSystem.IsWindows() ? $"{name}.exe" : name);
 }

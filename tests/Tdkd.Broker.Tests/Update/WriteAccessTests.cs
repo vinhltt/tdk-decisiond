@@ -93,6 +93,67 @@ public sealed class WriteAccessTests : IDisposable
         Assert.Equal(ExitCodes.UnsafeEnvironment, refusal.ExitCode);
     }
 
+    /// <summary>The owner may give every right to anyone, so a stranger as the owner is as bad as a stranger who may write.</summary>
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public async Task A_folder_that_belongs_to_somebody_else_is_refused_on_Windows()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
+        Assert.SkipUnless(Environment.IsPrivilegedProcess, "Only an administrator can give a folder to another account");
+        var folder = Directory.CreateDirectory(_directory.PathOf("bin")).FullName;
+        WriteAccess.RequireExclusive(folder);
+
+        var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+        var changed = await ProcessRunner.RunAsync("icacls", [folder, "/setowner", $"*{users}"]);
+        Assert.True(changed.ExitCode == 0, changed.StandardOutput + changed.StandardError);
+
+        Assert.Throws<CommandException>(() => WriteAccess.RequireExclusive(folder));
+        Assert.Throws<CommandException>(() => WriteAccess.RequireAdministratorsOnly(folder));
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void Only_administrators_can_change_a_program_of_the_system()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
+
+        WriteAccess.RequireAdministratorsOnly(Environment.SystemDirectory);
+        WriteAccess.RequireAdministratorsOnly(Path.Combine(Environment.SystemDirectory, "cmd.exe"));
+        WriteAccess.RequireAdministratorsOnly(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
+    }
+
+    /// <summary>The user is an administrator on the build server, but programs run without those rights on other machines.</summary>
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void A_folder_of_the_user_is_not_only_for_administrators()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
+        var folder = Directory.CreateDirectory(_directory.PathOf("bin")).FullName;
+        WriteAccess.RequireExclusive(folder);
+
+        var refusal = Assert.Throws<CommandException>(() => WriteAccess.RequireAdministratorsOnly(folder));
+
+        Assert.Equal(ExitCodes.UnsafeEnvironment, refusal.ExitCode);
+        Assert.Contains(folder, refusal.Message);
+    }
+
+    /// <summary>Whoever may delete a folder can put another one in its place, however well its content is protected.</summary>
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void A_protected_folder_below_one_of_the_user_is_refused()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
+        Assert.SkipUnless(Environment.IsPrivilegedProcess, "Only an administrator can create such a folder");
+        var folder = _directory.PathOf("bin");
+        var security = new DirectorySecurity();
+        security.SetSecurityDescriptorSddlForm("O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)");
+        FileSystemAclExtensions.CreateDirectory(security, folder);
+
+        var refusal = Assert.Throws<CommandException>(() => WriteAccess.RequireAdministratorsOnly(folder));
+
+        Assert.Contains($"can change {_directory.Root}", refusal.Message);
+    }
+
     private static void LetOthersWrite(string folder)
     {
         if (!OperatingSystem.IsWindows())

@@ -14,6 +14,12 @@ internal static class InstallSmoke
     /// <summary>Set by <c>eng/ci/post-release-smoke.sh</c>: the test installs the newest real release.</summary>
     public static void RequirePublishedRelease() => Require("TDKD_TEST_PUBLISHED_RELEASE");
 
+    /// <summary>
+    /// Set by <c>eng/ci/install-smoke.ps1</c> on a CI runner: the test installs into Program Files and changes the PATH of the
+    /// computer, and puts both back.
+    /// </summary>
+    public static void RequireSystemInstall() => Require("TDKD_TEST_SYSTEM_INSTALL");
+
     private static void Require(string variable) =>
         Assert.SkipUnless(Environment.GetEnvironmentVariable(variable) == "1", $"Runs only with {variable}=1");
 }

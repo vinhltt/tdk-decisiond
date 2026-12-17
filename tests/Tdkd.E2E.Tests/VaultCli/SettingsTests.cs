@@ -13,7 +13,7 @@ public class SettingsTests
     public async Task A_key_is_recognized_by_its_hint_and_by_typing_it_again()
     {
         await using var upstream = await SystemOne.StartAsync();
-        await using var user = new BrokerSandbox();
+        await using var user = new BrokerSandbox(neverUnlocks: true);
         var key = await user.SetUpWithEndpointAsync(upstream.Origin);
         var other = await user.AddEndpointAsync(BrokerSandbox.Profile, SecondEndpoint, upstream.Origin);
 
@@ -21,8 +21,10 @@ public class SettingsTests
         var same = await CompareAsync(user, user.FileWith(key));
         var different = await CompareAsync(user, user.FileWith(other));
 
-        Assert.Contains($"sk-sample-\u2026{key.Value[^4..]}", list.StandardOutput);
-        Assert.Contains($"sk-sample-\u2026{other.Value[^4..]}", list.StandardOutput);
+        // What Windows writes to a file uses the code page of the console, which may lack this character.
+        var hidden = OperatingSystem.IsWindows() ? "" : "sk-sample-\u2026";
+        Assert.Contains($"{hidden}{key.Value[^4..]}", list.StandardOutput);
+        Assert.Contains($"{hidden}{other.Value[^4..]}", list.StandardOutput);
         Assert.Contains("The keys match.", same.StandardOutput);
         Assert.Contains("The keys do not match.", different.StandardOutput);
 

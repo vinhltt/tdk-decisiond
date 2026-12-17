@@ -21,12 +21,18 @@ internal static class Requirements
     }
 
     /// <summary>The reference program for age files. The job that exchanges files with it sets a variable of its own.</summary>
-    public static void Age()
-    {
-        Linux();
+    public static void Age() =>
         Assert.SkipUnless(
             Find("age") is not null || Environment.GetEnvironmentVariable("TDKD_REQUIRE_AGE") == "1",
             "The age program is not installed");
+
+    /// <summary>
+    /// An administrator may open every process, so only a user without those rights can show that the broker refuses.
+    /// </summary>
+    public static void StandardWindowsUser()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
+        Need(!Environment.IsPrivilegedProcess, "Needs a user without administrator rights");
     }
 
     public static void Need(bool isMet, string requirement)
@@ -36,6 +42,6 @@ internal static class Requirements
     }
 
     private static string? Find(string name) => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
-        .Select(folder => Path.Combine(folder, name))
+        .Select(folder => Path.Combine(folder, OperatingSystem.IsWindows() ? $"{name}.exe" : name))
         .FirstOrDefault(File.Exists);
 }

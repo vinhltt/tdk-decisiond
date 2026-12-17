@@ -13,11 +13,24 @@ namespace Tdkd.Broker.Update;
 /// </summary>
 internal static class WriteAccess
 {
+    /// <summary>The service of Windows that owns the system folders.</summary>
+    private const string TrustedInstaller = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
+
+    /// <summary>Enough to put something else in the place of a folder, or to get such a right.</summary>
+    [SupportedOSPlatform("windows")]
+    private const FileSystemRights Replacement =
+        FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.ChangePermissions
+        | FileSystemRights.TakeOwnership | (FileSystemRights)0x10000000; // GENERIC_ALL
+
+    [SupportedOSPlatform("windows")]
+    private const FileSystemRights AnyChange =
+        Replacement | FileSystemRights.WriteData | FileSystemRights.AppendData | (FileSystemRights)0x40000000; // GENERIC_WRITE
+
     /// <exception cref="CommandException">Someone else can change the file or folder.</exception>
     public static void RequireExclusive(string path)
     {
         var othersCanWrite = OperatingSystem.IsWindows()
-            ? OthersCanWriteWindows(path)
+            ? OthersCanWriteWindows(path, CurrentUserAndAdministrators(), AnyChange)
             : OthersCanWrite(UnixFile.Read(path), UnixFile.CurrentUser, ReadLines("/etc/passwd"), ReadLines("/etc/group"));
         if (othersCanWrite)
         {
@@ -81,32 +94,62 @@ internal static class WriteAccess
         }
     }
 
+    /// <summary>
+    /// For a program that the system starts with more rights than the user has. The user who asks is not trusted here, because
+    /// the other programs of that user have the same rights.
+    /// </summary>
+    /// <exception cref="CommandException">
+    /// Someone who is no administrator can change the file or folder, or put something else in its place.
+    /// </exception>
     [SupportedOSPlatform("windows")]
-    private static bool OthersCanWriteWindows(string path)
+    public static void RequireAdministratorsOnly(string path)
     {
-        const FileSystemRights genericWrite = (FileSystemRights)0x40000000;
-        const FileSystemRights genericAll = (FileSystemRights)0x10000000;
-        const FileSystemRights changes =
-            FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.Delete
-            | FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.ChangePermissions
-            | FileSystemRights.TakeOwnership | genericWrite | genericAll;
+        var trusted = Administrators();
+        var changeable = OthersCanWriteWindows(path, trusted, AnyChange) ? path : null;
 
+        // New files above it do no harm, and every user may create some in the root of the drive.
+        for (var parent = Path.GetDirectoryName(path); changeable is null && parent is not null; parent = Path.GetDirectoryName(parent))
+        {
+            changeable = OthersCanWriteWindows(parent, trusted, Replacement) ? parent : null;
+        }
+
+        if (changeable is not null)
+        {
+            throw new CommandException(
+                $"Users who are no administrators can change {changeable}, so they could replace {path}. Nothing was changed.",
+                ExitCodes.UnsafeEnvironment);
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static SecurityIdentifier[] Administrators() =>
+    [
+        new(WellKnownSidType.LocalSystemSid, null),
+        new(WellKnownSidType.BuiltinAdministratorsSid, null),
+        new(TrustedInstaller),
+    ];
+
+    [SupportedOSPlatform("windows")]
+    private static SecurityIdentifier[] CurrentUserAndAdministrators()
+    {
         using var identity = WindowsIdentity.GetCurrent();
-        SecurityIdentifier[] trusted =
-        [
-            identity.User!,
-            new(WellKnownSidType.LocalSystemSid, null),
-            new(WellKnownSidType.BuiltinAdministratorsSid, null),
-            new("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"), // TrustedInstaller
-        ];
+        return [identity.User!, .. Administrators()];
+    }
+
+    /// <summary>The owner counts as well, because the owner may give every right to anyone.</summary>
+    [SupportedOSPlatform("windows")]
+    private static bool OthersCanWriteWindows(string path, SecurityIdentifier[] trusted, FileSystemRights changes)
+    {
+        const AccessControlSections sections = AccessControlSections.Access | AccessControlSections.Owner;
         FileSystemSecurity security = Directory.Exists(path)
-            ? new DirectoryInfo(path).GetAccessControl(AccessControlSections.Access)
-            : new FileInfo(path).GetAccessControl(AccessControlSections.Access);
-        return security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier))
-            .Cast<FileSystemAccessRule>()
-            .Any(rule => rule.AccessControlType == AccessControlType.Allow
-                && !rule.PropagationFlags.HasFlag(PropagationFlags.InheritOnly)
-                && (rule.FileSystemRights & changes) != 0
-                && !trusted.Contains(rule.IdentityReference));
+            ? new DirectoryInfo(path).GetAccessControl(sections)
+            : new FileInfo(path).GetAccessControl(sections);
+        return !trusted.Contains(security.GetOwner(typeof(SecurityIdentifier)))
+            || security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier))
+                .Cast<FileSystemAccessRule>()
+                .Any(rule => rule.AccessControlType == AccessControlType.Allow
+                    && !rule.PropagationFlags.HasFlag(PropagationFlags.InheritOnly)
+                    && (rule.FileSystemRights & changes) != 0
+                    && !trusted.Contains(rule.IdentityReference));
     }
 }

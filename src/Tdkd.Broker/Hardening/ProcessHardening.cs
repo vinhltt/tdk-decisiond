@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Tdkd.Broker.Hardening.Windows;
 using Tdkd.Contracts;
 
 namespace Tdkd.Broker.Hardening;
@@ -7,23 +8,30 @@ namespace Tdkd.Broker.Hardening;
 /// <summary>Protects the process before any command runs.</summary>
 /// <remarks>
 /// On Linux the protection itself happens earlier, in the constructor of <c>Native/early-hardening.c</c>, which is linked
-/// into the static program. This class checks that it took effect and stops the process when it did not. The only way to
-/// build a broker without these checks is the SecurityControl configuration, which exists as the negative control of the
-/// security tests; nothing at run time turns them off.
+/// into the static program. On Windows the process starts itself again in a protected one; see
+/// <see cref="WindowsLauncher"/>. This class checks that the protection took effect and stops the process when it did not. The
+/// only way to build a broker without these checks is the SecurityControl configuration, which exists as the negative control
+/// of the security tests; nothing at run time turns them off.
 /// </remarks>
 internal static partial class ProcessHardening
 {
-    /// <summary>
-    /// First call in <c>Main</c>, before arguments are parsed and before any secret can exist. Ends the process with
-    /// <see cref="ExitCodes.UnsafeEnvironment"/> when the process is not protected.
-    /// </summary>
-    public static void ApplyAtStartup()
+    /// <summary>First call in <c>Main</c>, before arguments are parsed and before any secret can exist.</summary>
+    /// <returns>
+    /// Null when the command can run. Otherwise the exit code of this process: <see cref="ExitCodes.UnsafeEnvironment"/> when
+    /// it is not protected, or on Windows the result of the protected process that ran the command.
+    /// </returns>
+    public static int? ApplyAtStartup(IReadOnlyList<string> arguments)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            return WindowsStartup.Run(arguments);
+        }
+
 #if !SECURITY_CONTROL
-        // Windows and macOS get their own protection; this build has none for them yet.
+        // macOS gets its own protection; this build has none for it yet.
         if (!OperatingSystem.IsLinux())
         {
-            return;
+            return null;
         }
 
         try
@@ -33,9 +41,10 @@ internal static partial class ProcessHardening
         catch (UnsafeEnvironmentException exception)
         {
             Console.Error.WriteLine($"tdkd-broker: {exception.Message}");
-            Environment.Exit(ExitCodes.UnsafeEnvironment);
+            return ExitCodes.UnsafeEnvironment;
         }
 #endif
+        return null;
     }
 
     /// <summary>Compares the state of the process with what the broker needs before it may hold a key.</summary>
@@ -79,7 +88,9 @@ internal static partial class ProcessHardening
                 "--key-env names a variable no key may come from; loader, runtime, TLS and proxy settings are refused");
         }
 
-        var unexpected = EnvironmentPolicy.UnexpectedNames(variableNames, keyVariables);
+        var unexpected = OperatingSystem.IsWindows()
+            ? WindowsEnvironment.UnexpectedNames(variableNames, keyVariables)
+            : EnvironmentPolicy.UnexpectedNames(variableNames, keyVariables);
         if (unexpected.Count > 0)
         {
             throw new UnsafeEnvironmentException(

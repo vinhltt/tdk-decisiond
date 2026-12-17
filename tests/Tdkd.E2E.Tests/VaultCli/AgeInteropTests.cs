@@ -15,7 +15,7 @@ public class AgeInteropTests
     public async Task Age_opens_the_vault_with_the_recovery_key()
     {
         Requirements.Age();
-        await using var user = new BrokerSandbox();
+        await using var user = new BrokerSandbox(neverUnlocks: true);
         var secrets = await user.SetUpWithGeneratedSecretsAsync();
         var key = await AddKeyAsync(user, user.FileWith(secrets.Passphrase));
 
@@ -29,7 +29,7 @@ public class AgeInteropTests
     public async Task Age_opens_the_vault_with_the_passphrase()
     {
         Requirements.Age();
-        await using var user = new BrokerSandbox();
+        await using var user = new BrokerSandbox(neverUnlocks: true);
         var secrets = await user.SetUpWithGeneratedSecretsAsync();
         var key = await AddKeyAsync(user, user.FileWith(secrets.Passphrase));
         var identity = user.TestFile("identity");

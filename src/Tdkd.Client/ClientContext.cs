@@ -49,7 +49,7 @@ internal sealed record ClientContext
     {
         if (OperatingSystem.IsWindows())
         {
-            return (new NamedPipeTransport(), new WindowsHostInspector());
+            return (NamedPipeTransport.ForThisUser(), new WindowsHostInspector());
         }
 
         var system = new UnixSystem();

@@ -42,12 +42,12 @@ public sealed class WindowsInstallScriptTests : IAsyncLifetime
     [InlineData("powershell")]
     public async Task The_folder_is_added_once_to_the_path_and_other_entries_stay_as_they_are(string shell)
     {
-        UserPath.Set(@"%SAMPLE_FOLDER%\bin;C:\sample;");
+        _user.Path.Set(@"%SAMPLE_FOLDER%\bin;C:\sample;");
 
         await InstallAsync(shell);
         await InstallAsync(shell);
 
-        Assert.Equal([@"%SAMPLE_FOLDER%\bin", @"C:\sample", _user.InstallFolder], UserPath.Entries);
+        Assert.Equal([@"%SAMPLE_FOLDER%\bin", @"C:\sample", _user.InstallFolder], _user.Path.Entries);
     }
 
     [Theory]
