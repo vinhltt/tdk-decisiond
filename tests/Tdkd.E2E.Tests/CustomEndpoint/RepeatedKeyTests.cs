@@ -57,41 +57,63 @@ public class RepeatedKeyTests
         Assert.Contains(key.Value[^4..], answer.StandardError);
     }
 
-    [Theory(Skip = "The broker looks for the key only in the plain body. Forwarder passes Content-Type and Retry-After on "
-        + "without a check, and it does not decompress a body that the upstream compressed.")]
-    [InlineData("in Content-Type")]
-    [InlineData("in Retry-After")]
-    [InlineData("in a compressed body")]
-    public async Task The_key_is_withheld_outside_a_plain_body_too(string place)
+    [Theory]
+    [InlineData(400, "Content-Type", "application/json; sample={key}")]
+    [InlineData(400, "Content-Type", "sample/{key}")]
+    [InlineData(429, "Retry-After", "{key}")]
+    [InlineData(400, "X-Sample", "{key}")]
+    public async Task A_header_with_the_key_in_it_is_not_passed_on(int upstreamStatus, string name, string value)
     {
         await using var upstream = await FakeUpstream.StartAsync();
         await using var user = new BrokerSandbox();
         var key = await user.SetUpWithEndpointAsync(upstream.Origin);
         await user.UnlockAsync();
-        upstream.Respond = request => AnswerWith(request.Headers["Authorization"]["Bearer ".Length..], place);
+        upstream.Respond = request => new FakeResponse(upstreamStatus, "{}")
+        {
+            Headers = new Dictionary<string, string> { [name] = value.Replace("{key}", KeyIn(request), StringComparison.Ordinal) },
+        };
 
         var (status, headers, body) = await ForwardWithHeadersAsync(user.SocketPath);
 
-        Assert.False(key.IsIn(headers), "The caller received the key in a header");
-        Assert.False(key.IsIn(body), "The caller received the key in the body");
-        Assert.Equal(502, status);
+        Assert.False(LeakScan.IsIn(key, Encoding.UTF8.GetBytes(headers)), "The caller received the key in a header");
+        Assert.Equal((upstreamStatus, "{}"), (status, Encoding.UTF8.GetString(body)));
     }
 
-    private static FakeResponse AnswerWith(string key, string place) => place switch
+    [Theory]
+    [InlineData("compressed")]
+    [InlineData("compressed without saying so")]
+    [InlineData("UTF-16")]
+    [InlineData("UTF-16, high byte first")]
+    public async Task An_answer_the_broker_cannot_read_is_withheld(string form)
     {
-        "in Content-Type" => new FakeResponse(400, "{}")
+        await using var upstream = await FakeUpstream.StartAsync();
+        await using var user = new BrokerSandbox();
+        var key = await user.SetUpWithEndpointAsync(upstream.Origin);
+        await user.UnlockAsync();
+        upstream.Respond = request => new FakeResponse(400, "")
         {
-            Headers = new Dictionary<string, string> { ["Content-Type"] = $"application/json; sample={key}" },
-        },
-        "in Retry-After" => new FakeResponse(429, "{}")
-        {
-            Headers = new Dictionary<string, string> { ["Retry-After"] = key },
-        },
-        _ => new FakeResponse(400, "")
-        {
-            Headers = new Dictionary<string, string> { ["Content-Encoding"] = "gzip" },
-            BinaryBody = Compress(ErrorBody($"You sent {key}")),
-        },
+            Headers = form == "compressed" ? new Dictionary<string, string> { ["Content-Encoding"] = "gzip" } : [],
+            BinaryBody = Encode(ErrorBody($"You sent {KeyIn(request)}"), form),
+        };
+
+        var (status, _, body) = await ForwardWithHeadersAsync(user.SocketPath);
+        var answer = await user.AskAsync();
+
+        Assert.False(LeakScan.IsIn(key, body), "The caller received the key in the body");
+        Assert.Equal(502, status);
+        Assert.Contains(BrokerErrorCodes.UpstreamResponseWithheld, Encoding.UTF8.GetString(body));
+        Assert.Equal(ExitCodes.UpstreamFailed, answer.ExitCode);
+        Assert.Contains(BrokerErrorCodes.UpstreamResponseWithheld, answer.StandardError);
+        user.AssertNothingLeaked(key);
+    }
+
+    private static string KeyIn(RecordedRequest request) => request.Headers["Authorization"]["Bearer ".Length..];
+
+    private static byte[] Encode(string text, string form) => form switch
+    {
+        "UTF-16" => Encoding.Unicode.GetBytes(text),
+        "UTF-16, high byte first" => Encoding.BigEndianUnicode.GetBytes(text),
+        _ => Compress(text),
     };
 
     /// <summary>Forwards one request as any program of the user can, and returns the body decompressed if that is possible.</summary>

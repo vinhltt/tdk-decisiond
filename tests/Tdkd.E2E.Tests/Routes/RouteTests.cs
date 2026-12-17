@@ -8,7 +8,8 @@ namespace Tdkd.E2E.Tests.Routes;
 /// <summary>A program that speaks to the broker directly tries to send the key somewhere else.</summary>
 public class RouteTests
 {
-    private static readonly string[] HeadersOfTheBroker = ["Host", "Authorization", "User-Agent", "Content-Type", "Content-Length"];
+    private static readonly string[] HeadersOfTheBroker =
+        ["Host", "Authorization", "User-Agent", "Accept-Encoding", "Content-Type", "Content-Length"];
 
     [Fact]
     public async Task Only_the_exact_method_and_path_reach_the_upstream()
@@ -73,6 +74,7 @@ public class RouteTests
         var request = Assert.Single(upstream.Requests);
         Assert.Empty(request.Headers.Keys.Except(HeadersOfTheBroker, StringComparer.OrdinalIgnoreCase));
         Assert.Equal($"Bearer {key.Value}", request.Headers["Authorization"]);
+        Assert.Equal("identity", request.Headers["Accept-Encoding"]);
         Assert.Equal(new Uri(upstream.Origin).Authority, request.Headers["Host"]);
     }
 
