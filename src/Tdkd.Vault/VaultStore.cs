@@ -38,7 +38,28 @@ public sealed class VaultStore : IVaultStore
         _workFactor = workFactor;
     }
 
-    public bool Exists => File.Exists(_files.VaultFile);
+    public bool Exists
+    {
+        get
+        {
+            if (File.Exists(_files.VaultFile))
+            {
+                return true;
+            }
+
+            // On Windows the name is missing for a moment while another process replaces the file, so only an answer under
+            // the lock counts. Without a lock file there never was a vault, and asking must not create anything.
+            if (!File.Exists(_files.LockFile))
+            {
+                return false;
+            }
+
+            using (_files.Lock())
+            {
+                return File.Exists(_files.VaultFile);
+            }
+        }
+    }
 
     public NewVault Create(ReadOnlySpan<byte> passphrase, bool withRecovery)
     {
@@ -108,7 +129,7 @@ public sealed class VaultStore : IVaultStore
         catch
         {
             session.Dispose();
-            if (wrappedIdentity is not null && !Exists)
+            if (wrappedIdentity is not null && !File.Exists(_files.VaultFile))
             {
                 File.Delete(_files.IdentityFile); // It opens nothing and would stand in the way of the next attempt.
             }

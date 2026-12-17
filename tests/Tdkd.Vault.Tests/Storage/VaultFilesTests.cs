@@ -80,6 +80,33 @@ public sealed class VaultFilesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_vault_is_not_missing_while_another_process_replaces_its_file()
+    {
+        _sandbox.CreateVault();
+        var aside = Files.VaultFile + ".aside";
+        Task<bool> exists;
+        Task<string[]> names;
+        using (Files.Lock())
+        {
+            // What replacing a file looks like from outside on Windows, only longer.
+            File.Move(Files.VaultFile, aside);
+            exists = Task.Run(() => _sandbox.Store.Exists, TestContext.Current.CancellationToken);
+            names = Task.Run(
+                () =>
+                {
+                    using var session = _sandbox.Store.Open(Passphrase);
+                    return NamesOf(session).ToArray();
+                },
+                TestContext.Current.CancellationToken);
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+            File.Move(aside, Files.VaultFile);
+        }
+
+        Assert.True(await exists);
+        Assert.Equal(["sample-dev"], await names);
+    }
+
+    [Fact]
     public async Task Processes_that_save_at_the_same_time_lose_nothing()
     {
         string[] writers = ["sample-a", "sample-b", "sample-c"];
