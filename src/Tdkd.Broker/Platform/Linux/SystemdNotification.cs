@@ -16,10 +16,12 @@ internal static class SystemdNotification
     private const string AddressVariable = "NOTIFY_SOCKET";
 
     /// <exception cref="CommandException">systemd cannot be told, so it would stop the service after a while.</exception>
-    public static void Ready()
+    public static void Ready() => Ready(Environment.GetEnvironmentVariable(AddressVariable));
+
+    internal static void Ready(string? address)
     {
         // An address that starts with "@" is a name that has no file; the kernel wants a zero byte there.
-        if (Environment.GetEnvironmentVariable(AddressVariable) is not { Length: > 1 } address || address[0] is not ('/' or '@'))
+        if (address is not { Length: > 1 } || address[0] is not ('/' or '@'))
         {
             throw new CommandException("systemd did not say where it waits for the service", ExitCodes.InternalError);
         }

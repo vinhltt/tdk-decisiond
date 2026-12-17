@@ -225,7 +225,10 @@ internal sealed class SystemdServiceManager : IServiceManager
             return null;
         }
 
-        var encrypted = SystemProgram.Run(SystemdCreds, ["encrypt", $"--name={SystemdUnit.CredentialName}", "-", "-"], identity);
+        // Bound to the security chip itself and to no measurement of the system. Some versions would otherwise bind it to the
+        // state of Secure Boot, and the next firmware update would lose the vault.
+        var encrypted = SystemProgram.Run(
+            SystemdCreds, ["encrypt", $"--name={SystemdUnit.CredentialName}", "--tpm2-pcrs=", "-", "-"], identity);
         if (!encrypted.Succeeded || encrypted.Output.Length == 0)
         {
             return null;

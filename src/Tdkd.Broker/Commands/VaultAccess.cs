@@ -58,6 +58,12 @@ internal sealed class VaultAccess : IDisposable
             }
 
             Create(environment, service);
+            if (service.ReadState().Identity == IdentityProtection.FilePermissions)
+            {
+                terminal.WriteParagraph(
+                    "This machine cannot encrypt what opens the vault of the service, so it is in a file that only the service "
+                    + "and an administrator can read. A copy of the disk would open the vault.");
+            }
         }
 
         return OpenServices(environment, service, acceptOlder);

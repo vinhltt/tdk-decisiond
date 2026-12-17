@@ -1,0 +1,317 @@
+using Tdkd.Broker.Commands;
+using Tdkd.Broker.Platform;
+using Tdkd.Contracts;
+using Tdkd.Contracts.Upstream;
+using Tdkd.Vault.Payload;
+
+namespace Tdkd.Broker.Tests.Commands;
+
+/// <summary>Commands for the broker service and its vault, on a system that only pretends to have one.</summary>
+public sealed class ServiceCommandTests : IDisposable
+{
+    private const string OpenRouter = ProviderNames.OpenRouter;
+
+    private readonly CommandWorld _world = new();
+
+    /// <summary>Not "profile add", which creates the vault, and not what the service does not offer.</summary>
+    public static TheoryData<string> CommandsThatNeedAVault { get; } =
+    [
+        .. VaultProtectionTests.CommandsThatOpenTheVault.Select(row => row.Data).Where(commandLine =>
+            commandLine is not "vault change-passphrase" && !commandLine.StartsWith("profile add ", StringComparison.Ordinal)
+                && !commandLine.Contains("--source env", StringComparison.Ordinal)),
+    ];
+
+    public void Dispose() => _world.Dispose();
+
+    [Fact]
+    public async Task The_first_key_creates_the_vault_and_the_profile_and_starts_the_service()
+    {
+        _world.Service.Installed();
+        var key = _world.NewSecret();
+
+        var result = await ProvisionAsync(new UserAtTerminal().Types($"Key for {OpenRouter}", key));
+
+        Assert.Equal((ExitCodes.Success, ""), (result.ExitCode, result.Error));
+        Assert.Equal(["store identity", "restart"], _world.Service.Actions);
+        Assert.Contains("The broker service was started again", result.Output);
+        Assert.Contains($"tdkd-broker profile set-default {CommandWorld.Profile}", result.Output);
+        Assert.Contains($"sudo tdkd-broker profile set-provider {CommandWorld.Profile} <name> --service", result.Output);
+        Assert.DoesNotContain("unlock", result.Output);
+        Assert.True(_world.Service.Read(payload =>
+            payload.FindProfile(CommandWorld.Profile)!.FindBinding(OpenRouter)!.Key is StoredKey stored
+            && stored.Value.Span.SequenceEqual(key.Bytes)));
+        Assert.Null(_world.Service.Read(payload => payload.RecoveryRecipient));
+    }
+
+    [Fact]
+    public async Task The_next_key_goes_into_the_same_vault()
+    {
+        _world.Service.Installed();
+        await ProvisionAsync(new UserAtTerminal().Types($"Key for {OpenRouter}", _world.NewSecret()));
+        _world.Service.Actions.Clear();
+
+        var result = await _world.RunAsync(
+            new UserAtTerminal().Types("Key for openai", _world.NewSecret()),
+            "provision", "--profile", CommandWorld.Profile, "--provider", "openai");
+
+        Assert.Equal(ExitCodes.Success, result.ExitCode);
+        Assert.Equal(["restart"], _world.Service.Actions);
+        Assert.Equal(
+            [OpenRouter, "openai"],
+            _world.Service.Read(payload => payload.Profiles.Single().Bindings.Select(binding => binding.Name).ToList()));
+    }
+
+    [Fact]
+    public async Task Provisioning_leaves_the_vault_and_the_settings_of_the_administrator_alone()
+    {
+        _world.Service.Installed();
+
+        await ProvisionAsync(new UserAtTerminal().Types($"Key for {OpenRouter}", _world.NewSecret()));
+
+        Assert.False(File.Exists(_world.VaultFile));
+        Assert.False(File.Exists(_world.Paths.ConfigFile));
+    }
+
+    [Fact]
+    public async Task A_canceled_prompt_stores_nothing_and_the_next_try_works()
+    {
+        _world.Service.Installed();
+
+        var canceled = await ProvisionAsync(new UserAtTerminal().LeavesAt($"Key for {OpenRouter}", isHidden: true));
+        var profiles = _world.Service.Read(payload => payload.Profiles.Count);
+        var repeated = await ProvisionAsync(new UserAtTerminal().Types($"Key for {OpenRouter}", _world.NewSecret()));
+
+        Assert.Equal((ExitCodes.InvalidUsage, 0), (canceled.ExitCode, profiles));
+        Assert.Equal(ExitCodes.Success, repeated.ExitCode);
+    }
+
+    [Fact]
+    public async Task A_vault_whose_identity_could_not_be_stored_is_removed_again()
+    {
+        _world.Service.Installed().Failure = new CommandException("sample failure");
+
+        var result = await ProvisionAsync(new UserAtTerminal());
+
+        Assert.Equal(ExitCodes.InvalidUsage, result.ExitCode);
+        Assert.Contains("sample failure", result.Error);
+        Assert.False(_world.Service.HasVault);
+    }
+
+    [Fact]
+    public async Task An_administrator_learns_when_the_machine_cannot_encrypt_the_identity()
+    {
+        _world.Service.Installed().StoredWith = IdentityProtection.FilePermissions;
+
+        var result = await ProvisionAsync(new UserAtTerminal().Types($"Key for {OpenRouter}", _world.NewSecret()));
+
+        Assert.Contains("cannot encrypt", result.User.Prose);
+    }
+
+    [Theory]
+    [InlineData("provision --profile sample-dev --provider openrouter")]
+    [InlineData("key list --service")]
+    [InlineData("profile add sample-new --service")]
+    [InlineData("service install")]
+    [InlineData("service uninstall")]
+    public async Task Only_an_administrator_changes_the_service(string commandLine)
+    {
+        _world.Service.Installed().IsAdministrator = false;
+
+        var result = await _world.RunAsync(new UserAtTerminal(), commandLine.Split(' '));
+
+        Assert.Equal((ExitCodes.InvalidUsage, ""), (result.ExitCode, result.Output));
+        Assert.Contains("administrator", result.Error);
+        Assert.Empty(_world.Service.Actions);
+        Assert.False(_world.Service.HasVault);
+    }
+
+    [Theory]
+    [InlineData("provision --profile sample-dev --provider openrouter", "sudo tdkd-broker service install")]
+    [InlineData("key list --service", "sudo tdkd-broker service install")]
+    public async Task Without_the_service_the_command_says_how_to_install_it(string commandLine, string expected)
+    {
+        var result = await _world.RunAsync(new UserAtTerminal(), commandLine.Split(' '));
+
+        Assert.Equal(ExitCodes.InvalidUsage, result.ExitCode);
+        Assert.Contains(expected, result.Error);
+    }
+
+    [Theory]
+    [MemberData(nameof(CommandsThatNeedAVault))]
+    public async Task Without_a_vault_a_command_says_how_to_create_it(string commandLine)
+    {
+        _world.Service.Installed();
+
+        var result = await _world.RunAsync(new UserAtTerminal(), [.. commandLine.Split(' '), "--service"]);
+
+        Assert.Equal(ExitCodes.InvalidUsage, result.ExitCode);
+        Assert.Contains("sudo tdkd-broker provision", result.Error);
+        Assert.False(_world.Service.HasVault);
+    }
+
+    [Fact]
+    public async Task The_known_commands_change_the_vault_of_the_service_and_restart_it()
+    {
+        _world.Service.Installed();
+        await RunAsync("profile add sample-dev");
+        await RunAsync(
+            "endpoint add sample-gw --profile sample-dev --origin https://sample.example --format systemone --auth-header x-api-key",
+            new UserAtTerminal().Types("Key for sample-gw", _world.NewSecret()));
+        await RunAsync("budget set --profile sample-dev --provider sample-gw --requests-per-day 7");
+        await RunAsync("model allow sample-1 --profile sample-dev --provider sample-gw");
+        await RunAsync(
+            "key add --profile sample-dev --provider openrouter",
+            new UserAtTerminal().Types("Key for openrouter", _world.NewSecret()));
+        await RunAsync("profile set-provider sample-dev openrouter");
+
+        Assert.Equal(["store identity", .. Enumerable.Repeat("restart", 6)], _world.Service.Actions);
+        Assert.Equal(("openrouter", 7L, "sample-1"), _world.Service.Read(payload =>
+        {
+            var profile = payload.Profiles.Single();
+            var endpoint = profile.FindBinding("sample-gw")!;
+            return (profile.DefaultBinding!, endpoint.Budget.RequestsPerDay!.Value, endpoint.AllowedModels!.Single());
+        }));
+        Assert.False(File.Exists(_world.Paths.ConfigFile));
+
+        async Task RunAsync(string commandLine, UserAtTerminal? user = null)
+        {
+            var result = await _world.RunAsync(user ?? new UserAtTerminal(), [.. commandLine.Split(' '), "--service"]);
+            Assert.True(result.ExitCode == ExitCodes.Success, result.Everything);
+            Assert.DoesNotContain("tdkd-broker unlock", result.Output);
+        }
+    }
+
+    [Fact]
+    public async Task Looking_at_the_vault_does_not_restart_the_service()
+    {
+        _world.Service.Installed();
+        await ProvisionAsync(new UserAtTerminal().Types($"Key for {OpenRouter}", _world.NewSecret()));
+        _world.Service.Actions.Clear();
+
+        var keys = await _world.RunAsync(new UserAtTerminal(), "key", "list", "--service");
+        var profiles = await _world.RunAsync(new UserAtTerminal(), "profile", "list", "--service");
+
+        Assert.Contains(OpenRouter, keys.Output);
+        Assert.Matches(@"PROFILE\s+PROVIDERS", profiles.Output);
+        Assert.Empty(_world.Service.Actions);
+    }
+
+    [Theory]
+    [InlineData("env --key-env SAMPLE_KEY")]
+    [InlineData("exec")]
+    public async Task The_service_takes_keys_from_nowhere_but_its_vault(string source)
+    {
+        _world.Service.Installed();
+
+        var result = await _world.RunAsync(
+            new UserAtTerminal(),
+            [
+                "key", "add", "--service", "--profile", CommandWorld.Profile, "--provider", OpenRouter, "--source",
+                .. source.Split(' '),
+            ]);
+
+        Assert.Equal(ExitCodes.InvalidUsage, result.ExitCode);
+        Assert.Contains("only from its own vault", result.Error);
+        Assert.False(_world.Service.HasVault);
+    }
+
+    [Fact]
+    public async Task A_service_that_does_not_start_again_is_an_error_and_the_change_stays()
+    {
+        _world.Service.Installed();
+        await ProvisionAsync(new UserAtTerminal().Types($"Key for {OpenRouter}", _world.NewSecret()));
+        _world.Service.Failure = new CommandException("sample failure", ExitCodes.InternalError);
+
+        var result = await _world.RunAsync(new UserAtTerminal(), "profile", "add", "sample-new", "--service");
+
+        Assert.Equal(ExitCodes.InternalError, result.ExitCode);
+        Assert.Contains("sample failure", result.Error);
+        Assert.Contains("Added profile sample-new", result.Output);
+        Assert.Equal(2, _world.Service.Read(payload => payload.Profiles.Count));
+    }
+
+    [Fact]
+    public async Task An_older_vault_of_the_service_is_refused_until_an_administrator_accepts_it()
+    {
+        _world.Service.Installed();
+        await ProvisionAsync(new UserAtTerminal().Types($"Key for {OpenRouter}", _world.NewSecret()));
+        var older = File.ReadAllBytes(_world.Service.VaultFile);
+        await _world.RunAsync(new UserAtTerminal(), "profile", "add", "sample-new", "--service");
+        File.WriteAllBytes(_world.Service.VaultFile, older);
+        _world.Service.Actions.Clear();
+
+        var refused = await _world.RunAsync(new UserAtTerminal(), "key", "list", "--service");
+        var accepted = await _world.RunAsync(
+            new UserAtTerminal().Answers("[y/N]", "y"), "vault", "accept-rollback", "--service");
+        var usable = await _world.RunAsync(new UserAtTerminal(), "key", "list", "--service");
+
+        Assert.Equal(ExitCodes.VaultRollback, refused.ExitCode);
+        Assert.Contains("sudo tdkd-broker vault accept-rollback --service", refused.Error);
+        Assert.Equal((ExitCodes.Success, ExitCodes.Success), (accepted.ExitCode, usable.ExitCode));
+        Assert.Equal(["restart"], _world.Service.Actions);
+    }
+
+    [Fact]
+    public async Task Installing_names_the_users_and_the_next_step()
+    {
+        var result = await _world.RunAsync(
+            new UserAtTerminal(), "service", "install", "--user", "sample", "--user", "sample-other");
+
+        Assert.Equal((ExitCodes.Success, ""), (result.ExitCode, result.Error));
+        Assert.Equal(["install /usr/local/bin/tdkd-broker [sample, sample-other]"], _world.Service.Actions);
+        Assert.Contains("Users who may use it: sample", result.Output);
+        Assert.Contains("sudo tdkd-broker provision", result.Output);
+    }
+
+    [Theory]
+    [InlineData("", "kept", "is still in")]
+    [InlineData("n", "kept", "is still in")]
+    [InlineData("y", "deleted", "is deleted")]
+    public async Task Uninstalling_keeps_the_vault_unless_the_user_says_otherwise(string answer, string outcome, string message)
+    {
+        _world.Service.Installed();
+        await ProvisionAsync(new UserAtTerminal().Types($"Key for {OpenRouter}", _world.NewSecret()));
+        _world.Service.Actions.Clear();
+
+        var result = await _world.RunAsync(new UserAtTerminal().Answers("[y/N]", answer), "service", "uninstall");
+
+        Assert.Equal(ExitCodes.Success, result.ExitCode);
+        Assert.Equal([$"uninstall, vault {outcome}"], _world.Service.Actions);
+        Assert.Contains(message, result.Output);
+    }
+
+    [Fact]
+    public async Task Uninstalling_without_a_vault_asks_nothing()
+    {
+        _world.Service.Installed();
+
+        var result = await _world.RunAsync(new UserAtTerminal(), "service", "uninstall");
+
+        Assert.Equal(ExitCodes.Success, result.ExitCode);
+        Assert.DoesNotContain("vault", result.Output);
+    }
+
+    [Fact]
+    public async Task The_status_is_for_everybody()
+    {
+        _world.Service.IsAdministrator = false;
+        var missing = await _world.RunAsync(new UserAtTerminal(), "service", "status");
+        _world.Service.Installed();
+        var empty = await _world.RunAsync(new UserAtTerminal(), "service", "status");
+        _world.Service.State = _world.Service.State with { HasFailed = true, Identity = IdentityProtection.Encrypted };
+        var failed = await _world.RunAsync(new UserAtTerminal(), "service", "status");
+        _world.Service.State = _world.Service.State with { HasFailed = false, IsRunning = true };
+        var running = await _world.RunAsync(new UserAtTerminal(), "service", "status");
+
+        Assert.All([missing, empty, failed, running], result => Assert.Equal(ExitCodes.Success, result.ExitCode));
+        Assert.Contains("not installed", missing.Output);
+        Assert.Contains("sudo tdkd-broker provision", empty.Output);
+        Assert.Matches(@"Running:\s+no, it failed", failed.Output);
+        Assert.Contains("sample-log", failed.Output);
+        Assert.Matches(@"Running:\s+yes", running.Output);
+        Assert.Matches(@"Users:\s+sample", running.Output);
+    }
+
+    private Task<CommandResult> ProvisionAsync(UserAtTerminal user) =>
+        _world.RunAsync(user, "provision", "--profile", CommandWorld.Profile, "--provider", OpenRouter);
+}

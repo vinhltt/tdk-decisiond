@@ -28,7 +28,9 @@ internal static class SystemdUnit
     public const string PlainIdentityFile = "identity.key";
 
     private const string EncryptedIdentitySetting = $"LoadCredentialEncrypted={CredentialName}:";
-    private const string PlainIdentitySetting = "AssertPathExists=";
+
+    // systemd ignores a setting that starts with "X-". The service looks at the file itself.
+    private const string PlainIdentitySetting = "X-IdentityFile=";
 
     // Starting again cannot help when one of these is the reason.
     private static readonly int[] FinalExitCodes =
@@ -39,7 +41,14 @@ internal static class SystemdUnit
 
     public static string Render(string program, ServicePaths paths, IdentityProtection identity)
     {
-        var vault = Path.Combine(paths.DataDirectory, VaultStore.FileName);
+        var identitySetting = identity switch
+        {
+            IdentityProtection.Encrypted =>
+                $"{EncryptedIdentitySetting}{Path.Combine(paths.DataDirectory, EncryptedIdentityFile)}",
+            IdentityProtection.FilePermissions =>
+                $"{PlainIdentitySetting}{Path.Combine(paths.DataDirectory, PlainIdentityFile)}",
+            _ => "# There is none, because no key was stored yet.",
+        };
         return $"""
             # Written by 'tdkd-broker service install' and replaced by it. Put changes into a drop-in file:
             # sudo systemctl edit {Name}
@@ -48,8 +57,7 @@ internal static class SystemdUnit
             Description=tdkd broker, which keeps provider keys and adds them to requests
             Documentation=https://github.com/vinhltt/tdk-decisiond
             # There is nothing to serve before the first key is stored with 'tdkd-broker provision'.
-            ConditionPathExists={vault}
-            {(identity == IdentityProtection.FilePermissions ? $"{PlainIdentitySetting}{Path.Combine(paths.DataDirectory, PlainIdentityFile)}" : "")}
+            ConditionPathExists={Path.Combine(paths.DataDirectory, VaultStore.FileName)}
             StartLimitIntervalSec=300
             StartLimitBurst=5
 
@@ -63,7 +71,10 @@ internal static class SystemdUnit
             RuntimeDirectoryMode=0755
             StateDirectory={Path.GetFileName(paths.DataDirectory)}
             StateDirectoryMode=0700
-            {(identity == IdentityProtection.Encrypted ? $"{EncryptedIdentitySetting}{Path.Combine(paths.DataDirectory, EncryptedIdentityFile)}" : "")}
+
+            # The identity that opens the vault.
+            {identitySetting}
+
             Restart=on-failure
             RestartSec=5
             RestartPreventExitStatus={string.Join(' ', FinalExitCodes)}
