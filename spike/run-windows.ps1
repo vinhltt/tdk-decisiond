@@ -79,6 +79,7 @@ function Invoke-Setup {
     icacls $Drop /grant '*S-1-1-0:(OI)(CI)M' | Out-Null
     Copy-Item artifacts\spike\spike.exe $Exe
     Copy-Item artifacts\spike-system-imports\spike.exe "$Spike\bin\spike-system-imports.exe"
+    Copy-Item artifacts\spike-direct\spike.exe "$Spike\bin\spike-direct.exe"
 
     # The runner itself has a full token without any elevation. Other administrators get a reduced one, like on a real machine.
     if (-not (Test-Path $OtherAdmin)) {
@@ -311,7 +312,7 @@ function Invoke-Libraries {
     Write-Host "  KnownDLLs = $($known -join ' ')"
     $programs = [ordered]@{
         'tdkd-broker.exe' = 'artifacts\win-x64\tdkd-broker.exe'; 'tdkd.exe' = 'artifacts\win-x64\tdkd.exe'
-        'spike.exe' = $Exe; 'spike-system-imports.exe' = "$Spike\bin\spike-system-imports.exe"
+        'spike.exe' = $Exe; 'spike-system-imports.exe' = "$Spike\bin\spike-system-imports.exe"; 'spike-direct.exe' = "$Spike\bin\spike-direct.exe"
     }
     $imports = @{}
     foreach ($name in $programs.Keys) {
@@ -325,7 +326,7 @@ function Invoke-Libraries {
     }
 
     Write-Title 'a file that is no library, under the name of one import'
-    foreach ($name in 'tdkd-broker.exe', 'spike.exe', 'spike-system-imports.exe') {
+    foreach ($name in 'tdkd-broker.exe', 'spike-direct.exe') {
         $argument = if ($name -eq 'tdkd-broker.exe') { '--version' } else { 'console' }
         Write-Host "  $name without such a file = '$(Test-Start $programs[$name] $argument 'program' '')' (empty means that it runs)"
         foreach ($place in 'program', 'current') {
@@ -344,9 +345,11 @@ function Invoke-Libraries {
     Show-Result $work (Start-Experiment admin @('work') $Exe $Spike $work) 60
     $line = (Select-String -Path $work -Pattern '^work.system-modules = (.*)$').Matches[0].Groups[1].Value
     $modules = $line.Split(' ') | Where-Object { $_ -match '\.dll$' -and $_ -notmatch '^(ntdll|kernel32|kernelbase|ucrtbase)\.dll$' }
-    foreach ($variant in 'plain', 'system-imports+system-folder-only', 'mitigated') {
-        $program = if ($variant -match 'system-imports') { 'spike-system-imports.exe' } else { 'spike.exe' }
-        $options = if ($variant -match 'system-folder-only') { @('work', '--system-folder-only') } elseif ($variant -eq 'mitigated') { @('mitigated', '--', 'work') } else { @('work') }
+    foreach ($variant in 'plain', 'direct', 'direct+system-folder-only', 'direct+prefer-system-images', 'direct+both', 'direct+mitigated') {
+        $program = if ($variant -match 'direct') { 'spike-direct.exe' } else { 'spike.exe' }
+        $options = if ($variant -match 'mitigated') { @('mitigated', '--', 'work') } else { @('work') }
+        if ($variant -match 'system-folder-only|both') { $options += '--system-folder-only' }
+        if ($variant -match 'prefer-system-images|both') { $options += '--prefer-system-images' }
         foreach ($place in 'program folder') {
             $folder = "$Spike\search\$([guid]::NewGuid().ToString('N'))"
             New-Item -ItemType Directory "$folder\program", "$folder\planted" | Out-Null
@@ -387,7 +390,9 @@ function Invoke-Settings {
 
 function Invoke-Trust {
     Invoke-Experiment admin 'authorities for the real hosts' @('roots') 90
-    Invoke-Experiment standard 'an authority that a program of the user added' @('plant-root') 60
+    Invoke-Experiment admin 'an authority that an administrator added for the machine (control)' @('plant-root', '--how', 'machine') 60
+    Invoke-Experiment standard 'an authority that a program of the user wrote into the registry' @('plant-root', '--how', 'registry') 60
+    Invoke-Experiment standard 'an authority that a program of the user added, and it answered the question itself' @('plant-root', '--how', 'answered-dialog') 60
     # The image turns the download of roots off. An ordinary machine has it on, so it is on for this one experiment.
     $key = 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot'
     Write-Host "  DisableRootAutoUpdate of the image = '$((Get-ItemProperty $key -ErrorAction SilentlyContinue).DisableRootAutoUpdate)'"
@@ -413,6 +418,11 @@ function Invoke-Crash {
     }
     [void][Spike.ErrorMode]::SetErrorMode(3)
     Remove-Item -Recurse -Force "$Drop\crashes", $key -ErrorAction SilentlyContinue
+}
+
+function Invoke-Append {
+    New-Item -ItemType Directory -Force "$Drop\append" | Out-Null
+    Invoke-Experiment admin 'four processes append to one file' @('append-race', '--folder', "$Drop\append") 120
 }
 
 function Invoke-Product {

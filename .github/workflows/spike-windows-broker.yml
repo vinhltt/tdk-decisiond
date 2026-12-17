@@ -32,6 +32,9 @@ jobs:
           Remove-Item -Recurse spike/WindowsSpike/bin/Release/net10.0/win-x64/native
           dotnet publish spike/WindowsSpike -c Release -r win-x64 -p:TreatWarningsAsErrors=false -p:SystemImportsOnly=true -o artifacts/spike-system-imports
           if ($LASTEXITCODE) { exit 1 }
+          Remove-Item -Recurse spike/WindowsSpike/bin/Release/net10.0/win-x64/native, spike/WindowsSpike/obj/Release/net10.0/win-x64/native
+          dotnet publish spike/WindowsSpike -c Release -r win-x64 -p:TreatWarningsAsErrors=false -p:SystemImportsOnly=true -p:DirectSystemCalls=true -o artifacts/spike-direct
+          Write-Host "publish with direct calls = $LASTEXITCODE"
       - name: Publish the programs of the product
         shell: bash
         run: eng/ci/publish.sh win-x64
@@ -47,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        parts: [Users Variants SameUser Service Pipes, Console Settings Product Crash, Libraries, Trust]
+        parts: [Users SameUser Service Pipes, Console Settings Append Crash, Libraries, Trust]
     runs-on: windows-2025
     timeout-minutes: 20
     defaults:

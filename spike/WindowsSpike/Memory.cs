@@ -7,6 +7,7 @@ namespace WindowsSpike;
 internal static unsafe class Memory
 {
     private static byte[] s_held = [];
+    private static bool s_useDebugPrivilege;
 
     public static void Keep(byte[] secret) => s_held = secret;
 
@@ -54,7 +55,8 @@ internal static unsafe class Memory
         var sentinel = Wait.ReadFile(arguments.Require("truth"), 5000)
             ?? throw new InvalidOperationException("The sentinel to look for is missing");
         // PowerShell turns the privilege on, and a child inherits that, so it is set either way.
-        report.Try("SeDebugPrivilege", () => Protection.SetDebugPrivilege(arguments.Has("debug-privilege")));
+        s_useDebugPrivilege = arguments.Has("debug-privilege");
+        report.Try("SeDebugPrivilege", () => Protection.SetDebugPrivilege(s_useDebugPrivilege));
 
         Probe(report, processId, sentinel);
         if (arguments.Has("reopen"))
@@ -128,6 +130,9 @@ internal static unsafe class Memory
     {
         using var process = Process.GetProcessById((int)processId);
         var threads = process.Threads.Cast<ProcessThread>().Select(thread => thread.Id).ToList();
+
+        // The Process class of .NET turns the privilege on by itself when the token has it.
+        _ = Protection.SetDebugPrivilege(s_useDebugPrivilege);
         var opened = 0;
         foreach (var id in threads)
         {

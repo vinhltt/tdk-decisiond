@@ -31,6 +31,9 @@ internal static class Unlocking
     public static int Launch(Arguments arguments, Report report)
     {
         var isStrict = !arguments.Has("unprotected");
+
+        // The writing end of an anonymous pipe is opened by name, so with the strict default list CreatePipe would fail.
+        var (readyRead, readyWrite) = Spawner.CreatePipe();
         if (isStrict)
         {
             Protection.Apply(Native.GetCurrentProcess(), Protection.WithoutOwnerRights);
@@ -41,7 +44,13 @@ internal static class Unlocking
         report.Add("launcher.milliseconds-from-start-to-list",
             (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds);
 
-        var (readyRead, readyWrite) = Spawner.CreatePipe();
+        report.Try("launcher.pipe-after-list", () =>
+        {
+            var (read, write) = Spawner.CreatePipe();
+            _ = Native.CloseHandle(read);
+            _ = Native.CloseHandle(write);
+            return "ok";
+        });
         var standard = new[] { StandardInput, StandardOutput, StandardError }.Select(Native.GetStdHandle).ToArray();
         List<nint> handles = [Spawner.Inheritable(readyWrite)];
         foreach (var handle in standard.Where(handle => handle is not 0 and not -1).Distinct())

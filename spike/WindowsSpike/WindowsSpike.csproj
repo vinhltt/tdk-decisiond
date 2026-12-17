@@ -18,8 +18,17 @@
     <ProjectReference Include="../../src/Tdkd.Vault/Tdkd.Vault.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../../src/Tdkd.Broker/Daemon/AppendOnlyFile.cs" Link="Product/AppendOnlyFile.cs" />
+  </ItemGroup>
+
   <!-- Makes the loader look for the static imports in System32 only. -->
   <ItemGroup Condition="'$(SystemImportsOnly)' == 'true'">
     <LinkerArg Include="/DEPENDENTLOADFLAG:0x800" />
+  </ItemGroup>
+
+  <!-- Moves the libraries that .NET would look for next to the program first into the import table. -->
+  <ItemGroup Condition="'$(DirectSystemCalls)' == 'true'">
+    <DirectPInvoke Include="advapi32;advapi32.dll;bcrypt;BCrypt.dll;sspicli;sspicli.dll;crypt32;crypt32.dll;ncrypt;ncrypt.dll;iphlpapi;iphlpapi.dll" />
   </ItemGroup>
 </Project>

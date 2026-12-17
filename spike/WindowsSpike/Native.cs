@@ -181,6 +181,32 @@ internal static unsafe partial class Native
     [LibraryImport("kernel32", SetLastError = true)]
     public static partial int SetDefaultDllDirectories(uint flags);
 
+    [LibraryImport("kernel32", SetLastError = true)]
+    public static partial int SetProcessMitigationPolicy(int policy, void* buffer, nuint length);
+
+    /// <summary>What a process without a launcher of its own, such as a service, can ask for itself.</summary>
+    public static string PreferSystemImages()
+    {
+        const int imageLoadPolicy = 10;
+        var flags = 1u | 2u | 4u; // no remote images, no low label images, prefer System32
+        return Outcome(SetProcessMitigationPolicy(imageLoadPolicy, &flags, sizeof(uint)) != 0);
+    }
+
+    [LibraryImport("user32")]
+    public static partial int EnumWindows(delegate* unmanaged<nint, nint, int> visit, nint parameter);
+
+    [LibraryImport("user32")]
+    public static partial uint GetWindowThreadProcessId(nint window, out uint processId);
+
+    [LibraryImport("user32")]
+    public static partial int IsWindowVisible(nint window);
+
+    [LibraryImport("user32")]
+    public static partial int GetWindowTextW(nint window, char* text, int length);
+
+    [LibraryImport("user32")]
+    public static partial int PostMessageW(nint window, uint message, nint first, nint second);
+
     [LibraryImport("kernel32")]
     public static partial uint SetErrorMode(uint mode);
 

@@ -178,21 +178,10 @@ internal static class Trust
         using var withKey = signed.CopyWithPrivateKey(key);
         using var certificate = X509CertificateLoader.LoadPkcs12(withKey.Export(X509ContentType.Pfx), null);
 
-        const string stores = @"Software\Microsoft\SystemCertificates";
         using var publicOnly = X509CertificateLoader.LoadCertificate(authority.Export(X509ContentType.Cert));
-        using (var mine = new X509Store(StoreName.TrustedPeople, StoreLocation.CurrentUser))
-        {
-            mine.Open(OpenFlags.ReadWrite);
-            mine.Add(publicOnly);
-        }
-
-        report.Try("plant.registry", () =>
-        {
-            using var source = Registry.CurrentUser.OpenSubKey($@"{stores}\TrustedPeople\Certificates\{publicOnly.Thumbprint}");
-            using var target = Registry.CurrentUser.CreateSubKey($@"{stores}\Root\Certificates\{publicOnly.Thumbprint}");
-            target.SetValue("Blob", source!.GetValue("Blob")!, RegistryValueKind.Binary);
-            return "ok, without a question to the user";
-        });
+        var how = arguments.Require("how");
+        var location = how == "machine" ? StoreLocation.LocalMachine : StoreLocation.CurrentUser;
+        report.Try($"plant.{how}", () => Plant(publicOnly, how, location));
 
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -210,7 +199,61 @@ internal static class Trust
         report.Add("plant.machine-context", CheckWithMachine(leaf, []));
         report.Add("plant.own-list-of-machine-roots", CheckWithList(leaf, [], Read(StoreName.Root, StoreLocation.LocalMachine)));
         report.Add("plant.root-visible-in-machine-store", Read(StoreName.Root, StoreLocation.LocalMachine).Any(root => root.Thumbprint == publicOnly.Thumbprint));
-        Registry.CurrentUser.DeleteSubKey($@"{stores}\Root\Certificates\{publicOnly.Thumbprint}", throwOnMissingSubKey: false);
+        Registry.CurrentUser.DeleteSubKey($@"{Stores}\Root\Certificates\{publicOnly.Thumbprint}", throwOnMissingSubKey: false);
+        if (how == "machine")
+        {
+            using var store = new X509Store(StoreName.Root, StoreLocation.LocalMachine);
+            store.Open(OpenFlags.ReadWrite);
+            store.Remove(publicOnly);
+        }
+
         return 0;
+    }
+
+    private const string Stores = @"Software\Microsoft\SystemCertificates";
+
+    private static string Plant(X509Certificate2 authority, string how, StoreLocation location)
+    {
+        if (how != "registry")
+        {
+            using var answer = how == "answered-dialog" ? new Timer(_ => AnswerOwnDialogs(), null, 500, 500) : null;
+            var adding = Task.Run(() =>
+            {
+                using var store = new X509Store(StoreName.Root, location);
+                store.Open(OpenFlags.ReadWrite);
+                store.Add(authority);
+            });
+            return adding.Wait(20_000) ? $"ok, dialogs answered by the program itself: {s_answered}" : "still waiting for an answer of the user after 20 s";
+        }
+
+        using (var mine = new X509Store(StoreName.TrustedPeople, StoreLocation.CurrentUser))
+        {
+            mine.Open(OpenFlags.ReadWrite);
+            mine.Add(authority);
+        }
+
+        using var source = Registry.CurrentUser.OpenSubKey($@"{Stores}\TrustedPeople\Certificates\{authority.Thumbprint}");
+        using var target = Registry.CurrentUser.CreateSubKey($@"{Stores}\Root\Certificates\{authority.Thumbprint}");
+        target.SetValue("Blob", source!.GetValue("Blob")!, RegistryValueKind.Binary);
+        return "ok, without a question to the user";
+    }
+
+    private static int s_answered;
+
+    private static unsafe void AnswerOwnDialogs() => _ = Native.EnumWindows(&Answer, 0);
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly]
+    private static unsafe int Answer(nint window, nint parameter)
+    {
+        const uint command = 0x111; // WM_COMMAND
+        const int yes = 6; // IDYES
+        _ = Native.GetWindowThreadProcessId(window, out var owner);
+        if (owner == Environment.ProcessId && Native.IsWindowVisible(window) != 0)
+        {
+            s_answered++;
+            _ = Native.PostMessageW(window, command, yes, 0);
+        }
+
+        return 1;
     }
 }

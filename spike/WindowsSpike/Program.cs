@@ -34,6 +34,8 @@ try
         "unwrap-copy" => Vaulting.UnwrapCopy(arguments, report),
         "files" => Files.Access(arguments, report),
         "protect-folder" => Files.Protect(arguments, report),
+        "append-race" => Appending.Race(arguments, report),
+        "append" => Appending.Write(arguments, report),
         "work" => await Libraries.WorkAsync(arguments, report),
         "settings" => await Libraries.SettingsAsync(arguments, report),
         "crash" => Libraries.Crash(arguments, report),

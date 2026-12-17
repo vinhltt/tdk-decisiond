@@ -23,6 +23,11 @@ internal static class Libraries
             report.Add("work.SetDefaultDllDirectories", Native.Outcome(Native.SetDefaultDllDirectories(system32) != 0));
         }
 
+        if (arguments.Has("prefer-system-images"))
+        {
+            report.Add("work.SetProcessMitigationPolicy", Native.PreferSystemImages());
+        }
+
         await using (var server = Pipes.Build("spike-work-" + Environment.ProcessId, Pipes.SecurityFor(null, true), new Report(null), "ok", null))
         {
             await server.StartAsync();
