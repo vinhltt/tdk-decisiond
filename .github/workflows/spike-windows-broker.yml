@@ -1,0 +1,129 @@
+name: spike-windows-broker
+
+# Throwaway experiments for the Windows broker. This file stays on its branch and is deleted before the branch is merged.
+on:
+  push:
+    branches: [feat/windows-broker]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spike-windows-broker
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Publish the experiments as native programs
+        run: |
+          dotnet publish spike/WindowsSpike -c Release -r win-x64 -p:TreatWarningsAsErrors=false -o artifacts/spike
+          if ($LASTEXITCODE) { exit 1 }
+          # Only the linker has to run again for the second program.
+          Remove-Item -Recurse spike/WindowsSpike/bin/Release/net10.0/win-x64/native
+          dotnet publish spike/WindowsSpike -c Release -r win-x64 -p:TreatWarningsAsErrors=false -p:SystemImportsOnly=true -o artifacts/spike-system-imports
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem artifacts/spike/spike.exe, artifacts/spike-system-imports/spike.exe | Format-Table Directory, Length, LastWriteTime
+      - name: Publish the programs of the product
+        shell: bash
+        run: eng/ci/publish.sh win-x64
+      - name: Create a user without administrator rights
+        run: eng/ci/create-standard-user.ps1
+      - name: Configuration
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: spike/run-windows.ps1 Setup
+      - name: Users and crypto
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: spike/run-windows.ps1 Users
+      - name: Broker of the same user
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: spike/run-windows.ps1 SameUser
+      - name: Service under its own account
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: spike/run-windows.ps1 Service
+      - name: Named pipes
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: spike/run-windows.ps1 Pipes
+      - name: Consoles and prompts
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: spike/run-windows.ps1 Console
+      - name: Variables
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: spike/run-windows.ps1 Settings
+      - name: Certificate authorities
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: spike/run-windows.ps1 Trust
+      - name: The current client
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: spike/run-windows.ps1 Product
+      - name: Libraries
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: spike/run-windows.ps1 Libraries
+      - name: Crash dumps
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: spike/run-windows.ps1 Crash
+
+  linux-client:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: eng/ci/publish.sh linux-x64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-client
+          path: artifacts/linux-x64/tdkd
+          retention-days: 1
+
+  wsl:
+    needs: linux-client
+    if: ${{ !cancelled() }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: linux-client
+          path: artifacts/linux-x64
+      - name: Windows interop inside WSL
+        run: |
+          $file = "$env:RUNNER_TEMP\alpine.tar.gz"
+          Invoke-WebRequest https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz -OutFile $file
+          if ((Get-FileHash $file).Hash -ne 'b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53') { throw 'The root file system is not the expected one' }
+          $env:WSL_ROOTFS = $file
+          if (Test-Path artifacts/linux-x64/tdkd) { $env:TDKD_LINUX_CLIENT = 'artifacts/linux-x64/tdkd' }
+          spike/run-wsl.ps1

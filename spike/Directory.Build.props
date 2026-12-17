@@ -1,0 +1,9 @@
+<Project>
+  <!-- Throwaway experiments. Nothing here is part of the product, and the folder is deleted before the branch is merged. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+    <RestoreLockedMode>false</RestoreLockedMode>
+    <RuntimeIdentifiers>win-x64;linux-musl-x64</RuntimeIdentifiers>
+  </PropertyGroup>
+</Project>

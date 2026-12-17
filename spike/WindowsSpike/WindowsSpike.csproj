@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>spike</AssemblyName>
+    <RootNamespace>WindowsSpike</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <IsAotCompatible>true</IsAotCompatible>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The same switches as the product. -->
+    <EventSourceSupport>false</EventSourceSupport>
+    <!-- The whole program runs on Windows only; the analyzer would ask for an attribute on every type. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/Tdkd.Contracts/Tdkd.Contracts.csproj" />
+    <ProjectReference Include="../../src/Tdkd.Vault/Tdkd.Vault.csproj" />
+  </ItemGroup>
+
+  <!-- Makes the loader look for the static imports in System32 only. -->
+  <ItemGroup Condition="'$(SystemImportsOnly)' == 'true'">
+    <LinkerArg Include="/DEPENDENTLOADFLAG:0x800" />
+  </ItemGroup>
+</Project>
