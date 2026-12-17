@@ -57,6 +57,9 @@ jobs:
         run: eng/ci/check-static-linux.sh "artifacts/${{ matrix.platform }}"
       - name: Run the end-to-end tests on the native programs
         run: eng/ci/e2e-test.sh "${{ matrix.platform }}"
+      - name: Warn when the latest release contains an older OpenSSL than Alpine
+        if: matrix.platform == 'linux-x64'
+        run: eng/ci/check-openssl-release.sh
       - name: Upload the native programs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
