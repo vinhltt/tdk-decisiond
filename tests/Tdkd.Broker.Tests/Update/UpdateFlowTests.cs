@@ -1,7 +1,9 @@
 using System.CommandLine;
 using System.Runtime.Versioning;
 using Tdkd.Broker.Commands;
+using Tdkd.Broker.Platform;
 using Tdkd.Broker.Terminal;
+using Tdkd.Broker.Tests.Commands;
 using Tdkd.Broker.Tests.Daemon;
 using Tdkd.Broker.Update;
 using Tdkd.Contracts;
@@ -27,6 +29,7 @@ public sealed class UpdateFlowTests : IDisposable
     private readonly SampleKey _key = new();
     private readonly MemorySource _source = new() { Latest = "1.1.0" };
     private readonly ScriptedTerminal _terminal = new();
+    private FakeServiceManager? _service;
 
     public UpdateFlowTests()
     {
@@ -71,6 +74,55 @@ public sealed class UpdateFlowTests : IDisposable
         Assert.Equal(ExitCodes.Success, await broker.Run);
         Assert.Contains("its keys are wiped. Run 'tdkd-broker unlock'", _terminal.Shown[^1]);
         Assert.Equal(1, vault.TimesOpened);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task An_administrator_gets_the_service_restarted_with_the_new_version(bool isRunning, bool hasFailed)
+    {
+        _service = ServiceIn(new ServiceState { IsInstalled = true, IsRunning = isRunning, HasFailed = hasFailed });
+
+        Assert.Equal(ExitCodes.Success, await RunAsync());
+
+        Assert.Equal(["restart"], _service.Actions);
+        Assert.Contains("restarted and runs the new version", _terminal.Screen);
+    }
+
+    [Fact]
+    public async Task Anybody_else_is_told_how_to_restart_the_service()
+    {
+        _service = ServiceIn(new ServiceState { IsInstalled = true, IsRunning = true });
+        _service.IsAdministrator = false;
+
+        Assert.Equal(ExitCodes.Success, await RunAsync());
+
+        Assert.Empty(_service.Actions);
+        Assert.Contains("still runs the old version", _terminal.Screen);
+        Assert.Contains(_service.RestartCommand, _terminal.Screen);
+    }
+
+    [Fact]
+    public async Task A_service_that_was_stopped_on_purpose_stays_stopped()
+    {
+        _service = ServiceIn(new ServiceState { IsInstalled = true });
+
+        Assert.Equal(ExitCodes.Success, await RunAsync());
+
+        Assert.Empty(_service.Actions);
+        Assert.DoesNotContain("service", _terminal.Screen);
+    }
+
+    [Fact]
+    public async Task A_service_that_does_not_start_with_the_new_version_is_an_error_after_the_update()
+    {
+        _service = ServiceIn(new ServiceState { IsInstalled = true, IsRunning = true });
+        _service.Failure = new CommandException("sample failure");
+
+        Assert.Equal(ExitCodes.InternalError, await RunAsync());
+
+        AssertInstalled(Own, "1.1.0");
+        Assert.Contains("The programs are updated. sample failure", _terminal.Screen);
     }
 
     [Fact]
@@ -322,6 +374,8 @@ public sealed class UpdateFlowTests : IDisposable
             TestContext.Current.CancellationToken);
     }
 
+    private FakeServiceManager ServiceIn(ServiceState state) => new(_directory.PathOf("system")) { State = state };
+
     private UpdateEnvironment CreateEnvironment() => new()
     {
         User = new UserEnvironment(OsFamily.Linux, _directory.PathOf("home"), "sample", _ => null),
@@ -332,6 +386,7 @@ public sealed class UpdateFlowTests : IDisposable
         RunningVersion = "1.0.0",
         Platform = SampleRelease.Platform,
         ServiceFolder = Service,
+        FindService = () => _service,
     };
 
     private async Task AssertNotVerifiedAsync(Func<UpdateEnvironment, UpdateEnvironment>? adjust = null)

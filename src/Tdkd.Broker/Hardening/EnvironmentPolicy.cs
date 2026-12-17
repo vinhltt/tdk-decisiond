@@ -9,14 +9,14 @@ internal static class EnvironmentPolicy
     public const string KeyVariableOption = "--key-env";
 
     /// <summary>
-    /// The only variables the broker reads: where the user's files are, how to talk to the terminal, and the socket a
-    /// service manager listens on.
+    /// The only variables the broker reads: where the user's files are, how to talk to the terminal, the socket a service
+    /// manager listens on, and who called sudo.
     /// </summary>
     public static IReadOnlyList<string> AllowedNames { get; } =
     [
         "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TERM", "TZ",
         "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
-        "NOTIFY_SOCKET",
+        "NOTIFY_SOCKET", "SUDO_UID",
     ];
 
     /// <summary>Variables that change what code a process loads or how the runtime and OpenSSL behave.</summary>

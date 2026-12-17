@@ -22,6 +22,7 @@ internal static class ProfileRemoveCommand
             """)
         {
             name,
+            new ServiceOption(),
         };
         command.SetAction((parsed, _) =>
         {
@@ -37,7 +38,7 @@ internal static class ProfileRemoveCommand
         var profile = vault.RequireProfile(name);
 
         // Read before anything is saved, so that a damaged file stops the command while nothing has changed.
-        var config = UserConfigFile.Load(configPath);
+        var config = vault.IsOfService ? null : UserConfigFile.Load(configPath);
         vault.Terminal.WriteLine(profile.Bindings.Count == 0
             ? $"Profile {name} is empty."
             : $"Profile {name} holds: {string.Join(", ", profile.Bindings.Select(binding => binding.Name))}.");
@@ -58,6 +59,11 @@ internal static class ProfileRemoveCommand
         }
 
         vault.Output.WriteLine($"Removed profile {name}.");
+        if (config is null)
+        {
+            return;
+        }
+
         if (config.DefaultProfile == name)
         {
             config.SetDefaultProfile(null);

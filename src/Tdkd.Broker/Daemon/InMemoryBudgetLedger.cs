@@ -65,6 +65,16 @@ internal sealed class InMemoryBudgetLedger(TimeProvider clock) : IBudgetLedger
         }
     }
 
+    /// <summary>Everything that was used today.</summary>
+    public IReadOnlyList<(BudgetKey Key, BudgetUsage Usage)> Snapshot()
+    {
+        lock (_gate)
+        {
+            var today = Today;
+            return [.. _usage.Where(entry => entry.Value.Day == today).Select(entry => (entry.Key, entry.Value))];
+        }
+    }
+
     /// <summary>The usage of today; counting starts again when the UTC day changes.</summary>
     private BudgetUsage Current(BudgetKey key)
     {

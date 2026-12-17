@@ -46,6 +46,7 @@ internal static class ModelAllowCommand
             any,
             profile,
             provider,
+            new ServiceOption(),
         };
         command.SetAction((parsed, _) =>
         {

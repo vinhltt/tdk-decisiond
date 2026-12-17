@@ -24,6 +24,7 @@ internal static class KeyListCommand
             """)
         {
             profile,
+            new ServiceOption(),
         };
         command.SetAction((parsed, _) => OpenVault.RunAsync(
             parsed, environment(), vault => List(vault, parsed.GetValue(profile))));
@@ -47,7 +48,7 @@ internal static class KeyListCommand
         if (rows.Count == 0)
         {
             vault.Output.WriteLine(
-                "There is no key yet. Add one with 'tdkd-broker key add --profile <name> --provider <provider>'.");
+                $"There is no key yet. Add one with '{vault.Command("key add --profile <name> --provider <provider>")}'.");
             return;
         }
 

@@ -31,7 +31,6 @@ public sealed record BrokerAddress(ProtectionLevel Level, BrokerTransport Transp
     public static BrokerAddress ForService(OsFamily os) => os switch
     {
         OsFamily.Windows => new(ProtectionLevel.L2, BrokerTransport.NamedPipe, "tdkd-broker"),
-        OsFamily.MacOS => new(ProtectionLevel.L2, BrokerTransport.UnixSocket, $"/var/run/tdkd/{SocketName}"),
-        _ => new(ProtectionLevel.L2, BrokerTransport.UnixSocket, $"/run/tdkd/{SocketName}"),
+        _ => new(ProtectionLevel.L2, BrokerTransport.UnixSocket, $"{ServicePaths.For(os).RuntimeDirectory}/{SocketName}"),
     };
 }

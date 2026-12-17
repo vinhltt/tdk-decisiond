@@ -12,7 +12,10 @@ namespace Tdkd.Contracts.Protocol;
 /// the broker removes any <c>X-Tdkd-*</c> header an upstream sends, so the header tells the two apart.
 /// </para>
 /// <para><c>GET /status</c> returns a <see cref="BrokerStatus"/>.</para>
-/// <para><c>POST /lock</c> wipes the keys, answers 204 and ends the broker.</para>
+/// <para>
+/// <c>POST /lock</c> wipes the keys, answers 204 and ends the broker. A broker that runs as a service refuses it, because
+/// any program of an allowed user could send it.
+/// </para>
 /// </remarks>
 public static class BrokerProtocol
 {

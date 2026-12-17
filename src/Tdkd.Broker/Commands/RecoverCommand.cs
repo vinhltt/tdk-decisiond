@@ -44,7 +44,8 @@ internal static class RecoverCommand
         try
         {
             // Spaces come along easily when it is pasted.
-            return OpenVault.RefuseRollback(store.OpenWithRecovery(recoveryKey.AsSpan().Trim((byte)' ')));
+            return OpenVault.RefuseRollback(
+                store.OpenWithRecovery(recoveryKey.AsSpan().Trim((byte)' ')), "tdkd-broker vault accept-rollback");
         }
         finally
         {

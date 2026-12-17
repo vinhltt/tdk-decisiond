@@ -10,8 +10,7 @@ internal class VaultFiles
     /// <summary>Far above any real vault, and low enough that a file someone planted cannot exhaust the memory.</summary>
     public const int MaxFileLength = 16 * 1024 * 1024;
 
-    private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-    private const UnixFileMode PrivateDirectory = PrivateFile | UnixFileMode.UserExecute;
+    private const UnixFileMode PrivateDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
     private static readonly TimeSpan DefaultLockTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan LockRetryDelay = TimeSpan.FromMilliseconds(20);
@@ -25,7 +24,7 @@ internal class VaultFiles
         _dataDirectory = Path.GetFullPath(dataDirectory);
         _stateDirectory = Path.GetFullPath(stateDirectory);
         _lockTimeout = lockTimeout ?? DefaultLockTimeout;
-        VaultFile = Path.Combine(_dataDirectory, "vault.age");
+        VaultFile = Path.Combine(_dataDirectory, VaultStore.FileName);
         IdentityFile = Path.Combine(_dataDirectory, "identity.age");
         LockFile = Path.Combine(_dataDirectory, "vault.lock");
         GenerationFile = Path.Combine(_stateDirectory, "vault-generation");
@@ -49,7 +48,7 @@ internal class VaultFiles
     public IDisposable Lock()
     {
         CreatePrivateDirectory(_dataDirectory);
-        var options = PrivateFileOptions(FileMode.OpenOrCreate, FileAccess.ReadWrite);
+        var options = PrivateFile.Options(FileMode.OpenOrCreate, FileAccess.ReadWrite);
         var waiting = Stopwatch.StartNew();
         while (true)
         {
@@ -98,30 +97,8 @@ internal class VaultFiles
     /// </summary>
     public virtual void Replace(string path, ReadOnlySpan<byte> content)
     {
-        var directory = Path.GetDirectoryName(path)!;
-        CreatePrivateDirectory(directory);
-
-        // The name is fixed, so whatever an interrupted run left behind is removed here and never piles up. It is deleted
-        // and not overwritten, because its mode may be wrong.
-        var temporary = path + ".tmp";
-        File.Delete(temporary);
-        using (var stream = new FileStream(temporary, PrivateFileOptions(FileMode.CreateNew, FileAccess.Write)))
-        {
-            stream.Write(content);
-            stream.Flush(flushToDisk: true);
-        }
-
-        // On NTFS only the replace operation is atomic, and it needs a file to replace.
-        if (OperatingSystem.IsWindows() && File.Exists(path))
-        {
-            File.Replace(temporary, path, destinationBackupFileName: null);
-        }
-        else
-        {
-            File.Move(temporary, path, overwrite: true);
-        }
-
-        DirectorySync.Flush(directory);
+        CreatePrivateDirectory(Path.GetDirectoryName(path)!);
+        PrivateFile.Replace(path, content);
     }
 
     /// <summary>Returns zero when no generation was recorded yet.</summary>
@@ -141,17 +118,6 @@ internal class VaultFiles
 
     public void WriteHighestGeneration(long generation) =>
         Replace(GenerationFile, Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{generation}\n")));
-
-    private static FileStreamOptions PrivateFileOptions(FileMode mode, FileAccess access)
-    {
-        var options = new FileStreamOptions { Mode = mode, Access = access, Share = FileShare.None, BufferSize = 0 };
-        if (!OperatingSystem.IsWindows())
-        {
-            options.UnixCreateMode = PrivateFile;
-        }
-
-        return options;
-    }
 
     /// <summary>On Windows the folders of the user profile are private already, and a service sets its own access list.</summary>
     private static void CreatePrivateDirectory(string path)
