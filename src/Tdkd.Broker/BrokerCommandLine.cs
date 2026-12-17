@@ -13,48 +13,56 @@ internal static class BrokerCommandLine
     // An argument that starts with "@" must stay an argument; by default it would name a file of more arguments.
     private static readonly ParserConfiguration Parser = new() { ResponseFileTokenReplacer = null };
 
-    public static RootCommand CreateRoot() =>
-        new("Keep provider keys and add them to requests that tdkd sends. Only you run this program; agents run tdkd.")
+    public static RootCommand CreateRoot() => CreateRoot(CommandEnvironment.ForProcess);
+
+    /// <param name="environment">Called when a command runs, so that building the command tree touches nothing.</param>
+    public static RootCommand CreateRoot(Func<CommandEnvironment> environment)
+    {
+        var root = new RootCommand(
+            "Keep provider keys and add them to requests that tdkd sends. Only you run this program; agents run tdkd.")
         {
-            SetupCommand.Create(),
+            SetupCommand.Create(environment),
             UnlockCommand.Create(),
             LockCommand.Create(),
-            RecoverCommand.Create(),
+            RecoverCommand.Create(environment),
             UpdateCommand.Create(),
             ProvisionCommand.Create(),
             new Command("key", "Manage the keys in the vault")
             {
-                KeyAddCommand.Create(),
-                KeyRemoveCommand.Create(),
-                KeyListCommand.Create(),
-                KeyCompareCommand.Create(),
+                KeyAddCommand.Create(environment),
+                KeyRemoveCommand.Create(environment),
+                KeyListCommand.Create(environment),
+                KeyCompareCommand.Create(environment),
             },
             new Command("endpoint", "Manage your own endpoints")
             {
-                EndpointAddCommand.Create(),
-                EndpointRemoveCommand.Create(),
-                EndpointListCommand.Create(),
+                EndpointAddCommand.Create(environment),
+                EndpointRemoveCommand.Create(environment),
+                EndpointListCommand.Create(environment),
             },
             new Command("model", "Manage which models a profile may use")
             {
-                ModelAllowCommand.Create(),
-                ModelRemoveCommand.Create(),
-                ModelListCommand.Create(),
+                ModelAllowCommand.Create(environment),
+                ModelRemoveCommand.Create(environment),
+                ModelListCommand.Create(environment),
             },
             new Command("budget", "Manage daily limits")
             {
-                BudgetSetCommand.Create(),
+                BudgetSetCommand.Create(environment),
             },
             new Command("profile", "Manage profiles")
             {
-                ProfileAddCommand.Create(),
-                ProfileRemoveCommand.Create(),
-                ProfileListCommand.Create(),
-                ProfileBindCommand.Create(),
+                ProfileAddCommand.Create(environment),
+                ProfileRemoveCommand.Create(environment),
+                ProfileListCommand.Create(environment),
+                ProfileBindCommand.Create(environment),
+                ProfileSetDefaultCommand.Create(environment),
+                ProfileSetProviderCommand.Create(environment),
             },
-            new Command("vault", "Repair the vault")
+            new Command("vault", "Change the passphrase of the vault, or accept an older copy of it")
             {
-                VaultAcceptRollbackCommand.Create(),
+                VaultChangePassphraseCommand.Create(environment),
+                VaultAcceptRollbackCommand.Create(environment),
             },
             new Command("service", "Run the broker as a service under its own account")
             {
@@ -63,12 +71,19 @@ internal static class BrokerCommandLine
                 ServiceStatusCommand.Create(),
             },
         };
+        DocumentedCommand.ShowDetailsInHelp(root);
+        return root;
+    }
 
-    public static int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error)
+    public static int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error) =>
+        Run(args, output, error, CommandEnvironment.ForProcess);
+
+    public static int Run(
+        IReadOnlyList<string> args, TextWriter output, TextWriter error, Func<CommandEnvironment> environment)
     {
         try
         {
-            var parsed = CreateRoot().Parse(args, Parser);
+            var parsed = CreateRoot(environment).Parse(args, Parser);
             if (parsed.Errors.Count > 0)
             {
                 return ReportUsage(parsed, error);
