@@ -148,6 +148,7 @@ public sealed class KeyCommandTests : IDisposable
     [InlineData("openrouter --source env", ExitCodes.InvalidUsage, "needs --key-env")]
     [InlineData("openrouter --source env --key-env LD_PRELOAD", ExitCodes.UnsafeEnvironment, "refused")]
     [InlineData("openrouter --source env --key-env https_proxy", ExitCodes.UnsafeEnvironment, "refused")]
+    [InlineData("openrouter --source env --key-env HOME", ExitCodes.UnsafeEnvironment, "the broker reads that variable itself")]
     [InlineData("openrouter --source env --key-env 1SAMPLE", ExitCodes.InvalidUsage, "letters, digits and underscores")]
     [InlineData("openrouter --source env --key-env SAMPLE-KEY", ExitCodes.InvalidUsage, "letters, digits and underscores")]
     [InlineData("openrouter --source env --key-env SAMPLE --pass-env HOME", ExitCodes.InvalidUsage, "only for --source exec")]
@@ -198,7 +199,7 @@ public sealed class KeyCommandTests : IDisposable
     [UnsupportedOSPlatform("windows")]
     public async Task A_helper_is_stored_as_the_user_saw_and_confirmed_it()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "The helper is a shell script");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The test sets Unix permissions");
         _world.WithProfile();
         var helper = CreateHelper("helper");
         var link = _world.PathOf("link");
@@ -218,6 +219,7 @@ public sealed class KeyCommandTests : IDisposable
         Assert.Contains($"  SHA-256:   {digest}", added.User.Screen);
         Assert.Contains("  Arguments: \"show\" \"a \\\"b\\\"\\u{1b}[2J\"", added.User.Screen);
         Assert.Contains("  Variables: HOME, SAMPLE_TOKEN", added.User.Screen);
+        Assert.Matches(@"Next, set SAMPLE_TOKEN and run:\r?\n  tdkd-broker unlock --key-env SAMPLE_TOKEN\r?\n", added.Output);
         Assert.Matches($"exec {ResolvedPath(helper)} ", list.Output);
         _world.Read(payload =>
         {
@@ -239,7 +241,7 @@ public sealed class KeyCommandTests : IDisposable
     [UnsupportedOSPlatform("windows")]
     public async Task A_helper_that_other_users_can_replace_is_refused(UnixFileMode onFile, UnixFileMode onDirectory)
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "The helper is a shell script");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The test sets Unix permissions");
         var helper = CreateHelper("bin", "helper");
         var directory = Path.GetDirectoryName(helper)!;
         File.SetUnixFileMode(helper, File.GetUnixFileMode(helper) | onFile);
@@ -256,16 +258,21 @@ public sealed class KeyCommandTests : IDisposable
     [UnsupportedOSPlatform("windows")]
     public async Task A_helper_is_refused_when_a_directory_further_up_is_open_or_when_it_cannot_run()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "The helper is a shell script");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The test sets Unix permissions");
         var deep = CreateHelper("open", "private", "helper");
         var open = _world.PathOf("open");
         File.SetUnixFileMode(open, File.GetUnixFileMode(open) | UnixFileMode.OtherWrite);
         var plain = CreateHelper("plain");
         File.SetUnixFileMode(plain, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var script = CreateHelper("script");
+        File.WriteAllText(script, "#!/bin/sh\necho sample\n", Encoding.ASCII);
 
         var replaceable = await AddAsync("openrouter", new UserAtTerminal(), "--source", "exec", "--", deep);
         var notExecutable = await AddAsync("openrouter", new UserAtTerminal(), "--source", "exec", "--", plain);
+        var interpreted = await AddAsync("openrouter", new UserAtTerminal(), "--source", "exec", "--", script);
 
+        Assert.Equal(ExitCodes.InvalidUsage, interpreted.ExitCode);
+        Assert.Contains("Name the interpreter as the helper", interpreted.Error);
         Assert.Matches($"Other users can change {ResolvedPath(open)},", replaceable.Error);
         Assert.Contains("is not executable", notExecutable.Error);
     }
@@ -378,7 +385,8 @@ public sealed class KeyCommandTests : IDisposable
             Directory.CreateDirectory(_world.PathOf(path[..depth]), onlyOwner);
         }
 
-        File.WriteAllText(file, "#!/bin/sh\necho sample\n", Encoding.ASCII);
+        // Never run: adding a helper only inspects it.
+        File.WriteAllText(file, "sample program", Encoding.ASCII);
         File.SetUnixFileMode(file, onlyOwner);
         return file;
     }

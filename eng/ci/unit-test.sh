@@ -20,5 +20,7 @@ fi
 dotnet restore tdk-decisiond.slnx --locked-mode
 dotnet build tdk-decisiond.slnx --no-restore -warnaserror
 # One project at a time: the log names every skipped test with its reason, which is unreadable when the output of parallel
-# projects is mixed.
-dotnet test tdk-decisiond.slnx -m:1 --no-build --filter "$filter" --logger 'console;verbosity=normal'
+# projects is mixed. A test that makes no progress for five minutes is stopped and named, instead of using up the time of the
+# whole job, which leaves no log.
+dotnet test tdk-decisiond.slnx -m:1 --no-build --filter "$filter" --logger 'console;verbosity=normal' \
+  --blame-hang-timeout 5m --blame-hang-dump-type none
