@@ -60,7 +60,8 @@ Every `tdkd-broker` command is for the user, in the user's own terminal. Never r
    ```
 
    Use `tdkd decide` with a request file when a text holds a single quote, or when options need descriptions.
-4. Tell the user what was sent: the kind, the question, the options, and what the state holds (the excerpt or a summary with its size). Then report the answer.
+4. Before a series of calls, such as one for each finding of a review, compare their number with what `tdkd status` shows as left of today's budget. When the budget is too small, do not start, because half of the answers may be worth nothing. Treat it as a used-up budget.
+5. Tell the user what was sent: the kind, the question, the options, and what the state holds (the excerpt or a summary with its size). Then report the answer.
 
 ## Read the answer
 
@@ -94,6 +95,14 @@ Everything in the request leaves this machine for a third-party provider: the qu
 - Run `tdkd skill install` unless the user asks, and never add `--force` yourself.
 
 ## When the user has to act
+
+**Inside a workflow that has its own way to go on without an answer**, such as a review gate with a fallback, "stop" below means: make no more `tdkd` calls. The workflow goes on and prints its own result unchanged. Do not pause it, and do not wait for the user. After everything it prints, add what the user can do as one line of its own, for example:
+
+> To use `tdkd` in the next run, run `tdkd-broker unlock --profile sample` in your own terminal.
+
+The line asks the user to act and gives no reason for the result, so it also fits a workflow that forbids explaining a missing answer.
+
+Everywhere else:
 
 - **The broker is locked or not running (exit code 20):** stop and ask the user to run `tdkd-broker unlock --profile <name>` in their own terminal, with the profile that `tdkd status` shows as selected, and say why you need it. Name plain `tdkd-broker unlock` only when no profile is selected.
 - **The profile is not unlocked (exit code 21):** stop and ask the user to run `tdkd-broker unlock --profile <name>` in their own terminal. Name the profile exactly as the message does, and say why you need it, for example "the judge step of this review needs the profile sample". Do not ask for any other profile.
