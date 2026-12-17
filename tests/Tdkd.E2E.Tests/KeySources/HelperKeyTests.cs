@@ -57,6 +57,23 @@ public sealed class HelperKeyTests
     }
 
     [Fact]
+    public async Task While_the_broker_serves_nothing_is_left_of_a_helper_but_the_header_it_sends()
+    {
+        await using var world = await UnlockWorld.CreateWithoutProtectionAsync();
+        var (key, token) = (SentinelKey.Create(), SentinelKey.Create());
+        world.CreateVault(Helper("read -r key <\"$0\"; echo \"$key\"", [key.WriteTo(world.Directory)], [TokenVariable]));
+        ProcessProbe.AdoptOrphans();
+
+        var unlocked = await world.UnlockAsync(
+            new Dictionary<string, string?> { [TokenVariable] = token.Value }, "--key-env", TokenVariable);
+
+        Assert.Equal(ExitCodes.Success, unlocked.ExitCode);
+        var daemon = await world.FindDaemonAsync();
+        Assert.Equal((0, 1), ProcessProbe.CountInMemory(daemon, key));
+        Assert.Equal((0, 0), ProcessProbe.CountInMemory(daemon, token));
+    }
+
+    [Fact]
     public async Task A_helper_that_was_changed_or_fails_stops_unlock_and_is_not_quoted()
     {
         await using var world = await UnlockWorld.CreateAsync();
