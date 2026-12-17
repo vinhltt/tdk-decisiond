@@ -73,9 +73,10 @@ for program in tdkd tdkd-broker; do
   file="$output/$program$exe"
   [ -f "$file" ] || { echo "publish.sh: $file was not built" >&2; exit 1; }
   if [ "${platform%-*}" = "osx" ]; then
-    # Ad-hoc, because there is no Developer ID. The hardened runtime is what makes macOS ignore DYLD_* variables.
+    # Ad-hoc, because there is no Developer ID. The hardened runtime asks macOS to ignore DYLD_* variables.
     codesign --force --sign - --options runtime "$file"
     codesign --verify --strict "$file"
+    codesign --display --verbose "$file"
   fi
 done
 ls -l "$output"
