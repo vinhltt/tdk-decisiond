@@ -1,0 +1,155 @@
+using Tdkd.Contracts;
+using Tdkd.Contracts.Protocol;
+using Tdkd.E2E.Tests.Support;
+using Tdkd.TestSupport;
+using Tdkd.TestSupport.Pty;
+
+namespace Tdkd.E2E.Tests.Unlock;
+
+public class UnlockTests
+{
+    [Fact]
+    public async Task Unlock_shows_where_the_keys_go_and_returns_while_the_daemon_serves()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        await using var user = new BrokerSandbox();
+        var key = await user.SetUpWithEndpointAsync(upstream.Origin);
+
+        var unlocked = await user.TryUnlockAsync([]);
+
+        BrokerSandbox.AssertSuccess(unlocked, "unlock");
+        Assert.Contains($"{BrokerSandbox.Endpoint}  {upstream.Origin}  key from the vault  no daily budget", unlocked.Screen);
+        Assert.Contains("Unlocked 1 profile(s)", unlocked.Screen);
+        Assert.Equal(ExitCodes.Success, (await user.AskAsync()).ExitCode);
+        Assert.Equal($"Bearer {key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
+    }
+
+    /// <summary>A shell pipeline or a secret manager takes the streams, but the user is still at the terminal.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Secrets_are_typed_at_the_terminal_whether_or_not_the_streams_are_redirected(bool redirected)
+    {
+        await using var user = new BrokerSandbox();
+        await user.SetUpAsync();
+
+        var result = await PtyHarness.RunAsync(new PtyCommand(user.Broker, ["profile", "add", "sample-dev"])
+        {
+            Environment = user.Environment,
+            Steps = [PtyStep.TypeFile(BrokerSandbox.VaultPrompt, user.PassphraseFile)],
+            RedirectStandardStreams = redirected,
+        });
+
+        BrokerSandbox.AssertSuccess(result, "profile add");
+        Assert.Contains("Added profile sample-dev.", redirected ? result.StandardOutput : result.Screen);
+        Assert.Equal(redirected, !result.Screen.Contains("Added profile", StringComparison.Ordinal));
+        Assert.False(user.Passphrase.IsIn(result.Screen + result.StandardOutput + result.StandardError));
+    }
+
+    [Fact]
+    public async Task A_wrong_passphrase_or_an_interruption_starts_no_daemon()
+    {
+        // The name tells the processes of this test from those of the others.
+        var profile = $"sample-{Guid.NewGuid():N}";
+        await using var user = new BrokerSandbox();
+        await user.SetUpAsync();
+        await user.AddProfileAsync(profile);
+        string[] command = ["unlock", "--profile", profile];
+
+        var wrong = await user.RunBrokerAsync(
+            command, [PtyStep.TypeFile(BrokerSandbox.VaultPrompt, user.FileWith(SentinelKey.Create()))]);
+        var interrupted = await user.RunBrokerAsync(command, [PtyStep.TypeText(BrokerSandbox.VaultPrompt, "\u0003")]);
+
+        Assert.Equal(ExitCodes.WrongUnlockSecret, wrong.ExitCode);
+        Assert.NotEqual(ExitCodes.Success, interrupted.ExitCode);
+        Assert.False(File.Exists(user.SocketPath));
+        await WaitUntilNoProcessNamesAsync(profile);
+        Assert.Equal(ExitCodes.BrokerLocked, (await user.AskAsync("--profile", profile)).ExitCode);
+    }
+
+    [Fact]
+    public async Task Unlocking_another_profile_keeps_the_first_one_and_its_budget_in_a_new_process()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        await using var user = new BrokerSandbox();
+        await user.SetUpWithEndpointAsync(upstream.Origin);
+        await user.AddProfileAsync("sample-work");
+        await user.AddEndpointAsync("sample-work", BrokerSandbox.Endpoint, upstream.Origin);
+        var first = await user.UnlockAsync("--profile", BrokerSandbox.Profile);
+        Assert.Equal(ExitCodes.Success, (await user.AskAsync()).ExitCode);
+
+        var again = await user.TryUnlockAsync(["--profile", "sample-work"], PtyStep.TypeText("[y/N] ", "y\n"));
+
+        BrokerSandbox.AssertSuccess(again, "unlock");
+        Assert.Contains($"reports these other profiles as unlocked: {BrokerSandbox.Profile}.", again.Screen);
+        await BrokerSandbox.WaitForEndAsync(first);
+        using var connection = user.Connect();
+        var status = await connection.GetStatusAsync();
+        Assert.Equal([BrokerSandbox.Profile, "sample-work"], status.Profiles.Select(profile => profile.Name).Order());
+        Assert.Equal(
+            (1, SystemOne.InputTokens),
+            (UsageOf(status, BrokerSandbox.Profile).RequestsUsed, UsageOf(status, BrokerSandbox.Profile).InputTokensUsed));
+        Assert.Equal(ExitCodes.Success, (await user.AskAsync("--profile", BrokerSandbox.Profile)).ExitCode);
+        Assert.Equal(ExitCodes.Success, (await user.AskAsync("--profile", "sample-work")).ExitCode);
+    }
+
+    [Theory]
+    [InlineData(null, BrokerDaemonEnd.Lock)]
+    [InlineData("TERM", BrokerDaemonEnd.Signal)]
+    [InlineData("INT", BrokerDaemonEnd.Signal)]
+    [InlineData("HUP", BrokerDaemonEnd.Signal)]
+    public async Task Lock_and_every_ending_signal_stop_the_daemon_and_remove_the_socket(string? signal, string reason)
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        await using var user = new BrokerSandbox();
+        await user.SetUpWithEndpointAsync(upstream.Origin);
+        var daemon = await user.UnlockAsync();
+
+        // An agent may lock at any time, so this needs no terminal.
+        await (signal is null ? user.LockAsync() : BrokerSandbox.SendSignalAsync(signal, daemon));
+
+        await BrokerSandbox.WaitForEndAsync(daemon);
+        Assert.False(File.Exists(user.SocketPath));
+        Assert.Contains($"\"event\":\"stopped\",\"error\":\"{reason}\"", File.ReadLines(user.AuditLog).Last());
+        Assert.Equal(ExitCodes.BrokerLocked, (await user.AskAsync()).ExitCode);
+        Assert.Empty(upstream.Requests);
+    }
+
+    private static BudgetStatus UsageOf(BrokerStatus status, string profile) =>
+        status.Profiles.Single(candidate => candidate.Name == profile).Bindings.Single().Budget;
+
+    /// <summary>The command line of a process stays readable when its memory is not.</summary>
+    private static async Task WaitUntilNoProcessNamesAsync(string text)
+    {
+        for (var attempt = 0; attempt < 250; attempt++)
+        {
+            if (!Directory.EnumerateDirectories("/proc").Any(process => CommandLineOf(process).Contains(text, StringComparison.Ordinal)))
+            {
+                return;
+            }
+
+            await Task.Delay(20);
+        }
+
+        Assert.Fail("A process of the failed unlock is still running");
+    }
+
+    private static string CommandLineOf(string process)
+    {
+        try
+        {
+            return File.ReadAllText(Path.Combine(process, "cmdline"));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return "";
+        }
+    }
+
+    /// <summary>The words the audit log uses.</summary>
+    private static class BrokerDaemonEnd
+    {
+        public const string Lock = "lock";
+        public const string Signal = "signal";
+    }
+}
