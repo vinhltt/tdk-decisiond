@@ -27,17 +27,22 @@ internal static class EnvironmentPolicy
     /// <summary>Variables that send traffic through a proxy, in either spelling.</summary>
     public const string RefusedSuffix = "_PROXY";
 
-    /// <summary>True when a key must never be read from a variable of this name.</summary>
+    /// <summary>
+    /// True when a key must never be read from a variable of this name. That includes the allowed names: they stay in the
+    /// environment, where a key must not be.
+    /// </summary>
     public static bool IsRefusedKeyVariable(string name) =>
         name.Length == 0
         || name.Contains('=')
+        || AllowedNames.Contains(name, StringComparer.Ordinal)
         || RefusedPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
         || RefusedNames.Contains(name, StringComparer.OrdinalIgnoreCase)
         || name.EndsWith(RefusedSuffix, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Returns the names given with <c>--key-env</c>, read the way the constructor reads them: it cannot use the command
-    /// line parser, so it accepts the option anywhere before a bare <c>--</c>.
+    /// line parser, so it accepts the option anywhere before a bare <c>--</c>. The constructor moves the values of these
+    /// variables out of the environment; <see cref="Linux.EnvironBlock"/> reads them.
     /// </summary>
     /// <param name="arguments">The command line without the program name.</param>
     public static IReadOnlyList<string> KeyVariablesNamedBy(IReadOnlyList<string> arguments)
