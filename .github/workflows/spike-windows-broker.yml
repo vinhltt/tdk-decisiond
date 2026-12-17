@@ -4,6 +4,7 @@ name: spike-windows-broker
 on:
   push:
     branches: [feat/windows-broker]
+    paths: ['spike/WindowsSpike/**', spike/run-windows.ps1, spike/run-wsl.ps1, spike/wsl-inside.sh]
 
 permissions:
   contents: read

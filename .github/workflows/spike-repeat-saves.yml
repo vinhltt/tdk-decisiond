@@ -1,0 +1,51 @@
+name: spike-repeat-saves
+
+# Runs one test many times on Windows, with and without a change to the vault. This file stays on its branch.
+on:
+  push:
+    branches: [feat/windows-broker]
+    paths: [.github/workflows/spike-repeat-saves.yml, spike/repeat-saves.ps1]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spike-repeat-saves
+  cancel-in-progress: true
+
+jobs:
+  repeat:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2]
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: spike
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 960ea3abb254e14a090b1a4df09d1fbac2778d85
+          path: before
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ec3738dc5704b2914f294369770693c0e359da29
+          path: after
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: before/global.json
+      - run: |
+          foreach ($side in 'before', 'after') {
+            git -C $side log -1 --format="$side = %H %s"
+            dotnet build $side/tests/Tdkd.Vault.Tests -v quiet
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - run: spike/spike/repeat-saves.ps1
