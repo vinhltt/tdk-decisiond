@@ -1,6 +1,7 @@
 name: live-providers
 
-# Real provider calls run only for code that is already on main, or by hand. They never run for a pull request.
+# Real provider calls run only for code that is already on main, or by hand. They never run for a pull request, because its
+# code could read the keys.
 on:
   push:
     branches: [main]
@@ -12,6 +13,26 @@ permissions:
 jobs:
   live-providers:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - name: Placeholder
-        run: echo "No provider is called here yet."
+      - name: Report which providers can be tested
+        # Only whether a key exists reaches the script, never the key.
+        env:
+          OPENROUTER: ${{ secrets.TDKD_TEST_OPENROUTER != '' }}
+          TYPESAFE: ${{ secrets.TDKD_TEST_TYPESAFE != '' }}
+          OPENAI: ${{ secrets.TDKD_TEST_OPENAI != '' }}
+          GEMINI: ${{ secrets.TDKD_TEST_GEMINI != '' }}
+          VERCEL_AI_GATEWAY: ${{ secrets.TDKD_TEST_VERCEL_AI_GATEWAY != '' }}
+          CLOUDFLARE: ${{ secrets.TDKD_TEST_CLOUDFLARE != '' && secrets.TDKD_TEST_CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          {
+            echo "| Provider | Result |"
+            echo "|---|---|"
+            for provider in OPENROUTER TYPESAFE OPENAI GEMINI VERCEL_AI_GATEWAY CLOUDFLARE; do
+              if [ "${!provider}" = "true" ]; then
+                echo "| $provider | not called: the test does not exist yet |"
+              else
+                echo "| $provider | skipped: waiting for a key |"
+              fi
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
