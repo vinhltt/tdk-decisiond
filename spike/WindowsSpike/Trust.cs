@@ -183,6 +183,10 @@ internal static class Trust
         var location = how == "machine" ? StoreLocation.LocalMachine : StoreLocation.CurrentUser;
         report.Try($"plant.{how}", () => Plant(publicOnly, how, location));
 
+        // Before the process builds any other chain, so that nothing it remembers can help.
+        report.Add("plant.first.own-list-of-machine-roots", CheckWithList(signed, [], Read(StoreName.Root, StoreLocation.LocalMachine)));
+        report.Add("plant.first.machine-context", CheckWithMachine(signed, []));
+
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var accepting = Task.Run(async () =>

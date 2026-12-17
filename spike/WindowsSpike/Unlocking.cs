@@ -32,25 +32,17 @@ internal static class Unlocking
     {
         var isStrict = !arguments.Has("unprotected");
 
-        // The writing end of an anonymous pipe is opened by name, so with the strict default list CreatePipe would fail.
         var (readyRead, readyWrite) = Spawner.CreatePipe();
         if (isStrict)
         {
+            // For a moment this process holds a handle with every right on the child, so nobody may copy its handles.
             Protection.Apply(Native.GetCurrentProcess(), Protection.WithoutOwnerRights);
             Protection.Apply(Native.GetCurrentThread(), Protection.ForNewObjects);
-            Protection.SetDefaultList(Protection.ForNewObjects);
         }
 
         report.Add("launcher.milliseconds-from-start-to-list",
             (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds);
 
-        report.Try("launcher.pipe-after-list", () =>
-        {
-            var (read, write) = Spawner.CreatePipe();
-            _ = Native.CloseHandle(read);
-            _ = Native.CloseHandle(write);
-            return "ok";
-        });
         var standard = new[] { StandardInput, StandardOutput, StandardError }.Select(Native.GetStdHandle).ToArray();
         List<nint> handles = [Spawner.Inheritable(readyWrite)];
         foreach (var handle in standard.Where(handle => handle is not 0 and not -1).Distinct())
@@ -78,6 +70,12 @@ internal static class Unlocking
             Flags = Native.CreateSuspended,
             Standard = (standard[0], standard[1], standard[2]),
         });
+
+        if (isStrict)
+        {
+            report.Add("launcher.step", "protect the token of the child");
+            Protection.ProtectToken(child.Process);
+        }
 
         report.Add("launcher.step", "exchange the handles");
 

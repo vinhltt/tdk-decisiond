@@ -89,6 +89,8 @@ internal static unsafe class Memory
 
         report.Try("OpenThread.ALL_ACCESS", () => CountThreads(processId, Native.ThreadAllAccess));
         report.Try("OpenThread.SET_CONTEXT", () => CountThreads(processId, Native.ThreadSetContext));
+        report.Try("OpenProcessToken.ADJUST_DEFAULT", () => OpenToken(processId, 0x80));
+        report.Try("OpenProcessToken.WRITE_DAC", () => OpenToken(processId, Native.WriteDac));
         report.Try("ReadProcessMemory", () => ReadAll(processId, sentinel));
         report.Try("MiniDumpWriteDump", () => Dump(processId, sentinel));
     }
@@ -121,6 +123,26 @@ internal static unsafe class Memory
         if (process != 0)
         {
             _ = Native.CloseHandle(process);
+        }
+
+        return outcome;
+    }
+
+    /// <summary>Who can change the default list of the token decides who may open the threads that start later.</summary>
+    private static string OpenToken(uint processId, uint right)
+    {
+        var process = Native.OpenProcess(Native.ProcessQueryLimitedInformation, 0, processId);
+        if (process == 0)
+        {
+            return $"OpenProcess: {Native.Outcome(false)}";
+        }
+
+        var isOpen = Native.OpenProcessToken(process, right, out var token) != 0;
+        var outcome = Native.Outcome(isOpen);
+        _ = Native.CloseHandle(process);
+        if (isOpen)
+        {
+            _ = Native.CloseHandle(token);
         }
 
         return outcome;

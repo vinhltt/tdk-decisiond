@@ -347,7 +347,7 @@ function Invoke-Libraries {
     $modules = $line.Split(' ') | Where-Object { $_ -match '\.dll$' -and $_ -notmatch '^(ntdll|kernel32|kernelbase|ucrtbase)\.dll$' }
     foreach ($variant in 'plain', 'direct', 'direct+system-folder-only', 'direct+prefer-system-images', 'direct+both', 'direct+mitigated') {
         $program = if ($variant -match 'direct') { 'spike-direct.exe' } else { 'spike.exe' }
-        $options = if ($variant -match 'mitigated') { @('mitigated', '--', 'work') } else { @('work') }
+        [string[]]$options = if ($variant -match 'mitigated') { 'mitigated', '--', 'work' } else { 'work' }
         if ($variant -match 'system-folder-only|both') { $options += '--system-folder-only' }
         if ($variant -match 'prefer-system-images|both') { $options += '--prefer-system-images' }
         foreach ($place in 'program folder') {

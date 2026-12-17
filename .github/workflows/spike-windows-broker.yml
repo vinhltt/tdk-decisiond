@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        parts: [Users SameUser Service Pipes, Console Settings Append Crash, Libraries, Trust]
+        parts: [SameUser Service Pipes, Console Settings Append Crash, Libraries, Trust]
     runs-on: windows-2025
     timeout-minutes: 20
     defaults:

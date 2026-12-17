@@ -44,21 +44,48 @@ internal static unsafe class Protection
     public static void SetDefaultList(string sddl)
     {
         const uint adjustDefault = 0x80;
+        Check(Native.OpenProcessToken(Native.GetCurrentProcess(), adjustDefault, out var token));
+        try
+        {
+            SetDefaultList(token, sddl);
+        }
+        finally
+        {
+            _ = Native.CloseHandle(token);
+        }
+    }
+
+    /// <summary>
+    /// For a process that has not run yet: every thread it starts later is closed to the user, and nobody can change that
+    /// through its token. When the creator has a strict default list itself, the token of the child gets that list as its own
+    /// protection, and then the child cannot even ask who it is.
+    /// </summary>
+    public static void ProtectToken(nint process)
+    {
+        const uint adjustDefaultAndWriteDac = 0x40080;
+        const string readOnly = "0x20008"; // READ_CONTROL, TOKEN_QUERY
+        Check(Native.OpenProcessToken(process, adjustDefaultAndWriteDac, out var token));
+        try
+        {
+            SetDefaultList(token, ForNewObjects);
+            Apply(token, $"D:P(A;;GA;;;SY)(A;;{readOnly};;;{User})(A;;{readOnly};;;OW)");
+        }
+        finally
+        {
+            _ = Native.CloseHandle(token);
+        }
+    }
+
+    private static void SetDefaultList(nint token, string sddl)
+    {
         const int defaultDacl = 6; // TokenDefaultDacl
         var list = new RawSecurityDescriptor(sddl).DiscretionaryAcl!;
         var bytes = new byte[list.BinaryLength];
         list.GetBinaryForm(bytes, 0);
-        Check(Native.OpenProcessToken(Native.GetCurrentProcess(), adjustDefault, out var token));
         fixed (byte* pointer = bytes)
         {
             var information = (nint)pointer;
-            var result = Native.SetTokenInformation(token, defaultDacl, &information, (uint)sizeof(nint));
-            var error = Marshal.GetLastPInvokeError();
-            _ = Native.CloseHandle(token);
-            if (result == 0)
-            {
-                throw new Win32Exception(error);
-            }
+            Check(Native.SetTokenInformation(token, defaultDacl, &information, (uint)sizeof(nint)));
         }
     }
 
