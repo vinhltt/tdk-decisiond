@@ -68,7 +68,7 @@ internal static class ScriptRunner
                 }
 
                 searchFrom = found + step.WaitFor.Length;
-                await input.WriteAsync(step.ReadInput(), cancellationToken);
+                await input.WriteAsync(step.ReadInput(shown[..searchFrom]), cancellationToken);
                 await input.FlushAsync(cancellationToken);
                 steps.Dequeue();
             }
