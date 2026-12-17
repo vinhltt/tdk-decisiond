@@ -108,7 +108,11 @@ internal sealed class CommandWorld : IDisposable
         };
         User = UserEnvironment.Current with { Home = _directory.PathOf("home"), Variable = Variables.GetValueOrDefault };
         Passphrase = NewSecret();
+        Service = new FakeServiceManager(_directory.PathOf("service"));
     }
+
+    /// <summary>The broker service of this machine, which is not installed at first.</summary>
+    public FakeServiceManager Service { get; }
 
     public IReadOnlyDictionary<string, string?> Variables { get; }
 
@@ -218,7 +222,13 @@ internal sealed class CommandWorld : IDisposable
     {
         using var output = new StringWriter();
         using var error = new StringWriter();
-        var environment = new CommandEnvironment { User = User, OpenTerminal = () => user };
+        var environment = new CommandEnvironment
+        {
+            User = User,
+            OpenTerminal = () => user,
+            Service = () => Service,
+            Program = "/usr/local/bin/tdkd-broker",
+        };
         var exitCode = await Task.Run(() => BrokerCommandLine.Run(args, output, error, () => environment));
         var result = new CommandResult(exitCode, output.ToString(), error.ToString(), user);
 

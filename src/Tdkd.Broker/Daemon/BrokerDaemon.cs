@@ -1,9 +1,6 @@
-using System.Net.Sockets;
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Connections;
-using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,7 +22,6 @@ internal sealed record DaemonParts(
 /// The broker while it holds keys: it serves the socket until someone locks it, its time is up, or a signal ends it, and
 /// then wipes the keys before anything else.
 /// </summary>
-[UnsupportedOSPlatform("windows")]
 internal sealed class BrokerDaemon
 {
     public const string StoppedByLock = "lock";
@@ -36,32 +32,35 @@ internal sealed class BrokerDaemon
 
     private readonly DaemonParts _parts;
     private readonly WebApplication _server;
-    private readonly string _socketPath;
-    private readonly ITimer _expiry;
+    private readonly IBrokerListener _listener;
+    private readonly ITimer? _expiry;
     private readonly TaskCompletionSource<string> _stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private BrokerDaemon(DaemonParts parts, WebApplication server, string socketPath, DateTimeOffset expiresAt, TimeSpan lifetime)
+    private BrokerDaemon(
+        DaemonParts parts, WebApplication server, IBrokerListener listener, DaemonPolicy policy, DateTimeOffset? expiresAt)
     {
         _parts = parts;
         _server = server;
-        _socketPath = socketPath;
+        _listener = listener;
         ExpiresAt = expiresAt;
-        _expiry = parts.Clock.CreateTimer(_ => RequestStop(StoppedByExpiry), null, lifetime, Timeout.InfiniteTimeSpan);
+        _expiry = policy.Lifetime is { } lifetime
+            ? parts.Clock.CreateTimer(_ => RequestStop(StoppedByExpiry), null, lifetime, Timeout.InfiniteTimeSpan)
+            : null;
     }
 
-    public DateTimeOffset ExpiresAt { get; }
+    /// <summary>When the keys are wiped; null when there is no limit.</summary>
+    public DateTimeOffset? ExpiresAt { get; }
 
-    /// <summary>Starts to serve on a socket from <see cref="BrokerSocket.Bind"/>, and takes the socket over.</summary>
-    /// <param name="lifetime">After this time the daemon wipes its keys and stops.</param>
-    public static async Task<BrokerDaemon> StartAsync(DaemonParts parts, Socket boundSocket, string socketPath, TimeSpan lifetime)
+    /// <summary>Starts to serve. On success the daemon owns the listener; when this throws, the caller still does.</summary>
+    public static async Task<BrokerDaemon> StartAsync(DaemonParts parts, IBrokerListener listener, DaemonPolicy policy)
     {
-        var expiresAt = parts.Clock.GetUtcNow() + lifetime;
+        var expiresAt = parts.Clock.GetUtcNow() + policy.Lifetime;
         BrokerDaemon? daemon = null;
         var forwarder = new Forwarder(
             parts.Routes, parts.Keys, parts.Clients, parts.Ledger, parts.Audit, parts.Limits, parts.Clock,
             RequestHandler.ProgramVersion);
         var handler = new RequestHandler(
-            parts.Routes, forwarder, parts.Ledger, expiresAt,
+            parts.Routes, forwarder, parts.Ledger, policy, expiresAt,
             wipeKeys: parts.Keys.Dispose,
             stopAfterLock: () => daemon!.RequestStop(StoppedByLock));
 
@@ -74,19 +73,27 @@ internal sealed class BrokerDaemon
 
             // The forwarder enforces its own limit, so that the client gets the broker's error and not a bare status.
             options.Limits.MaxRequestBodySize = null;
-            options.ListenHandle((ulong)boundSocket.SafeHandle.DangerousGetHandle(), listen =>
+        });
+        listener.AddTo(builder.WebHost, listen =>
+        {
+            listen.Protocols = HttpProtocols.Http1;
+            listen.Use(next => connection =>
             {
-                listen.Protocols = HttpProtocols.Http1;
-                listen.Use(AdmitOwnUserOnly);
+                if (listener.Admit(connection) is not { } peer)
+                {
+                    connection.Abort();
+                    return Task.CompletedTask;
+                }
+
+                connection.Items[typeof(BrokerPeer)] = peer;
+                return next(connection);
             });
         });
 
         var server = builder.Build();
         server.Run(handler.HandleAsync);
         await server.StartAsync();
-
-        // The server owns the descriptor now and closes it when it stops.
-        boundSocket.SafeHandle.SetHandleAsInvalid();
+        listener.HandOver();
 
         try
         {
@@ -99,7 +106,7 @@ internal sealed class BrokerDaemon
             throw;
         }
 
-        daemon = new BrokerDaemon(parts, server, socketPath, expiresAt, lifetime);
+        daemon = new BrokerDaemon(parts, server, listener, policy, expiresAt);
         return daemon;
     }
 
@@ -139,18 +146,16 @@ internal sealed class BrokerDaemon
     {
         // First, and before waiting for anything: from here on no request can carry a key.
         _parts.Keys.Dispose();
-        await _expiry.DisposeAsync();
-
-        // The path is given up while the server still listens: a broker that takes over waits until nothing answers at
-        // the path, and from then on this one must not touch it. If a newer broker has already put its own socket there,
-        // that one stays.
-        if (BrokerSocket.BelongsToThisProcess(_socketPath))
+        if (_expiry is not null)
         {
-            File.Delete(_socketPath);
+            await _expiry.DisposeAsync();
         }
 
+        // Before the server stops: a broker that takes over waits until nothing answers at the address.
+        _listener.Release();
         await _server.StopAsync();
         await _server.DisposeAsync();
+        _listener.Dispose();
 
         _parts.Clients.Dispose();
         try
@@ -162,24 +167,4 @@ internal sealed class BrokerDaemon
             // The keys are wiped and the socket is gone; a full disk must not keep the process alive.
         }
     }
-
-    /// <summary>
-    /// Drops a connection from any other user before a byte of it is read. The socket's mode already keeps others out;
-    /// this holds even if the mode is changed later.
-    /// </summary>
-    private static Func<ConnectionDelegate, ConnectionDelegate> AdmitOwnUserOnly => next => connection =>
-    {
-        var socket = connection.Features.Get<IConnectionSocketFeature>()?.Socket;
-        var peer = socket is null ? null : SocketPeer.Of(socket);
-        if (peer is null || !IsOwnUser(peer.Value))
-        {
-            connection.Abort();
-            return Task.CompletedTask;
-        }
-
-        connection.Items[typeof(SocketPeer)] = peer.Value;
-        return next(connection);
-    };
-
-    internal static bool IsOwnUser(SocketPeer peer) => OperatingSystem.IsLinux() && peer.UserId == Hardening.LinuxProcess.EffectiveUserId;
 }

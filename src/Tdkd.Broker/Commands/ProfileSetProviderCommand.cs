@@ -27,6 +27,7 @@ internal static class ProfileSetProviderCommand
         {
             profile,
             provider,
+            new ServiceOption(),
         };
         command.SetAction((parsed, _) => OpenVault.RunAsync(parsed, environment(), vault =>
         {

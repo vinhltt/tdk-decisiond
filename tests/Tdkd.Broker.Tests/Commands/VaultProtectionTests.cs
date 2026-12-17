@@ -41,12 +41,23 @@ public sealed class VaultProtectionTests : IDisposable
         "profile set-default sample-dev",
     ];
 
+    public static TheoryData<string> CommandsOfTheService { get; } =
+    [
+        "provision --profile sample-dev --provider openrouter",
+        "service install",
+        "service uninstall",
+        "key list --service",
+        "vault accept-rollback --service",
+    ];
+
     public void Dispose() => _world.Dispose();
 
     [Fact]
     public void The_lists_above_miss_no_command()
     {
-        string[] listed = [.. CommandsThatOpenTheVault.Concat(OtherCommands).Select(row => row.Data)];
+        // The status of the service is for everybody and shows nothing from its vault.
+        string[] listed =
+            [.. CommandsThatOpenTheVault.Concat(OtherCommands).Concat(CommandsOfTheService).Select(row => row.Data), "service status"];
 
         Assert.All(
             HelpTests.Documented,
@@ -56,6 +67,7 @@ public sealed class VaultProtectionTests : IDisposable
     [Theory]
     [MemberData(nameof(CommandsThatOpenTheVault))]
     [MemberData(nameof(OtherCommands))]
+    [MemberData(nameof(CommandsOfTheService))]
     public async Task Without_a_terminal_every_command_refuses_to_run(string commandLine)
     {
         Assert.SkipUnless(PtyHarness.IsSupported, "Starting without a terminal is not implemented on this system");

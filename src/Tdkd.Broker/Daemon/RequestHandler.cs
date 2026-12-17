@@ -14,7 +14,8 @@ internal sealed class RequestHandler(
     RouteTable table,
     Forwarder forwarder,
     IBudgetLedger ledger,
-    DateTimeOffset expiresAt,
+    DaemonPolicy policy,
+    DateTimeOffset? expiresAt,
     Action wipeKeys,
     Action stopAfterLock)
 {
@@ -40,6 +41,7 @@ internal sealed class RequestHandler(
         [BrokerErrorCodes.UpstreamResponseTooLarge] = "The upstream's answer is larger than the broker passes on",
         [BrokerErrorCodes.UpstreamResponseWithheld] =
             "The upstream's answer was not passed on, because it repeats the key or could not be checked for it",
+        [BrokerErrorCodes.LockNotAllowed] = "This broker runs as a service, and only an administrator can stop it",
         [BrokerErrorCodes.InternalError] = "The broker failed to handle the request",
     };
 
@@ -58,6 +60,9 @@ internal sealed class RequestHandler(
             {
                 case ("GET", BrokerProtocol.StatusPath):
                     await WriteStatusAsync(context);
+                    break;
+                case ("POST", BrokerProtocol.LockPath) when !policy.CanBeLocked:
+                    await WriteErrorAsync(context, BrokerErrorCodes.LockNotAllowed);
                     break;
                 case ("POST", BrokerProtocol.LockPath):
                     Lock(context);
@@ -84,8 +89,8 @@ internal sealed class RequestHandler(
             Header(context, BrokerProtocol.BindingHeader),
             Header(context, BrokerProtocol.UpstreamMethodHeader),
             Header(context, BrokerProtocol.UpstreamPathHeader),
-            context.Features.Get<IConnectionItemsFeature>()?.Items.TryGetValue(typeof(SocketPeer), out var peer) == true
-                ? (SocketPeer?)peer
+            context.Features.Get<IConnectionItemsFeature>()?.Items.TryGetValue(typeof(BrokerPeer), out var peer) == true
+                ? (BrokerPeer?)peer
                 : null);
 
         var outcome = await forwarder.ForwardAsync(
@@ -128,7 +133,7 @@ internal sealed class RequestHandler(
         var status = new BrokerStatus
         {
             Version = ProgramVersion,
-            Protection = ProtectionLevel.L1,
+            Protection = policy.Protection,
             ExpiresAt = expiresAt,
             Profiles = [.. table.Profiles.Select(profile => new UnlockedProfile
             {

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Tdkd.Broker.Commands;
+using Tdkd.Broker.Daemon;
 using Tdkd.Broker.Hardening;
 using Tdkd.Broker.KeySources;
 using Tdkd.Broker.Terminal;
@@ -20,6 +21,7 @@ internal static class BrokerFailure
         VaultException vault => (ExitCodeFor(vault.Error), vault.Message),
         KeySourceException => (ExitCodes.KeySourceRejected, exception.Message),
         UnsafeEnvironmentException => (ExitCodes.UnsafeEnvironment, exception.Message),
+        BudgetLedgerException => (ExitCodes.InternalError, exception.Message),
         SecretTooLongException => (ExitCodes.InvalidUsage, exception.Message),
         OperationCanceledException => (ExitCodes.InvalidUsage, "Canceled; nothing was changed"),
 

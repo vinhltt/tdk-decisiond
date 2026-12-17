@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using Tdkd.Broker.Commands;
 using Tdkd.Broker.Daemon;
+using Tdkd.Broker.Platform;
 using Tdkd.Broker.Terminal;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Configuration;
@@ -39,6 +40,9 @@ internal sealed record UpdateEnvironment
 
     /// <summary>The folder the broker service runs its own copy from, if there is a service.</summary>
     public required string ServiceFolder { get; init; }
+
+    /// <summary>Returns null on a system where the broker cannot run as a service.</summary>
+    public Func<IServiceManager?> FindService { get; init; } = ServicePlatform.FindManager;
 
     /// <summary>How long the running broker gets to wipe its keys and end.</summary>
     public TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(5);
@@ -297,25 +301,61 @@ internal static class UpdateFlow
         }
     }
 
-    /// <summary>Ends the broker of this user the way <c>tdkd-broker lock</c> does, because it still runs the old program.</summary>
+    /// <summary>
+    /// Makes the old program stop running: the service starts again, and the broker of this user ends the way
+    /// <c>tdkd-broker lock</c> does, because only the user can unlock the next one.
+    /// </summary>
     private static async Task<int> StopBrokerAsync(UpdateEnvironment environment, IUserTerminal terminal)
     {
-        var service = BrokerAddress.ForService(environment.User.Os).Location;
-        if ((await RunningBroker.FindAsync(service, environment.StopTimeout)).Kind == ListenerKind.Broker)
+        var serviceIsCurrent = RestartService(environment.FindService(), terminal);
+        var exitCode = await StopOwnBrokerAsync(environment, terminal);
+        return serviceIsCurrent ? exitCode : ExitCodes.InternalError;
+    }
+
+    /// <summary>
+    /// The service manager is asked and not the socket, because an administrator is not on the list of users whom the service
+    /// answers. A service that failed is started too: the old program may have been the reason.
+    /// </summary>
+    /// <returns>False when the service should run the new program and does not run.</returns>
+    private static bool RestartService(IServiceManager? service, IUserTerminal terminal)
+    {
+        if (service?.ReadState() is not { } state || !(state.IsRunning || state.HasFailed))
         {
-            terminal.WriteLine("The broker service still runs the old version. Restart it to use the new one.");
+            return true;
         }
 
-        var socketPath = BrokerAddress.ForUser(environment.User).Location;
-        switch ((await RunningBroker.FindAsync(socketPath, environment.StopTimeout)).Kind)
+        if (!service.IsAdministrator)
+        {
+            terminal.WriteLine("The broker service still runs the old version. To restart it:");
+            terminal.WriteLine($"  {service.RestartCommand}");
+            return true;
+        }
+
+        try
+        {
+            service.Restart();
+            terminal.WriteLine("The broker service was restarted and runs the new version.");
+            return true;
+        }
+        catch (CommandException exception)
+        {
+            terminal.WriteLine($"The programs are updated. {exception.Message}");
+            return false;
+        }
+    }
+
+    private static async Task<int> StopOwnBrokerAsync(UpdateEnvironment environment, IUserTerminal terminal)
+    {
+        var channel = BrokerChannel.ForUser(environment.User);
+        switch ((await RunningBroker.FindAsync(channel, environment.StopTimeout)).Kind)
         {
             case ListenerKind.None:
                 terminal.WriteLine("No broker of yours was running. Run 'tdkd-broker unlock' when you need it.");
                 return ExitCodes.Success;
 
             case ListenerKind.Broker
-                when await RunningBroker.LockAsync(socketPath, environment.StopTimeout)
-                    && await RunningBroker.WaitUntilFreeAsync(socketPath, environment.StopTimeout):
+                when await RunningBroker.LockAsync(channel, environment.StopTimeout)
+                    && await RunningBroker.WaitUntilFreeAsync(channel, environment.StopTimeout):
                 terminal.WriteLine(
                     "The running broker was stopped and its keys are wiped. Run 'tdkd-broker unlock' to start the new version.");
                 return ExitCodes.Success;

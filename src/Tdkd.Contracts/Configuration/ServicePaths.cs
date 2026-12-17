@@ -1,0 +1,26 @@
+namespace Tdkd.Contracts.Configuration;
+
+/// <summary>
+/// Locations of the broker service. They are the same for every user and depend on no variable, so nobody can point the
+/// service or a command that runs as an administrator somewhere else.
+/// </summary>
+/// <param name="SettingsDirectory">Who may use the service. Only administrators can write there; everyone can read it.</param>
+/// <param name="DataDirectory">Vault, wrapped identity, used budget and audit log. Only the account of the service can read it.</param>
+/// <param name="RuntimeDirectory">Holds the broker socket; not used on Windows, where the broker listens on a pipe.</param>
+public sealed record ServicePaths(string SettingsDirectory, string DataDirectory, string RuntimeDirectory)
+{
+    private const string AppName = "tdkd";
+
+    public static ServicePaths For(OsFamily os) => os switch
+    {
+        OsFamily.Windows => ForWindows(
+            $@"{Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)}\{AppName}"),
+        OsFamily.MacOS => new(
+            $"/Library/Application Support/{AppName}",
+            $"/Library/Application Support/{AppName}/data",
+            $"/var/run/{AppName}"),
+        _ => new($"/etc/{AppName}", $"/var/lib/{AppName}", $"/run/{AppName}"),
+    };
+
+    private static ServicePaths ForWindows(string root) => new(root, $@"{root}\data", $@"{root}\run");
+}

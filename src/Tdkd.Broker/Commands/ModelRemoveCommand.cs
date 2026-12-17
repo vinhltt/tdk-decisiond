@@ -37,6 +37,7 @@ internal static class ModelRemoveCommand
             models,
             profile,
             provider,
+            new ServiceOption(),
         };
         command.SetAction((parsed, _) => OpenVault.RunAsync(
             parsed,
@@ -54,7 +55,7 @@ internal static class ModelRemoveCommand
         {
             throw new CommandException(
                 $"{binding.Name} in profile {profile.Name} has no list of models, so it allows all of them. To limit it, use "
-                + "'tdkd-broker model allow'.");
+                + $"'{vault.Command("model allow")}'.");
         }
 
         if (removed.Except(allowed, StringComparer.Ordinal).Any())
