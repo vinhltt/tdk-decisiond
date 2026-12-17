@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../src/Tdkd.Contracts/Tdkd.Contracts.csproj" />
+    <!-- Tests that need a vault write one directly; the programs under test still come from TDKD_BIN_DIR. -->
+    <ProjectReference Include="../../src/Tdkd.Vault/Tdkd.Vault.csproj" />
     <ProjectReference Include="../Tdkd.TestSupport/Tdkd.TestSupport.csproj" />
   </ItemGroup>
 </Project>
