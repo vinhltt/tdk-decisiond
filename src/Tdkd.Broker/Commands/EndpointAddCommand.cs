@@ -76,6 +76,7 @@ internal static class EndpointAddCommand
             format,
             authHeader,
             caFile,
+            new ServiceOption(),
         };
         command.SetAction((parsed, _) =>
         {
@@ -208,8 +209,8 @@ internal static class EndpointAddCommand
         if (profile.FindBinding(name) is not null)
         {
             throw new CommandException(
-                $"Profile {profile.Name} already has an endpoint {name}. To change its key, use 'tdkd-broker key add'. To "
-                + "change its address, remove it first with 'tdkd-broker endpoint rm'.");
+                $"Profile {profile.Name} already has an endpoint {name}. To change its key, use '{vault.Command("key add")}'. To "
+                + $"change its address, remove it first with '{vault.Command("endpoint rm")}'.");
         }
 
         var binding = new VaultBinding { Name = name, Endpoint = endpoint };
@@ -224,7 +225,7 @@ internal static class EndpointAddCommand
             SecretBytes.Zero(typed);
         }
 
-        var aboutDefault = profile.AddBinding(binding);
+        var aboutDefault = vault.AddBinding(profile, binding);
         vault.Save();
         vault.Output.WriteLine(binding.Key is { } key
             ? $"Added endpoint {name} to profile {profile.Name} with the key {KeyText.Describe(key)}"
@@ -234,6 +235,6 @@ internal static class EndpointAddCommand
             vault.Output.WriteLine(aboutDefault);
         }
 
-        vault.NextStep = OpenVault.UnlockNext;
+        vault.NextStep = vault.IsOfService ? null : OpenVault.UnlockNext;
     }
 }

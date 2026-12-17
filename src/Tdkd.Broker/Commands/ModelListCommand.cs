@@ -21,6 +21,7 @@ internal static class ModelListCommand
             """)
         {
             profile,
+            new ServiceOption(),
         };
         command.SetAction((parsed, _) => OpenVault.RunAsync(
             parsed, environment(), vault => List(vault, parsed.GetValue(profile))));
@@ -37,7 +38,7 @@ internal static class ModelListCommand
         ];
         if (rows.Count == 0)
         {
-            vault.Output.WriteLine("There is no provider yet. Add one with 'tdkd-broker key add'.");
+            vault.Output.WriteLine($"There is no provider yet. Add one with '{vault.Command("key add")}'.");
             return;
         }
 

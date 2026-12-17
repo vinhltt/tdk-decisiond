@@ -1,4 +1,5 @@
 using Tdkd.Broker.Daemon;
+using Tdkd.Broker.Platform;
 using Tdkd.Broker.Terminal;
 using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
@@ -18,7 +19,16 @@ internal sealed record CommandEnvironment
     /// <summary>Where a broker that this user unlocked listens.</summary>
     public string SocketPath => BrokerAddress.ForUser(User).Location;
 
+    /// <summary>Called only by a command that has to do with the broker service.</summary>
+    /// <remarks>Throws a <see cref="CommandException"/> on a system that has no support for the service.</remarks>
+    public Func<IServiceManager> Service { get; init; } = ServicePlatform.Manager;
+
+    /// <summary>The broker program that runs the command.</summary>
+    public string Program { get; init; } = Environment.ProcessPath ?? "";
+
     public IVaultStore OpenStore() => LocalVault.Open(Paths);
+
+    public IVaultStore OpenServiceStore(ServicePaths paths) => LocalVault.ForService(paths);
 
     public static CommandEnvironment ForProcess() => new()
     {

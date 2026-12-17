@@ -58,6 +58,7 @@ internal static class BudgetSetCommand
             provider,
             requests,
             inputTokens,
+            new ServiceOption(),
         };
         command.SetAction((parsed, _) =>
         {

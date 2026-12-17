@@ -1,5 +1,4 @@
 using System.Runtime.Versioning;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Tdkd.Broker.Hardening;
 using Tdkd.Broker.Hardening.Linux;
@@ -155,7 +154,7 @@ internal static class UnlockFlow
 
         UpstreamClients? clients = null;
         FileAuditLog? audit = null;
-        System.Net.Sockets.Socket? socket = null;
+        UnixSocketListener? listener = null;
         try
         {
             clients = CreateClients(routes, environment);
@@ -163,12 +162,12 @@ internal static class UnlockFlow
             var ledger = new InMemoryBudgetLedger(environment.Clock);
             await TakeOverAsync(previous, routes, ledger, socketPath, environment, terminal);
 
-            socket = BrokerSocket.Bind(socketPath);
+            listener = new UnixSocketListener(BrokerSocket.Bind(socketPath), socketPath, peer => peer.IsThisUser);
             var parts = new DaemonParts(routes, keys, clients, ledger, audit, environment.Limits, environment.Clock);
-            var daemon = await BrokerDaemon.StartAsync(parts, socket, socketPath, environment.Lifetime);
+            var daemon = await BrokerDaemon.StartAsync(parts, listener, DaemonPolicy.ForUser(environment.Lifetime));
             terminal.WriteLine(
                 $"Unlocked {routes.Profiles.Count} profile(s). The keys are wiped at "
-                + $"{daemon.ExpiresAt.ToLocalTime():yyyy-MM-dd HH:mm zzz}, or earlier by 'tdkd-broker lock'.");
+                + $"{daemon.ExpiresAt!.Value.ToLocalTime():yyyy-MM-dd HH:mm zzz}, or earlier by 'tdkd-broker lock'.");
             return (daemon, audit);
         }
         catch (Exception exception)
@@ -176,7 +175,7 @@ internal static class UnlockFlow
             keys.Dispose();
             clients?.Dispose();
             audit?.Dispose();
-            socket?.Dispose();
+            listener?.Dispose();
             if (exception is BrokerSocketException or TrustRootsException)
             {
                 throw new UnlockRefusedException(ExitCodes.InternalError, exception.Message);
@@ -239,54 +238,17 @@ internal static class UnlockFlow
         terminal.ReadLine(question).Trim().ToUpperInvariant() is "Y" or "YES";
 
     /// <summary>
-    /// Freezes the routes, shows them, and then loads the key of every binding. A profile loads completely or unlock stops,
-    /// also for the profiles that the user agreed to keep: leaving one out would lock it without a decision of the user.
+    /// Freezes the routes, shows them, and then loads the key of every binding, also for the profiles that the user agreed to
+    /// keep.
     /// </summary>
     private static (RouteTable Routes, KeyStore Keys) LoadKeys(
         VaultPayload payload, IReadOnlyList<string> profiles, UnlockOptions options, IUserTerminal terminal)
     {
-        var sources = new KeySourceOptions(options.KeyVariables);
         var routes = RouteTable.Freeze(payload, profiles);
 
         // Before the first key is loaded, so the user sees where the keys may go while nothing holds one yet.
         Describe(routes, terminal);
-
-        var keys = new KeyStore();
-        try
-        {
-            foreach (var profile in routes.Profiles)
-            {
-                LoadProfile(payload.FindProfile(profile.Name)!, profile, sources, keys);
-            }
-
-            return (routes, keys);
-        }
-        catch
-        {
-            keys.Dispose();
-            throw;
-        }
-    }
-
-    private static void LoadProfile(VaultProfile stored, UnlockedRoutes profile, KeySourceOptions sources, KeyStore keys)
-    {
-        foreach (var binding in profile.Bindings.Where(binding => binding.KeySource is not null))
-        {
-            var key = KeySourceFactory.Create(binding.KeySource!.Value, sources).Resolve(stored.FindBinding(binding.Name)!);
-            try
-            {
-                keys.Add(binding.Id, AuthHeaderText.Create(binding.Auth, key));
-            }
-            catch (FormatException exception)
-            {
-                throw new KeySourceException(
-                    $"The key of {binding.Name} in profile {profile.Name} cannot be sent: {exception.Message}");
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(key);
-            }
-        }
+        return (routes, ProfileKeys.Load(payload, routes, new KeySourceOptions(options.KeyVariables)));
     }
 
     private static UpstreamClients CreateClients(RouteTable routes, UnlockEnvironment environment) =>

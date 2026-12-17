@@ -109,9 +109,16 @@ internal sealed class Forwarder(
 
         // Counts the request before it is sent. Check and count are one step, so requests that arrive together cannot
         // all slip under the limit.
-        if (!ledger.TryCountRequest(binding.Id, binding.Budget))
+        try
         {
-            return Record(call, match, Refused(BrokerErrorCodes.BudgetExhausted), null);
+            if (!ledger.TryCountRequest(binding.Id, binding.Budget))
+            {
+                return Record(call, match, Refused(BrokerErrorCodes.BudgetExhausted), null);
+            }
+        }
+        catch (BudgetLedgerException)
+        {
+            return Record(call, match, Refused(BrokerErrorCodes.InternalError), null);
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Parse(route.Method), route.Target);

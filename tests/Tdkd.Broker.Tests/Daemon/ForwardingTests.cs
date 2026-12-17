@@ -519,9 +519,9 @@ public sealed class ForwardingTests
     {
         var own = Tdkd.Broker.Hardening.LinuxProcess.EffectiveUserId;
 
-        Assert.True(BrokerDaemon.IsOwnUser(new SocketPeer(Environment.ProcessId, own)));
-        Assert.False(BrokerDaemon.IsOwnUser(new SocketPeer(Environment.ProcessId, own + 1)));
-        Assert.False(BrokerDaemon.IsOwnUser(new SocketPeer(1, own == 0 ? 1000u : 0u)));
+        Assert.True(new SocketPeer(Environment.ProcessId, own).IsThisUser);
+        Assert.False(new SocketPeer(Environment.ProcessId, own + 1).IsThisUser);
+        Assert.False(new SocketPeer(1, own == 0 ? 1000u : 0u).IsThisUser);
     }
 
     private static Func<System.Text.Json.JsonElement, string?> Text(string property) =>

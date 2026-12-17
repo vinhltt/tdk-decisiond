@@ -90,6 +90,7 @@ internal static class KeyAddCommand
             passedVariables,
             accountId,
             helper,
+            new ServiceOption(),
         };
         command.Validators.Add(result =>
         {
@@ -102,6 +103,13 @@ internal static class KeyAddCommand
         });
         command.SetAction((parsed, _) =>
         {
+            if (ServiceOption.IsSetIn(parsed) && parsed.GetRequiredValue(source) != KeyText.LocalVaultSource)
+            {
+                throw new CommandException(
+                    $"The broker service takes keys only from its own vault, so {ServiceOption.OptionName} goes with --source "
+                    + $"{KeyText.LocalVaultSource} alone.");
+            }
+
             var makeKey = PrepareKey(
                 parsed.GetRequiredValue(source),
                 parsed.GetValue(keyVariable),
@@ -191,7 +199,12 @@ internal static class KeyAddCommand
     private static bool NeedsAccountId(string provider) =>
         BuiltInRoutes.Find(provider)?.Routes.Any(route => route.NeedsAccountId) ?? false;
 
-    private static void CheckAccountId(string provider, string? accountId)
+    /// <summary>Asks for a key at the terminal and stores it, as the command does without further options.</summary>
+    public static void AddTyped(OpenVault vault, string profileName, string provider, string? accountId) =>
+        Add(vault, profileName, provider, accountId, AskForKey);
+
+    /// <exception cref="CommandException">The provider takes no account id, or this is not one.</exception>
+    public static void CheckAccountId(string provider, string? accountId)
     {
         if (accountId is null)
         {
@@ -219,7 +232,7 @@ internal static class KeyAddCommand
         {
             throw new CommandException(
                 $"Profile {profile.Name} has no endpoint of that name, and there is no such built-in provider. The built-in "
-                + $"ones are {string.Join(", ", ProviderNames.All)}. To use another address, run 'tdkd-broker endpoint add'.");
+                + $"ones are {string.Join(", ", ProviderNames.All)}. To use another address, run '{vault.Command("endpoint add")}'.");
         }
 
         if (binding?.Key is { } present)
@@ -239,7 +252,7 @@ internal static class KeyAddCommand
         if (binding is null)
         {
             binding = new VaultBinding { Name = provider };
-            aboutDefault = profile.AddBinding(binding);
+            aboutDefault = vault.AddBinding(profile, binding);
         }
 
         // From here on the open vault owns the new key and wipes it.
@@ -253,7 +266,7 @@ internal static class KeyAddCommand
             vault.Output.WriteLine(aboutDefault);
         }
 
-        vault.NextStep = VariablesToSet(key) is { Count: > 0 } variables
+        vault.NextStep = vault.IsOfService ? null : VariablesToSet(key) is { Count: > 0 } variables
             ? $"Next, set {string.Join(" and ", variables)} and run:{Environment.NewLine}  tdkd-broker unlock "
                 + string.Join(' ', variables.Select(variable => $"--key-env {variable}"))
             : OpenVault.UnlockNext;

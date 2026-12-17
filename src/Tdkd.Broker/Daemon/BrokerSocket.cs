@@ -8,7 +8,7 @@ namespace Tdkd.Broker.Daemon;
 internal sealed class BrokerSocketException(string message, Exception? innerException = null)
     : Exception(message, innerException);
 
-/// <summary>Creates the Unix socket the broker listens on, reachable by its owner only.</summary>
+/// <summary>Creates the Unix socket the broker listens on. It starts out reachable by its owner only.</summary>
 [UnsupportedOSPlatform("windows")]
 internal static class BrokerSocket
 {
@@ -24,7 +24,20 @@ internal static class BrokerSocket
     /// </summary>
     /// <remarks>Whatever was at the path is removed; the caller has made sure no broker of its own listens there.</remarks>
     /// <exception cref="BrokerSocketException">The directory or the socket cannot be made private.</exception>
-    public static Socket Bind(string path)
+    public static Socket Bind(string path) => Bind(path, MakePrivate);
+
+    /// <summary>
+    /// The same in a directory that others may enter, which the system has made for this process. The socket starts out
+    /// reachable by its owner only, and the caller lets others in.
+    /// </summary>
+    /// <exception cref="BrokerSocketException">The socket cannot be created.</exception>
+    public static Socket BindInSharedDirectory(string path) => Bind(path, _ => { });
+
+    /// <summary>Lets every user connect, so that only the check of each connection decides.</summary>
+    public static void OpenToEveryone(string path) => File.SetUnixFileMode(
+        path, OwnerSocket | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.OtherRead | UnixFileMode.OtherWrite);
+
+    private static Socket Bind(string path, Action<string> prepareDirectory)
     {
         if (Encoding.UTF8.GetByteCount(path) > MaxPathBytes)
         {
@@ -37,7 +50,7 @@ internal static class BrokerSocket
         var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         try
         {
-            MakePrivate(directory);
+            prepareDirectory(directory);
             File.Delete(path);
             socket.Bind(new UnixDomainSocketEndPoint(path));
             File.SetUnixFileMode(path, OwnerSocket);

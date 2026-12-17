@@ -17,6 +17,9 @@ public sealed class VaultStore : IVaultStore
     /// </summary>
     internal const int WorkFactor = 18;
 
+    /// <summary>Name of the file that holds the encrypted vault, inside the data directory.</summary>
+    public const string FileName = "vault.age";
+
     private readonly VaultFiles _files;
     private readonly int _workFactor;
 

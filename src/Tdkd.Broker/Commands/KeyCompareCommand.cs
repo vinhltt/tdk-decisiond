@@ -32,6 +32,7 @@ internal static class KeyCompareCommand
         {
             name,
             profile,
+            new ServiceOption(),
         };
         command.SetAction((parsed, _) => OpenVault.RunAsync(
             parsed, environment(), vault => Compare(vault, parsed.GetRequiredValue(profile), parsed.GetRequiredValue(name))));
