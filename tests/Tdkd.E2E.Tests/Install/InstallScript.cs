@@ -119,9 +119,12 @@ internal sealed class InstallUser : IDisposable
 
     public string PathOf(params string[] parts) => _directory.PathOf(parts);
 
-    /// <summary>Everything in the install folder, hidden files included.</summary>
+    /// <summary>
+    /// Everything in the install folder, hidden files included. Shortest path first: sorted as text, the client and the broker
+    /// would change places on Windows, where the names end in <c>.exe</c>.
+    /// </summary>
     public IReadOnlyList<string> InstalledFiles => Directory.Exists(InstallFolder)
-        ? [.. Directory.EnumerateFileSystemEntries(InstallFolder).Order(StringComparer.Ordinal)]
+        ? [.. Directory.EnumerateFileSystemEntries(InstallFolder).OrderBy(path => path.Length)]
         : [];
 
     public void Dispose()
