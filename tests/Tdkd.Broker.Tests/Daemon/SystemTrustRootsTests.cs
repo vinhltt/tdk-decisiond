@@ -1,3 +1,6 @@
+using System.Runtime.Versioning;
+using System.Security.Cryptography.X509Certificates;
+using Microsoft.Win32;
 using Tdkd.Broker.Daemon;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Upstream;
@@ -51,5 +54,57 @@ public class SystemTrustRootsTests
         Assert.SkipUnless(SystemTrustRoots.BundlePaths.Any(File.Exists), "No certificate bundle is installed");
 
         Assert.NotEmpty(SystemTrustRoots.Load());
+    }
+
+    /// <summary>A program of the user can add an authority for that user, and answer the question of Windows about it.</summary>
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void On_Windows_an_authority_that_only_the_user_trusts_is_not_used()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
+        Assert.SkipUnless(
+            Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true", "Changes the certificates of the user, so it runs only on a CI runner");
+        using var authority = new TestCertificateAuthority();
+        using var certificate = X509Certificate2.CreateFromPem(authority.CertificatePem);
+        using var planted = PlantedRoot.Create(certificate);
+
+        var roots = SystemTrustRoots.Load();
+
+        Assert.NotEmpty(roots);
+        Assert.Contains(certificate.Thumbprint, ThumbprintsIn(StoreLocation.CurrentUser));
+        Assert.DoesNotContain(certificate.Thumbprint, roots.Select(root => root.Thumbprint));
+        Assert.Equal(ThumbprintsIn(StoreLocation.LocalMachine).Order(), roots.Select(root => root.Thumbprint).Order());
+    }
+
+    private static IReadOnlyList<string> ThumbprintsIn(StoreLocation location)
+    {
+        using var store = new X509Store(StoreName.Root, location);
+        store.Open(OpenFlags.ReadOnly);
+        return [.. store.Certificates.Select(root => root.Thumbprint)];
+    }
+
+    /// <summary>An authority in the root store of the user, written where Windows keeps it, because adding it opens a dialog.</summary>
+    [SupportedOSPlatform("windows")]
+    private sealed class PlantedRoot(string key) : IDisposable
+    {
+        private const string Stores = @"Software\Microsoft\SystemCertificates";
+
+        public static PlantedRoot Create(X509Certificate2 certificate)
+        {
+            // Another store of the user takes a certificate without a question and shows the form in which it is kept.
+            using var other = new X509Store(StoreName.TrustedPeople, StoreLocation.CurrentUser);
+            other.Open(OpenFlags.ReadWrite);
+            other.Add(certificate);
+            using var source = Registry.CurrentUser.OpenSubKey($@"{Stores}\TrustedPeople\Certificates\{certificate.Thumbprint}")!;
+            var root = new PlantedRoot($@"{Stores}\Root\Certificates\{certificate.Thumbprint}");
+            using var target = Registry.CurrentUser.CreateSubKey(root.Key);
+            target.SetValue("Blob", source.GetValue("Blob")!, RegistryValueKind.Binary);
+            other.Remove(certificate);
+            return root;
+        }
+
+        private string Key { get; } = key;
+
+        public void Dispose() => Registry.CurrentUser.DeleteSubKey(Key, throwOnMissingSubKey: false);
     }
 }
