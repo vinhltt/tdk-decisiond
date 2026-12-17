@@ -1,3 +1,6 @@
+#if TDKD_NATIVE_HARDENING
+using System.Globalization;
+#endif
 using System.Runtime.InteropServices;
 
 namespace Tdkd.Broker.Daemon;
@@ -11,6 +14,8 @@ internal static partial class TerminalRelease
 {
 #if TDKD_NATIVE_HARDENING
     private const int ReadWrite = 2; // O_RDWR
+    private const int CloseOnExec = 0x80000; // O_CLOEXEC
+    private const string DescriptorDirectory = "/proc/self/fd";
 
     /// <summary>
     /// Leaves the terminal's session, points the standard streams at nothing, and only then tells the launcher. In that
@@ -30,9 +35,9 @@ internal static partial class TerminalRelease
         var nothing = open("/dev/null", ReadWrite);
         if (nothing >= 0)
         {
-            for (var standard = 0; standard <= 2; standard++)
+            foreach (var descriptor in FindStandardStreams())
             {
-                _ = dup2(nothing, standard);
+                _ = dup3(nothing, descriptor, descriptor > 2 ? CloseOnExec : 0);
             }
 
             if (nothing > 2)
@@ -46,6 +51,34 @@ internal static partial class TerminalRelease
         _ = close(launcher);
     }
 
+    /// <summary>
+    /// Returns the standard streams and every other descriptor of the same terminal, pipe or file. The console of the
+    /// runtime writes through copies it made, and as long as one of them is open, a program that reads the output of unlock
+    /// waits for its end.
+    /// </summary>
+    private static IReadOnlyList<int> FindStandardStreams()
+    {
+        int[] standard = [0, 1, 2];
+        try
+        {
+            var targets = standard.Select(TargetOf).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            return
+            [
+                .. Directory.EnumerateFileSystemEntries(DescriptorDirectory)
+                    .Select(entry => int.Parse(Path.GetFileName(entry), CultureInfo.InvariantCulture))
+                    .Where(descriptor => descriptor <= 2 || (TargetOf(descriptor) is { } target && targets.Contains(target)))
+                    .Union(standard),
+            ];
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return standard;
+        }
+    }
+
+    private static string? TargetOf(int descriptor) =>
+        new FileInfo(Path.Combine(DescriptorDirectory, descriptor.ToString(CultureInfo.InvariantCulture))).LinkTarget;
+
     [DllImport("tdkd-early")]
     private static extern int tdkd_launcher_descriptor();
 
@@ -56,8 +89,9 @@ internal static partial class TerminalRelease
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8)]
     private static partial int open(string path, int flags);
 
+    // Unlike dup2, it fails when both are the same descriptor, which then is already what it should be.
     [LibraryImport("libc")]
-    private static partial int dup2(int from, int to);
+    private static partial int dup3(int from, int to, int flags);
 
     [LibraryImport("libc")]
     private static partial int close(int descriptor);

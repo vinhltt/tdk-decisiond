@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Connections;
@@ -101,9 +102,9 @@ internal sealed class RequestHandler(
         {
             context.Response.StatusCode = outcome.Status;
             context.Response.ContentType = outcome.ContentType;
-            if (outcome.RetryAfter is not null)
+            if (outcome.RetryAfter is { } seconds)
             {
-                context.Response.Headers.RetryAfter = outcome.RetryAfter;
+                context.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
             }
 
             await WriteBodyAsync(context, outcome.Body);

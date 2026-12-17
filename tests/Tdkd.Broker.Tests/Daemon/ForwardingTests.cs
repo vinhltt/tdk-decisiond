@@ -1,6 +1,9 @@
+using System.Globalization;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
+using System.Text;
 using Tdkd.Broker.Daemon;
 using Tdkd.Contracts.Protocol;
 using Tdkd.TestSupport;
@@ -39,8 +42,9 @@ public sealed class ForwardingTests
         Assert.Equal(("POST", BrokerWorld.Path, """{"model":"sample-1","state":"sample"}"""), (sent.Method, sent.Target, sent.BodyText));
         Assert.Equal($"Bearer {world.Key.Value}", sent.Headers["Authorization"]);
         Assert.Equal(
-            ["Authorization", "Content-Length", "Content-Type", "Host", "User-Agent"],
+            ["Accept-Encoding", "Authorization", "Content-Length", "Content-Type", "Host", "User-Agent"],
             sent.Headers.Keys.Order(StringComparer.OrdinalIgnoreCase));
+        Assert.Equal("identity", sent.Headers["Accept-Encoding"]);
         Assert.False(clientKey.IsIn(string.Join('\n', sent.Headers.Values)), "A header of the client reached the upstream");
     }
 
@@ -416,6 +420,75 @@ public sealed class ForwardingTests
     }
 
     [Theory]
+    [InlineData("gzip", "gzip")]
+    [InlineData("gzip", null)]
+    [InlineData("br", "br")]
+    [InlineData("utf-16", null)]
+    [InlineData("plain", "sample-coding")]
+    public async Task An_answer_that_cannot_be_searched_for_the_key_is_withheld(string form, string? contentEncoding)
+    {
+        await using var upstream = await FakeUpstream.StartAsync();
+        await using var world = new BrokerWorld();
+        upstream.Respond = _ => new FakeResponse(200, "")
+        {
+            BinaryBody = Encode($$"""{"error":"unknown key {{world.Key.Value}}"}""", form),
+            Headers = contentEncoding is null
+                ? new Dictionary<string, string>()
+                : new Dictionary<string, string> { ["Content-Encoding"] = contentEncoding },
+        };
+        var broker = await world.UnlockAsync(world.Vault(world.ProfileFor(upstream.Origin)));
+
+        var answer = await broker.ForwardAsync();
+
+        Assert.Equal((502, BrokerErrorCodes.UpstreamResponseWithheld), (answer.Status, answer.Error));
+        Assert.DoesNotContain("Content-Encoding", answer.Headers.Keys, StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("Content-Type", "application/json; sample=KEY", "application/json")]
+    [InlineData("Content-Type", "text/KEY", "application/octet-stream")]
+    [InlineData("Retry-After", "KEY", "application/json")]
+    public async Task No_header_of_the_upstream_is_repeated(string header, string value, string contentType)
+    {
+        await using var upstream = await FakeUpstream.StartAsync();
+        await using var world = new BrokerWorld();
+        upstream.Respond = _ => new FakeResponse(429, "{}")
+        {
+            Headers = new Dictionary<string, string>
+            {
+                [header] = value.Replace("KEY", world.Key.Value, StringComparison.Ordinal),
+            },
+        };
+        var broker = await world.UnlockAsync(world.Vault(world.ProfileFor(upstream.Origin)));
+
+        var answer = await broker.ForwardAsync();
+
+        Assert.Equal((429, null, "{}"), (answer.Status, answer.Error, answer.Body));
+        Assert.Equal(contentType, answer.Headers["Content-Type"]);
+        Assert.DoesNotContain("Retry-After", answer.Headers.Keys, StringComparer.OrdinalIgnoreCase);
+        Assert.False(world.Key.IsIn(answer.Everything), "The key reached the client");
+    }
+
+    [Fact]
+    public async Task A_date_to_retry_at_is_passed_on_as_seconds()
+    {
+        await using var upstream = await FakeUpstream.StartAsync();
+        upstream.Respond = _ => new FakeResponse(503, "{}")
+        {
+            Headers = new Dictionary<string, string>
+            {
+                ["Retry-After"] = DateTimeOffset.UtcNow.AddHours(1).ToString("R", CultureInfo.InvariantCulture),
+            },
+        };
+        await using var world = new BrokerWorld();
+        var broker = await world.UnlockAsync(world.Vault(world.ProfileFor(upstream.Origin)));
+
+        var answer = await broker.ForwardAsync();
+
+        Assert.InRange(int.Parse(answer.Headers["Retry-After"], CultureInfo.InvariantCulture), 3500, 3600);
+    }
+
+    [Theory]
     [InlineData(BrokerProtocol.ProfileHeader)]
     [InlineData(BrokerProtocol.BindingHeader)]
     [InlineData(BrokerProtocol.UpstreamMethodHeader)]
@@ -479,5 +552,29 @@ public sealed class ForwardingTests
         });
         await Task.Yield();
         return $"http://127.0.0.1:{port}";
+    }
+
+    private static byte[] Encode(string text, string form)
+    {
+        if (form == "utf-16")
+        {
+            return Encoding.Unicode.GetBytes(text);
+        }
+
+        var plain = Encoding.UTF8.GetBytes(text);
+        if (form == "plain")
+        {
+            return plain;
+        }
+
+        using var compressed = new MemoryStream();
+        using (Stream encoder = form == "br"
+            ? new BrotliStream(compressed, CompressionLevel.Optimal)
+            : new GZipStream(compressed, CompressionLevel.Optimal))
+        {
+            encoder.Write(plain);
+        }
+
+        return compressed.ToArray();
     }
 }
