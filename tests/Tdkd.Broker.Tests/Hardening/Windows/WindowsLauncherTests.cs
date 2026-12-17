@@ -67,10 +67,11 @@ public sealed class WindowsLauncherTests : IDisposable
     [Fact]
     public async Task The_arguments_arrive_as_they_were_typed()
     {
-        const string unusual = "a \"sample\" %PATH% \\";
+        // A filter that leaves nothing out.
+        const string unusual = "name=a \"sample\" %PATH% \\";
 
         var result = await RunAsync(
-            nameof(Write_down_the_last_argument), new Dictionary<string, string?> { ["LOCALAPPDATA"] = Folder }, "-xml", unusual);
+            nameof(Write_down_the_last_argument), new Dictionary<string, string?> { ["LOCALAPPDATA"] = Folder }, "-trait-", unusual);
 
         Assert.Equal(ExitCodes.Success, result.ExitCode);
         Assert.Equal(unusual, File.ReadAllText(PathOf(ReportFile)));

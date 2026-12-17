@@ -39,16 +39,18 @@ if ($LASTEXITCODE -ne 0) {
     throw 'The other user could not be allowed to write results'
 }
 
-# What the other user runs. A program that is started with a credential keeps the variables of whoever starts it, so those
-# that name folders of this user are replaced first. A test that makes no progress for five minutes is stopped and named.
+# What the other user runs. A program that is started with a credential keeps the variables of whoever starts it, and Windows
+# derives the folders of the user from them, so they are replaced first. A test that makes no progress for five minutes is
+# stopped and named.
 $script = Join-Path $copy 'run-tests.ps1'
 Set-Content $script @'
 param([string]$Copy, [string]$Filter, [string]$Log)
-$folder = [Environment]::GetFolderPath('UserProfile')
+$account = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$folder = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$account").ProfileImagePath
 $env:USERPROFILE = $folder
 $env:USERNAME = [Environment]::UserName
-$env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
-$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+$env:APPDATA = Join-Path $folder 'AppData\Roaming'
+$env:LOCALAPPDATA = Join-Path $folder 'AppData\Local'
 $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
 New-Item -ItemType Directory -Force $env:TEMP | Out-Null
 $env:DOTNET_CLI_HOME = $folder
