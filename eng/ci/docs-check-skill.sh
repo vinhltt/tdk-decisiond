@@ -53,9 +53,14 @@ if [ ! -x "$broker" ]; then
   echo "::notice::$broker is not there, so the broker commands of the skill are not checked"
   exit 0
 fi
+# An unknown command still prints the help of its parent and exits with 0, so the usage line has to name the whole command.
 while IFS= read -r span; do
   read -r -a words <<< "${span#?tdkd-broker}"
-  "$broker" "${words[@]}" --help > /dev/null \
-    || { echo "docs-check-skill.sh: the skill names 'tdkd-broker ${words[*]}', which the broker does not have" >&2; exit 1; }
+  path="tdkd-broker${words[*]:+ ${words[*]}}"
+  usage="$("$broker" "${words[@]}" --help | sed -n '/^Usage:/{n;s/^ *//;p;q;}')"
+  case "$usage" in
+    "$path" | "$path "*) ;;
+    *) echo "docs-check-skill.sh: the skill names '$path', which the broker does not have" >&2; exit 1 ;;
+  esac
 done < <(grep -rhoE '[`]tdkd-broker( [a-z][a-z-]*)*' "$skill" | sort -u)
 echo "The skill matches the published programs"

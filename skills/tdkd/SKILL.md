@@ -89,7 +89,9 @@ The state goes to a third-party provider. Send the smallest excerpt that settles
 
 ## When the user has to act
 
-- **The broker is locked or not running (exit code 20), or the profile is not unlocked (exit code 21):** stop and ask the user to run `tdkd-broker unlock --profile <name>` in their own terminal. Name the profile exactly as the message does, and say why you need it, for example "the judge step of this review needs the profile sample". Do not ask for any other profile. The unlock screen shows the bindings of the profile, so the user can see what they are about to open. Run `tdkd status` again after the user confirms.
+- **The broker is locked or not running (exit code 20):** stop and ask the user to run `tdkd-broker unlock` in their own terminal, and say which profile `tdkd status` shows as selected and why you need it.
+- **The profile is not unlocked (exit code 21):** stop and ask the user to run `tdkd-broker unlock --profile <name>` in their own terminal. Name the profile exactly as the message does, and say why you need it, for example "the judge step of this review needs the profile sample". Do not ask for any other profile.
+- The unlock screen shows what is about to be unlocked, so the user can see what they open. Run `tdkd status` again after the user confirms.
 - **The budget is used up (exit code 30):** stop and tell the user. Do not switch profile or provider to carry on.
 - **Anything else:** `references/errors.md` gives one action for each exit code.
 
