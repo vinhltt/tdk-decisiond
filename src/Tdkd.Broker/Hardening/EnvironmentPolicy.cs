@@ -28,13 +28,13 @@ internal static class EnvironmentPolicy
     public const string RefusedSuffix = "_PROXY";
 
     /// <summary>
-    /// True when a key must never be read from a variable of this name. That includes the allowed names: they stay in the
-    /// environment, where a key must not be.
+    /// True when a key must never be read from a variable of this name, and no helper program may get it either. For
+    /// <c>--key-env</c>, the constructor also refuses <see cref="AllowedNames"/>: they stay in the environment, where a key
+    /// must not be.
     /// </summary>
     public static bool IsRefusedKeyVariable(string name) =>
         name.Length == 0
         || name.Contains('=')
-        || AllowedNames.Contains(name, StringComparer.Ordinal)
         || RefusedPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
         || RefusedNames.Contains(name, StringComparer.OrdinalIgnoreCase)
         || name.EndsWith(RefusedSuffix, StringComparison.OrdinalIgnoreCase);

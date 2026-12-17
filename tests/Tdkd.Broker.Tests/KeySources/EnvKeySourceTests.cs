@@ -81,7 +81,10 @@ public sealed class EnvKeySourceTests
     [Fact]
     public void No_key_comes_from_a_variable_that_stays_in_the_environment()
     {
-        Assert.All(EnvironmentPolicy.AllowedNames, name => Assert.True(EnvironmentPolicy.IsRefusedKeyVariable(name)));
+        Assert.All(EnvironmentPolicy.AllowedNames, name => Assert.Contains(
+            "stays in the environment",
+            Assert.Throws<KeySourceException>(
+                () => new EnvKeySource(new KeySourceOptions([name])).Resolve(BindingFor(name))).Message));
     }
 
     private static VaultBinding BindingFor(string variable) =>

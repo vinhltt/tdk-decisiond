@@ -1,3 +1,4 @@
+using Tdkd.Broker.Hardening;
 using Tdkd.Broker.Hardening.Linux;
 using Tdkd.Contracts.Protocol;
 using Tdkd.Vault.Payload;
@@ -33,6 +34,13 @@ internal sealed class EnvKeySource(KeySourceOptions options) : IKeySource
             throw new KeySourceException(
                 $"The key of {binding.Name} comes from {variable}, which no --key-env option names. Set the variable and "
                 + "add the option to unlock this profile.");
+        }
+
+        if (EnvironmentPolicy.AllowedNames.Contains(key.Variable, StringComparer.Ordinal))
+        {
+            throw new KeySourceException(
+                $"The key of {binding.Name} comes from {variable}, which stays in the environment of the broker. Use another "
+                + "variable for it.");
         }
 
         // An empty variable is what a secret manager leaves behind when it did not find the secret.
