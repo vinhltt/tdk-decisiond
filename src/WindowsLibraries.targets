@@ -1,0 +1,21 @@
+<Project>
+  <!-- Keeps a library that lies next to a Windows program out of it. The install folder belongs to the user, so another
+       program could put a "bcrypt.dll" there and run inside the process that asks for the passphrase.
+
+       The runtime looks for a library next to the program first, unless the linker resolves it. These are the libraries of
+       .NET that it does not resolve by itself; the name has to be spelled as in .NET, with or without its extension. -->
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('win-')) and '$(Configuration)' != 'SecurityControl'">
+    <DirectPInvoke Include="advapi32;advapi32.dll;bcrypt;BCrypt.dll;crypt32;crypt32.dll" />
+    <DirectPInvoke Include="iphlpapi;iphlpapi.dll;ncrypt;ncrypt.dll;sspicli;sspicli.dll" />
+
+    <!-- The loader of Windows itself would look there too, for what the program is linked to. 0x800 is
+         LOAD_LIBRARY_SEARCH_SYSTEM32. -->
+    <LinkerArg Include="/DEPENDENTLOADFLAG:0x800" />
+
+    <!-- For the calls in the code of this project. -->
+    <AssemblyAttribute Include="System.Runtime.InteropServices.DefaultDllImportSearchPathsAttribute">
+      <_Parameter1>System.Runtime.InteropServices.DllImportSearchPath.System32</_Parameter1>
+      <_Parameter1_IsLiteral>true</_Parameter1_IsLiteral>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

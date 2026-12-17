@@ -20,4 +20,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Tdkd.Client.Tests" />
   </ItemGroup>
+
+  <Import Project="../WindowsLibraries.targets" />
 </Project>

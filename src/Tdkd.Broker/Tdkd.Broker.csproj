@@ -33,6 +33,7 @@
   </ItemGroup>
 
   <Import Project="Hardening/Native/NativeHardening.targets" />
+  <Import Project="../WindowsLibraries.targets" />
 
   <Target Name="CheckReleasePublicKey" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('$(TdkdReleasePublicKeyFile)')"
