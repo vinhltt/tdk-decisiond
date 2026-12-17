@@ -1,0 +1,74 @@
+namespace Tdkd.Broker.Hardening;
+
+/// <summary>
+/// Which environment variables the broker keeps. The constructor in <c>Native/early-hardening.c</c> applies the same rules
+/// before the runtime starts; this copy checks its work and tells commands which names are acceptable.
+/// </summary>
+internal static class EnvironmentPolicy
+{
+    public const string KeyVariableOption = "--key-env";
+
+    /// <summary>
+    /// The only variables the broker reads: where the user's files are, how to talk to the terminal, and the socket a
+    /// service manager listens on.
+    /// </summary>
+    public static IReadOnlyList<string> AllowedNames { get; } =
+    [
+        "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TERM", "TZ",
+        "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
+        "NOTIFY_SOCKET",
+    ];
+
+    /// <summary>Variables that change what code a process loads or how the runtime and OpenSSL behave.</summary>
+    public static IReadOnlyList<string> RefusedPrefixes { get; } = ["LD_", "DOTNET_", "COMPlus_", "OPENSSL_", "SSL_"];
+
+    public static IReadOnlyList<string> RefusedNames { get; } = ["SSLKEYLOGFILE"];
+
+    /// <summary>Variables that send traffic through a proxy, in either spelling.</summary>
+    public const string RefusedSuffix = "_PROXY";
+
+    /// <summary>True when a key must never be read from a variable of this name.</summary>
+    public static bool IsRefusedKeyVariable(string name) =>
+        name.Length == 0
+        || name.Contains('=')
+        || RefusedPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        || RefusedNames.Contains(name, StringComparer.OrdinalIgnoreCase)
+        || name.EndsWith(RefusedSuffix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Returns the names given with <c>--key-env</c>, read the way the constructor reads them: it cannot use the command
+    /// line parser, so it accepts the option anywhere before a bare <c>--</c>.
+    /// </summary>
+    /// <param name="arguments">The command line without the program name.</param>
+    public static IReadOnlyList<string> KeyVariablesNamedBy(IReadOnlyList<string> arguments)
+    {
+        var names = new List<string>();
+        for (var index = 0; index < arguments.Count && arguments[index] != "--"; index++)
+        {
+            var argument = arguments[index];
+            if (!argument.StartsWith(KeyVariableOption, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var rest = argument[KeyVariableOption.Length..];
+            if (rest.Length > 0 && rest[0] is '=' or ':')
+            {
+                names.Add(rest[1..]);
+            }
+            else if (rest.Length == 0 && ++index < arguments.Count)
+            {
+                names.Add(arguments[index]);
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary>Returns the variables that are present although neither the allowlist nor a key option names them.</summary>
+    public static IReadOnlyList<string> UnexpectedNames(IEnumerable<string> present, IEnumerable<string> keyVariables)
+    {
+        var expected = new HashSet<string>(AllowedNames.Concat(keyVariables), StringComparer.Ordinal);
+        return [.. present.Where(name => !expected.Contains(name))];
+    }
+}

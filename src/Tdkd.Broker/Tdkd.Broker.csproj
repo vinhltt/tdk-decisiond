@@ -32,6 +32,8 @@
     <InternalsVisibleTo Include="Tdkd.Broker.Tests" />
   </ItemGroup>
 
+  <Import Project="Hardening/Native/NativeHardening.targets" />
+
   <Target Name="CheckReleasePublicKey" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('$(TdkdReleasePublicKeyFile)')"
            Text="TdkdReleasePublicKeyFile does not exist: $(TdkdReleasePublicKeyFile). Pass an absolute path." />

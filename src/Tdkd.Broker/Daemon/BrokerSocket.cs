@@ -1,0 +1,81 @@
+using System.Net.Sockets;
+using System.Runtime.Versioning;
+using System.Text;
+
+namespace Tdkd.Broker.Daemon;
+
+/// <summary>The socket cannot be set up safely. The message is shown to the user.</summary>
+internal sealed class BrokerSocketException(string message, Exception? innerException = null)
+    : Exception(message, innerException);
+
+/// <summary>Creates the Unix socket the broker listens on, reachable by its owner only.</summary>
+[UnsupportedOSPlatform("windows")]
+internal static class BrokerSocket
+{
+    // sun_path holds 108 bytes on Linux and 104 on macOS, including the terminating zero.
+    private static readonly int MaxPathBytes = OperatingSystem.IsMacOS() ? 103 : 107;
+
+    private const UnixFileMode OwnerDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    private const UnixFileMode OwnerSocket = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    /// <summary>
+    /// Binds a socket at <paramref name="path"/> without listening yet. The directory is made private first and the socket
+    /// file second, so at no moment can another user connect.
+    /// </summary>
+    /// <remarks>Whatever was at the path is removed; the caller has made sure no broker of its own listens there.</remarks>
+    /// <exception cref="BrokerSocketException">The directory or the socket cannot be made private.</exception>
+    public static Socket Bind(string path)
+    {
+        if (Encoding.UTF8.GetByteCount(path) > MaxPathBytes)
+        {
+            throw new BrokerSocketException(
+                $"The socket path is longer than {MaxPathBytes} bytes, which the system does not allow: {path}");
+        }
+
+        var directory = Path.GetDirectoryName(path)
+            ?? throw new BrokerSocketException($"The socket path has no directory: {path}");
+        var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        try
+        {
+            MakePrivate(directory);
+            File.Delete(path);
+            socket.Bind(new UnixDomainSocketEndPoint(path));
+            File.SetUnixFileMode(path, OwnerSocket);
+            return socket;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SocketException)
+        {
+            socket.Dispose();
+            throw new BrokerSocketException($"The broker socket cannot be created at {path}", exception);
+        }
+    }
+
+    /// <summary>True when the socket at <paramref name="path"/> is the one this process listens on.</summary>
+    public static bool BelongsToThisProcess(string path)
+    {
+        try
+        {
+            using var probe = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            probe.Connect(new UnixDomainSocketEndPoint(path));
+            return SocketPeer.Of(probe)?.ProcessId == Environment.ProcessId;
+        }
+        catch (SocketException)
+        {
+            return false;
+        }
+    }
+
+    private static void MakePrivate(string directory)
+    {
+        // A link would let whoever owns it move the socket somewhere else.
+        if (new DirectoryInfo(directory).LinkTarget is not null)
+        {
+            throw new BrokerSocketException($"The socket directory is a link and is not used: {directory}");
+        }
+
+        Directory.CreateDirectory(directory, OwnerDirectory);
+
+        // Changing the mode works only for the owner, so this also refuses a directory that belongs to someone else.
+        File.SetUnixFileMode(directory, OwnerDirectory);
+    }
+}
