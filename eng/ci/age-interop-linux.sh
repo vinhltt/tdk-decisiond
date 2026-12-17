@@ -10,6 +10,6 @@ age --version
 # The vault code on its own, and then a vault that the published broker wrote.
 export TDKD_REQUIRE_AGE=1
 for project in Tdkd.Vault.Tests Tdkd.E2E.Tests; do
-  dotnet test "tests/$project" --filter Category=AgeInterop --logger 'console;verbosity=normal' -- \
-    RunConfiguration.TreatNoTestsAsError=true
+  dotnet test "tests/$project" --filter Category=AgeInterop --logger 'console;verbosity=normal' \
+    --blame-hang-timeout 5m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true
 done

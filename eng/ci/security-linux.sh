@@ -39,6 +39,7 @@ bash eng/dev.sh dotnet publish src/Tdkd.Broker -c SecurityControl -r "linux-musl
 copy="$(sudo mktemp --directory /opt/tdkd-security-XXXXXX)"
 sudo chown "$(id -u)" "$copy"
 mkdir "$copy/programs" "$copy/control"
+mkdir --mode=1777 "$copy/results"
 cp tdk-decisiond.slnx "$copy/"
 cp -R tests/Tdkd.E2E.Tests/bin/Debug/net10.0 "$copy/tests"
 cp "$TDKD_BIN_DIR/tdkd" "$TDKD_BIN_DIR/tdkd-broker" "$copy/programs/"
@@ -57,12 +58,14 @@ settings=(
   "TDKD_STANDARD_USER=$TDKD_STANDARD_USER"
 )
 
-# run_tests NAME FILTER [COMMAND...] runs the tests through the command, for example as another user.
+# run_tests NAME FILTER [COMMAND...] runs the tests through the command, for example as another user. A test that makes no
+# progress for five minutes is stopped and named.
 run_tests() {
   local log="$copy/$1.log" filter="$2"
   shift 2
   "$@" env "${settings[@]}" "$dotnet" test "$copy/tests/Tdkd.E2E.Tests.dll" --filter "$filter" \
-    --logger 'console;verbosity=normal' -- RunConfiguration.TreatNoTestsAsError=true | tee "$log"
+    --logger 'console;verbosity=normal' --results-directory "$copy/results" \
+    --blame-hang-timeout 5m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true | tee "$log"
 
   # A probe that did not run proves nothing, and the run counts as successful all the same.
   if grep --extended-regexp '^ *Skipped ' "$log"; then
