@@ -16,12 +16,12 @@ public sealed class StartTests
     public async Task Output_and_exit_code_come_from_the_protected_process()
     {
         var version = await ProcessRunner.RunAsync(PublishedBinaries.Broker, ["--version"]);
-        var wrong = await ProcessRunner.RunAsync(PublishedBinaries.Broker, ["sample command", "with \"quotes\""]);
+        var wrong = await ProcessRunner.RunAsync(PublishedBinaries.Broker, ["sample"]);
 
         Assert.Equal((ExitCodes.Success, ""), (version.ExitCode, version.StandardError));
         Assert.NotEmpty(version.StandardOutput.Trim());
-        Assert.Equal(ExitCodes.InvalidUsage, wrong.ExitCode);
-        Assert.Contains("with \"quotes\"", wrong.StandardError);
+        Assert.Equal((ExitCodes.InvalidUsage, ""), (wrong.ExitCode, wrong.StandardOutput));
+        Assert.StartsWith("tdkd-broker: ", wrong.StandardError);
     }
 
     /// <summary>The variable tells the protected process where to report. It must not talk a process into being protected.</summary>

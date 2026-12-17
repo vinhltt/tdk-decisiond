@@ -64,6 +64,18 @@ public sealed class WindowsLauncherTests : IDisposable
         Assert.Equal(exitCode, result.ExitCode);
     }
 
+    [Fact]
+    public async Task The_arguments_arrive_as_they_were_typed()
+    {
+        const string unusual = "a \"sample\" %PATH% \\";
+
+        var result = await RunAsync(
+            nameof(Write_down_the_last_argument), new Dictionary<string, string?> { ["LOCALAPPDATA"] = Folder }, "-xml", unusual);
+
+        Assert.Equal(ExitCodes.Success, result.ExitCode);
+        Assert.Equal(unusual, File.ReadAllText(PathOf(ReportFile)));
+    }
+
     [Theory]
     [InlineData("1")]
     [InlineData("sample")]
@@ -122,6 +134,15 @@ public sealed class WindowsLauncherTests : IDisposable
         Environment.Exit(int.Parse(File.ReadAllText(PathInFolder("exit-code")), CultureInfo.InvariantCulture));
     }
 
+    /// <summary>Not a test of its own: the test above runs it as a program.</summary>
+    [Fact(Explicit = true)]
+    public void Write_down_the_last_argument()
+    {
+        StartLikeTheBroker();
+        File.WriteAllText(PathInFolder(ReportFile), Environment.GetCommandLineArgs()[^1]);
+        Environment.Exit(0);
+    }
+
     private static void StartLikeTheBroker()
     {
         if (ProcessHardening.ApplyAtStartup(["sample"]) is { } exitCode)
@@ -135,8 +156,9 @@ public sealed class WindowsLauncherTests : IDisposable
         typeof(WindowsLauncherTests).Assembly.Location, "-explicit", "only", "-method", $"{typeof(WindowsLauncherTests)}.{method}",
     ];
 
-    private static Task<ProcessResult> RunAsync(string method, Dictionary<string, string?> variables) =>
-        ProcessRunner.RunAsync(DotnetHost.FileName, ArgumentsFor(method), new ProcessOptions { Environment = variables });
+    private static Task<ProcessResult> RunAsync(string method, Dictionary<string, string?> variables, params string[] more) =>
+        ProcessRunner.RunAsync(
+            DotnetHost.FileName, [.. ArgumentsFor(method), .. more], new ProcessOptions { Environment = variables });
 
     private static async Task<string[]> ReadWhenCompleteAsync(string file)
     {

@@ -16,6 +16,7 @@ internal static class WindowsStartup
         try
         {
 #if !SECURITY_CONTROL
+            WindowsLibraries.LoadOnlyFromSystemFolder();
             DisableCrashDumps();
 #endif
             if (!LaunchedProcess.TryJoin())

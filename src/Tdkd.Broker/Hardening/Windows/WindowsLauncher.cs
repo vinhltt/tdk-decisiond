@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
+using Tdkd.Broker.Terminal;
 using Tdkd.Contracts;
 
 namespace Tdkd.Broker.Hardening.Windows;
@@ -20,6 +21,7 @@ namespace Tdkd.Broker.Hardening.Windows;
 internal static unsafe class WindowsLauncher
 {
     private const uint Suspended = 0x4;
+    private const uint WithoutConsole = 0x8; // DETACHED_PROCESS
     private const uint UnicodeEnvironment = 0x400;
     private const uint ExtendedStartupInfo = 0x80000;
     private const uint UseStandardHandles = 0x100;
@@ -163,8 +165,9 @@ internal static unsafe class WindowsLauncher
                 };
                 SystemCalls.Require(SystemCalls.CreateProcessW(
                     Environment.ProcessPath!, command, IsProtected ? &ofProcess : null, IsProtected ? &ofThread : null,
-                    inheritHandles: 1, Suspended | UnicodeEnvironment | ExtendedStartupInfo, variables, directory: null,
-                    &startup, out var created));
+                    inheritHandles: 1,
+                    Suspended | UnicodeEnvironment | ExtendedStartupInfo | (HasConsole() ? 0 : WithoutConsole),
+                    variables, directory: null, &startup, out var created));
                 return created;
             }
             finally
@@ -172,6 +175,16 @@ internal static unsafe class WindowsLauncher
                 SystemCalls.DeleteProcThreadAttributeList(list);
             }
         }
+    }
+
+    /// <summary>
+    /// Without a console of its own to pass on, Windows would open a new window for the protected process. Whoever started
+    /// this program without a terminal would make the broker ask for a passphrase there.
+    /// </summary>
+    private static bool HasConsole()
+    {
+        using var screen = WindowsConsole.Open(WindowsConsole.Output);
+        return !screen.IsInvalid;
     }
 
     private static Dictionary<string, string> CreateEnvironment(nint ready)
