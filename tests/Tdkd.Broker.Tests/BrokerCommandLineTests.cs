@@ -17,39 +17,18 @@ public class BrokerCommandLineTests
             "endpoint add", "endpoint rm", "endpoint list",
             "model allow", "model rm", "model list",
             "budget set",
-            "profile add", "profile rm", "profile list", "profile bind",
-            "vault accept-rollback",
+            "profile add", "profile rm", "profile list", "profile bind", "profile set-default", "profile set-provider",
+            "vault change-passphrase", "vault accept-rollback",
         ];
 
         Assert.Equal(expected.Order(), LeafCommands(BrokerCommandLine.CreateRoot()).Order());
     }
 
     [Theory]
-    [InlineData("setup")]
     [InlineData("provision")]
-    [InlineData("recover")]
     [InlineData("service install")]
     [InlineData("service uninstall")]
     [InlineData("service status")]
-    [InlineData("key add --profile sample-dev --provider openrouter")]
-    [InlineData("key add --profile sample-dev --provider cloudflare --account-id 0123abcd")]
-    [InlineData("key add --profile sample-dev --provider openrouter --source env --key-env SAMPLE_KEY")]
-    [InlineData("key add --profile sample-dev --provider openrouter --source exec --pass-env HOME -- /usr/bin/sample read --raw x")]
-    [InlineData("key rm openrouter --profile sample-dev")]
-    [InlineData("key list")]
-    [InlineData("key compare openrouter --profile sample-dev")]
-    [InlineData("endpoint add sample-gw --profile sample-dev --origin https://sample.example --format systemone --auth-header x-api-key --ca-file ca.pem")]
-    [InlineData("endpoint rm sample-gw --profile sample-dev")]
-    [InlineData("endpoint list --profile sample-dev")]
-    [InlineData("model allow sample-1 sample-2 --profile sample-dev --provider openrouter")]
-    [InlineData("model rm sample-1 --profile sample-dev --provider openrouter")]
-    [InlineData("model list")]
-    [InlineData("budget set --profile sample-dev --provider openrouter --requests-per-day 10 --input-tokens-per-day 1000")]
-    [InlineData("profile add sample-dev")]
-    [InlineData("profile rm sample-dev")]
-    [InlineData("profile list")]
-    [InlineData("profile bind /home/sample/work sample-dev")]
-    [InlineData("vault accept-rollback")]
     public void A_command_without_behavior_says_so(string commandLine)
     {
         var (exitCode, output, error) = Run(commandLine.Split(' '));

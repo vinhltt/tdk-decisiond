@@ -1,10 +1,21 @@
 using System.CommandLine;
+using System.Security.Cryptography;
+using Tdkd.Broker.Daemon;
+using Tdkd.Broker.Hardening;
+using Tdkd.Broker.Terminal;
+using Tdkd.Contracts;
+using Tdkd.Contracts.Upstream;
+using Tdkd.Vault;
+using Tdkd.Vault.Payload;
 
 namespace Tdkd.Broker.Commands;
 
 internal static class KeyAddCommand
 {
-    public static Command Create()
+    /// <summary>Makes the key once the vault is open, with whatever it still has to ask the user.</summary>
+    private delegate VaultKey KeyMaker(IUserTerminal terminal, string provider);
+
+    public static Command Create(Func<CommandEnvironment> environment)
     {
         var profile = new Option<string>("--profile")
         {
@@ -14,16 +25,16 @@ internal static class KeyAddCommand
         };
         var provider = new Option<string>("--provider")
         {
-            Description = "Built-in provider the key belongs to",
+            Description = "Built-in provider the key belongs to, or an endpoint the profile already declares",
             HelpName = "name",
             Required = true,
         };
         var source = new Option<string>("--source")
         {
             Description = "Where the key comes from at unlock",
-            DefaultValueFactory = _ => "local-vault",
+            DefaultValueFactory = _ => KeyText.LocalVaultSource,
         };
-        source.AcceptOnlyFromAmong("local-vault", "env", "exec");
+        source.AcceptOnlyFromAmong(KeyText.LocalVaultSource, KeyText.EnvironmentSource, KeyText.HelperSource);
         var keyVariable = new Option<string>("--key-env")
         {
             Description = "With --source env: the environment variable that holds the key at unlock",
@@ -36,7 +47,7 @@ internal static class KeyAddCommand
         };
         var accountId = new Option<string>("--account-id")
         {
-            Description = "Account id, for a provider whose address contains one",
+            Description = "Account id, for a provider whose address contains one (cloudflare); asked for when missing",
             HelpName = "id",
         };
         var helper = new Argument<string[]>("helper")
@@ -45,7 +56,31 @@ internal static class KeyAddCommand
             Arity = ArgumentArity.ZeroOrMore,
         };
 
-        var command = new Command("add", "Bind a key to a provider; the key is typed at a prompt, never passed as an argument")
+        var command = new DocumentedCommand(
+            "add",
+            "Bind a key to a provider; the key is typed at a prompt, never passed as an argument",
+            $"""
+            Built-in providers: {string.Join(", ", ProviderNames.All)}.
+            For any other address, use 'tdkd-broker endpoint add'.
+
+            Sources:
+              local-vault  You paste the key now, and the encrypted vault keeps it.
+              env          The vault keeps only the name of a variable. Set it when you
+                           unlock, and name it there:
+                           tdkd-broker unlock --key-env SAMPLE_KEY
+              exec         The vault keeps the path, checksum and arguments of a
+                           program. Every unlock runs it and takes the key from its
+                           output. You see all of it and confirm it here.
+
+            If the provider already has a key in this profile, you are asked before it is replaced. Its models and
+            limits stay.
+
+              tdkd-broker key add --profile sample-dev --provider openrouter
+              tdkd-broker key add --profile sample-dev --provider openai \
+                --source env --key-env SAMPLE_KEY
+              tdkd-broker key add --profile sample-dev --provider gemini \
+                --source exec -- /usr/bin/pass show sample
+            """)
         {
             profile,
             provider,
@@ -58,13 +93,180 @@ internal static class KeyAddCommand
         command.Validators.Add(result =>
         {
             // Tokens, not values: reading the value of an option that failed its own check throws.
-            var usesHelper = result.GetResult(source)?.Tokens is [{ Value: "exec" }];
+            var usesHelper = result.GetResult(source)?.Tokens is [{ Value: KeyText.HelperSource }];
             if (!usesHelper && result.GetResult(helper)?.Tokens.Count > 0)
             {
                 result.AddError("Extra arguments are the helper of --source exec. A key is never accepted as an argument.");
             }
         });
-        command.SetAction(PendingCommand.Run);
+        command.SetAction((parsed, _) =>
+        {
+            var makeKey = PrepareKey(
+                parsed.GetRequiredValue(source),
+                parsed.GetValue(keyVariable),
+                parsed.GetValue(passedVariables) ?? [],
+                parsed.GetValue(helper) ?? []);
+            var name = BindingNames.Canonical(parsed.GetRequiredValue(provider));
+            var account = parsed.GetValue(accountId);
+            CheckAccountId(name, account);
+            return OpenVault.RunAsync(
+                parsed, environment(), vault => Add(vault, parsed.GetRequiredValue(profile), name, account, makeKey));
+        });
         return command;
     }
+
+    /// <summary>Checks everything that can be checked before the user types a passphrase.</summary>
+    private static KeyMaker PrepareKey(
+        string source, string? keyVariable, string[] passedVariables, string[] helper)
+    {
+        if (source != KeyText.EnvironmentSource && keyVariable is not null)
+        {
+            throw new CommandException("--key-env is only for --source env.");
+        }
+
+        if (source != KeyText.HelperSource && passedVariables.Length > 0)
+        {
+            throw new CommandException("--pass-env is only for --source exec.");
+        }
+
+        switch (source)
+        {
+            case KeyText.EnvironmentSource:
+                CheckVariable("--key-env", keyVariable
+                    ?? throw new CommandException("--source env needs --key-env with the name of the variable."));
+                return (_, _) => new EnvironmentKey(keyVariable);
+
+            case KeyText.HelperSource:
+                Array.ForEach(passedVariables, variable => CheckVariable("--pass-env", variable));
+                var program = HelperProgram.Inspect(helper, passedVariables);
+                return (terminal, name) =>
+                {
+                    HelperProgram.RequireConsent(program, name, terminal);
+                    return program;
+                };
+
+            default:
+                return AskForKey;
+        }
+    }
+
+    private static StoredKey AskForKey(IUserTerminal terminal, string provider)
+    {
+        var typed = terminal.ReadKey($"Key for {provider} (not shown while you type): ")!;
+        try
+        {
+            return StoredKeys.Create(typed);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(typed);
+        }
+    }
+
+    private static void CheckVariable(string option, string name)
+    {
+        if (name.Length == 0 || char.IsAsciiDigit(name[0]) || !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
+        {
+            throw new CommandException(
+                $"{option} needs the name of a variable: letters, digits and underscores, not starting with a digit.");
+        }
+
+        if (EnvironmentPolicy.IsRefusedKeyVariable(name))
+        {
+            throw new CommandException(
+                $"{option} names a variable that is refused: it changes how programs load code or where their traffic goes.",
+                ExitCodes.UnsafeEnvironment);
+        }
+    }
+
+    private static bool NeedsAccountId(string provider) =>
+        BuiltInRoutes.Find(provider)?.Routes.Any(route => route.NeedsAccountId) ?? false;
+
+    private static void CheckAccountId(string provider, string? accountId)
+    {
+        if (accountId is null)
+        {
+            return;
+        }
+
+        if (!NeedsAccountId(provider))
+        {
+            throw new CommandException("--account-id is only for a provider whose address contains one, such as cloudflare.");
+        }
+
+        if (!RouteTemplate.IsValidAccountId(accountId))
+        {
+            throw new CommandException($"--account-id is not valid. {AccountIdRule}");
+        }
+    }
+
+    private const string AccountIdRule = "An account id has 1 to 64 letters, digits, dashes or underscores.";
+
+    private static void Add(OpenVault vault, string profileName, string provider, string? accountId, KeyMaker makeKey)
+    {
+        var profile = vault.RequireProfile(profileName);
+        var binding = profile.FindBinding(provider);
+        if (binding is null && !ProviderNames.IsBuiltIn(provider))
+        {
+            throw new CommandException(
+                $"Profile {profile.Name} has no endpoint of that name, and there is no such built-in provider. The built-in "
+                + $"ones are {string.Join(", ", ProviderNames.All)}. To use another address, run 'tdkd-broker endpoint add'.");
+        }
+
+        if (binding?.Key is { } present)
+        {
+            vault.Terminal.RequireConsent(
+                $"{provider} already has a key in profile {profile.Name} ({KeyText.Describe(present)}). Replace it?");
+        }
+
+        if (NeedsAccountId(provider))
+        {
+            accountId ??= binding?.AccountId ?? AskForAccountId(vault.Terminal, provider);
+        }
+
+        var key = makeKey(vault.Terminal, provider);
+        using var replaced = binding?.Key;
+        string? aboutDefault = null;
+        if (binding is null)
+        {
+            binding = new VaultBinding { Name = provider };
+            aboutDefault = profile.AddBinding(binding);
+        }
+
+        // From here on the open vault owns the new key and wipes it.
+        binding.Key = key;
+        binding.AccountId = accountId;
+        vault.Save();
+
+        vault.Output.WriteLine(Describe(key, provider, profile.Name));
+        if (aboutDefault is not null)
+        {
+            vault.Output.WriteLine(aboutDefault);
+        }
+
+        vault.NextStep = key is EnvironmentKey variable
+            ? $"Next, set {variable.Variable} and run:{Environment.NewLine}  tdkd-broker unlock --key-env {variable.Variable}"
+            : OpenVault.UnlockNext;
+    }
+
+    private static string AskForAccountId(IUserTerminal terminal, string provider)
+    {
+        while (true)
+        {
+            var typed = terminal.ReadLine($"Account id for {provider} (not a secret; its dashboard shows it): ").Trim();
+            if (RouteTemplate.IsValidAccountId(typed))
+            {
+                return typed;
+            }
+
+            terminal.WriteLine($"{AccountIdRule} Try again, or press Ctrl-C to stop.");
+        }
+    }
+
+    private static string Describe(VaultKey key, string provider, string profile) => key switch
+    {
+        EnvironmentKey variable => $"{provider} in profile {profile} now takes its key from the variable {variable.Variable}.",
+        HelperKey helper => $"{provider} in profile {profile} now gets its key from {VisibleText.Of(helper.FileName)}.",
+        _ => $"Saved the key of {provider} in profile {profile}: {KeyText.Describe(key)}",
+    };
 }
