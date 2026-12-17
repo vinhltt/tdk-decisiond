@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Tdkd.Broker.Hardening;
+using Tdkd.Broker.Hardening.Linux;
 using Tdkd.Broker.KeySources;
 using Tdkd.Broker.Terminal;
 using Tdkd.Contracts;
@@ -145,6 +146,11 @@ internal static class UnlockFlow
             var (requested, carried) = ChooseProfiles(session.Payload, options, previous.Status, terminal);
 
             (routes, keys) = LoadKeys(session.Payload, requested, carried, options, terminal);
+            if (OperatingSystem.IsLinux())
+            {
+                // When loading fails instead, the process ends.
+                EnvironBlock.DiscardKeyVariables();
+            }
         }
 
         UpstreamClients? clients = null;

@@ -285,11 +285,8 @@ const char *tdkd_key_variable(const char *name) {
   return index < 0 ? NULL : key_variable_values[index];
 }
 
+// Wipes the values. Called when every binding has its key, so that "lock" leaves no copy behind.
+void tdkd_discard_key_variables(void) { discard_key_values(); }
+
 // The descriptor the daemon writes one byte to when it serves requests, or -1 when nobody waits for it.
-//
-// The daemon asks for it exactly once, when every binding has its key. This is therefore also the moment when the values
-// of the key variables are wiped here, so that "lock" leaves no copy behind.
-int tdkd_launcher_descriptor(void) {
-  discard_key_values();
-  return launcher_descriptor;
-}
+int tdkd_launcher_descriptor(void) { return launcher_descriptor; }

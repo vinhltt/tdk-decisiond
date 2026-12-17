@@ -11,7 +11,7 @@ namespace Tdkd.Broker.Hardening.Linux;
 /// <remarks>
 /// In the static program, the variables named with <c>--key-env</c> are no longer in the environment. The constructor in
 /// <c>Native/early-hardening.c</c> took their values out and overwrote them there before the runtime started, and it hands
-/// them out here until the daemon serves requests. A development build has no constructor: it reads such a variable where it
+/// them out here until <see cref="DiscardKeyVariables"/> is called. A development build has no constructor: it reads such a variable where it
 /// is and leaves it there, so it is no place for a real key.
 /// </remarks>
 [SupportedOSPlatform("linux")]
@@ -26,6 +26,14 @@ internal static unsafe partial class EnvironBlock
         return value is null ? null : SecretBytes.Copy(MemoryMarshal.CreateReadOnlySpanFromNullTerminated(value));
     }
 
+    /// <summary>Overwrites the values of all variables named with <c>--key-env</c>. From then on they are not set.</summary>
+    public static void DiscardKeyVariables()
+    {
+#if TDKD_NATIVE_HARDENING
+        tdkd_discard_key_variables();
+#endif
+    }
+
 #if TDKD_NATIVE_HARDENING
     private static byte* Find(string name)
     {
@@ -35,6 +43,9 @@ internal static unsafe partial class EnvironBlock
 
     [LibraryImport("tdkd-early", StringMarshalling = StringMarshalling.Utf8)]
     private static partial byte* tdkd_key_variable(string name);
+
+    [LibraryImport("tdkd-early")]
+    private static partial void tdkd_discard_key_variables();
 #else
     private static byte* Find(string name) => getenv(name);
 #endif
