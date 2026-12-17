@@ -1,0 +1,83 @@
+name: spike-windows-parts
+
+# Runs the Windows jobs of another branch before its pull request is opened. This file stays on its branch.
+# first run
+on:
+  push:
+    branches: [feat/windows-broker]
+    paths: [.github/workflows/spike-windows-parts.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spike-windows-parts
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 93dd935810d178c77b16d0722a8ab93fd4e6e09b
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: eng/ci/unit-test.sh
+
+  old-append:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 93dd935810d178c77b16d0722a8ab93fd4e6e09b
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: The test of the log file has to fail with the old code
+        run: |
+          git checkout 960ea3abb254e14a090b1a4df09d1fbac2778d85 -- src/Tdkd.Broker/Daemon/AppendOnlyFile.cs
+          if dotnet test tests/Tdkd.Broker.Tests --filter FullyQualifiedName~AppendOnlyFileTests.Processes --logger 'console;verbosity=normal'; then
+            echo "the old code passes"; exit 1
+          fi
+
+  programs:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults: { run: { shell: bash } }
+    env:
+      TDKD_BIN_DIR: artifacts/win-x64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 93dd935810d178c77b16d0722a8ab93fd4e6e09b
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - id: publish
+        run: eng/ci/publish.sh win-x64
+      - if: always() && steps.publish.outcome == 'success'
+        run: eng/ci/e2e-test.sh win-x64
+      - if: always() && steps.publish.outcome == 'success'
+        shell: pwsh
+        run: eng/ci/age-interop-windows.ps1
+      - if: always() && steps.publish.outcome == 'success'
+        shell: pwsh
+        run: eng/ci/install-smoke.ps1
+      - if: always() && steps.publish.outcome == 'success'
+        shell: pwsh
+        run: eng/ci/create-standard-user.ps1
+      - if: always() && steps.publish.outcome == 'success'
+        shell: pwsh
+        run: eng/ci/security-windows.ps1
