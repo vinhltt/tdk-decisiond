@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>tdkd</AssemblyName>
     <PublishAot>true</PublishAot>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

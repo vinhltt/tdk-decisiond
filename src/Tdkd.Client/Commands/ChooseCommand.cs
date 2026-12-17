@@ -1,10 +1,11 @@
 using System.CommandLine;
+using Tdkd.Client.Decisions;
 
 namespace Tdkd.Client.Commands;
 
 internal static class ChooseCommand
 {
-    public static Command Create()
+    public static Command Create(ClientContext context)
     {
         var question = ClientOptions.Question();
         var options = ClientOptions.Choices("One option to choose from, named by its content; repeat for each option");
@@ -22,7 +23,18 @@ internal static class ChooseCommand
             provider,
             profile,
         };
-        command.SetAction(PendingCommand.Run);
+        command.SetAction((parsed, cancellationToken) => AnswerOutput.AskAndPrintAsync(
+            context,
+            parsed,
+            ClientOptions.RequestFrom(
+                DecisionKind.Choice,
+                parsed.GetRequiredValue(question),
+                parsed.GetRequiredValue(options),
+                parsed.GetValue(stateFile),
+                parsed.GetValue(model)),
+            parsed.GetValue(provider),
+            parsed.GetValue(profile),
+            cancellationToken));
         return command;
     }
 }

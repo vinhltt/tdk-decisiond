@@ -14,12 +14,6 @@ public class ClientCommandLineTests
     }
 
     [Theory]
-    [InlineData("status --profile sample-dev", "tdkd status")]
-    [InlineData("models --provider openrouter", "tdkd models")]
-    [InlineData("decide --request-file sample.json --provider openrouter --profile sample-dev", "tdkd decide")]
-    [InlineData("is --question sample --state-file state.md --model sample", "tdkd is")]
-    [InlineData("choose --question sample --option a --option b", "tdkd choose")]
-    [InlineData("score --question sample --option low --option high", "tdkd score")]
     [InlineData("skill install --agent claude --global --force", "tdkd skill install")]
     [InlineData("skill print", "tdkd skill print")]
     public void A_command_without_behavior_says_so(string commandLine, string path)
@@ -50,9 +44,11 @@ public class ClientCommandLineTests
     [Fact]
     public void An_argument_that_starts_with_an_at_sign_is_not_a_file_name()
     {
-        var parsed = Run("is", "--question", "@sample is this fine?");
+        using var client = new ClientHarness();
 
-        Assert.Contains("not implemented yet", parsed.Error);
+        var result = client.Run("is", "--question", "@sample is this fine?");
+
+        Assert.Equal(ExitCodes.BrokerLocked, result.ExitCode);
     }
 
     [Theory]

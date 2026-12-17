@@ -1,0 +1,10 @@
+{
+  "model": "typesafe/jev-1.16",
+  "state": "The sky is blue.",
+  "questions": {
+    "is_about_sky": {
+      "type": "noul",
+      "instructions": "Is this statement about the sky?"
+    }
+  }
+}

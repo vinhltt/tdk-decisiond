@@ -3,4 +3,8 @@
     <ProjectReference Include="../../src/Tdkd.Client/Tdkd.Client.csproj" />
     <ProjectReference Include="../Tdkd.TestSupport/Tdkd.TestSupport.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Providers/Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

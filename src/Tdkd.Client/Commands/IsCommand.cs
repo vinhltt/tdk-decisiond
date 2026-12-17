@@ -1,10 +1,11 @@
 using System.CommandLine;
+using Tdkd.Client.Decisions;
 
 namespace Tdkd.Client.Commands;
 
 internal static class IsCommand
 {
-    public static Command Create()
+    public static Command Create(ClientContext context)
     {
         var question = ClientOptions.Question();
         var stateFile = ClientOptions.StateFile();
@@ -20,7 +21,18 @@ internal static class IsCommand
             provider,
             profile,
         };
-        command.SetAction(PendingCommand.Run);
+        command.SetAction((parsed, cancellationToken) => AnswerOutput.AskAndPrintAsync(
+            context,
+            parsed,
+            ClientOptions.RequestFrom(
+                DecisionKind.Noul,
+                parsed.GetRequiredValue(question),
+                null,
+                parsed.GetValue(stateFile),
+                parsed.GetValue(model)),
+            parsed.GetValue(provider),
+            parsed.GetValue(profile),
+            cancellationToken));
         return command;
     }
 }

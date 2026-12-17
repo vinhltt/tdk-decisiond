@@ -1,4 +1,5 @@
 using System.CommandLine;
+using Tdkd.Client.Decisions;
 
 namespace Tdkd.Client.Commands;
 
@@ -32,7 +33,7 @@ internal static class ClientOptions
 
     public static Option<string> StateFile() => new("--state-file")
     {
-        Description = "File with the content the question is about",
+        Description = "File with the content the question is about; without it the question is judged on its own",
         HelpName = "path",
     };
 
@@ -42,4 +43,19 @@ internal static class ClientOptions
         HelpName = "text",
         Required = true,
     };
+
+    /// <summary>Builds the request of a command that takes its question from options.</summary>
+    /// <param name="stateFile">
+    /// Null when the question already holds everything to judge. Providers refuse a request without content, so the question is
+    /// then sent as the content too.
+    /// </param>
+    public static DecisionRequest RequestFrom(
+        DecisionKind kind, string question, string[]? options, string? stateFile, string? model) => new()
+        {
+            Kind = kind,
+            Question = question,
+            State = RequestInput.TextState(stateFile is null ? question : RequestInput.ReadFile(stateFile)),
+            Options = options?.Select(name => new DecisionOption(name)).ToList(),
+            Model = model,
+        };
 }

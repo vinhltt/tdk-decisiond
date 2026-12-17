@@ -1,10 +1,11 @@
 using System.CommandLine;
+using Tdkd.Client.Decisions;
 
 namespace Tdkd.Client.Commands;
 
 internal static class DecideCommand
 {
-    public static Command Create()
+    public static Command Create(ClientContext context)
     {
         var requestFile = new Option<string>("--request-file")
         {
@@ -20,7 +21,24 @@ internal static class DecideCommand
             provider,
             profile,
         };
-        command.SetAction(PendingCommand.Run);
+        command.SetAction((parsed, cancellationToken) => AnswerOutput.AskAndPrintAsync(
+            context,
+            parsed,
+            RequestInput.ParseRequest(ReadRequest(context, parsed.GetValue(requestFile))),
+            parsed.GetValue(provider),
+            parsed.GetValue(profile),
+            cancellationToken));
         return command;
+    }
+
+    private static string ReadRequest(ClientContext context, string? file)
+    {
+        if (file is not null)
+        {
+            return RequestInput.ReadFile(file);
+        }
+
+        using var input = context.OpenStandardInput();
+        return RequestInput.ReadText(input, "standard input");
     }
 }

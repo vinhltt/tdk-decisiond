@@ -1,0 +1,154 @@
+using Tdkd.Client.Protection;
+using Tdkd.Client.Tests.Transport;
+using Tdkd.Client.Transport;
+using Tdkd.Contracts;
+using Tdkd.Contracts.Protocol;
+using Tdkd.Contracts.Upstream;
+using Tdkd.TestSupport;
+
+namespace Tdkd.Client.Tests.Commands;
+
+public sealed class StatusCommandTests : IDisposable
+{
+    private readonly ClientHarness _client = new();
+
+    public void Dispose() => _client.Dispose();
+
+    [Fact]
+    public async Task Shows_the_whole_state_of_an_unlocked_broker()
+    {
+        await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
+        broker.Status = FakeBroker.StatusWith(
+            FakeBroker.ProfileWith(
+                "sample-dev",
+                FakeBroker.Binding(ProviderNames.OpenRouter),
+                FakeBroker.Binding("sample-endpoint", WireFormat.OpenAiDecisions) with { KeySource = KeySourceKind.Env }),
+            FakeBroker.ProfileWith("sample-other")) with
+        {
+            ExpiresAt = new DateTimeOffset(2026, 1, 2, 10, 30, 0, TimeSpan.FromHours(7)),
+        };
+        _client.WriteProjectFile("""{"profile":"sample-dev"}""");
+        _client.WriteConfig("""{"local_endpoints":[{"name":"sample-local","origin":"http://127.0.0.1:1","format":"systemone"}]}""");
+        _client.Host = new HostFacts { Groups = ["lxd", "sudo"] };
+        _client.NewerVersion = "9.9.9";
+
+        var result = _client.Run("status");
+
+        Assert.Equal((ExitCodes.Success, ""), (result.ExitCode, result.Error));
+        var projectFile = Path.Combine(_client.WorkingDirectory, ".agents", ".tdkd.json");
+        Assert.Equal(
+            $"""
+            tdkd {ClientVersion.Current}
+            update: version 9.9.9 is available; ask the user to run 'tdkd-broker update' in their own terminal
+            broker: unlocked, version 1.2.3, locks itself at 2026-01-02 03:30 UTC
+            protection: L1, the broker runs as your own user
+              warning: this user is in the group lxd, which gives root access without a password. Root can read the memory of the broker, so L2 is not effective on this machine
+              warning: this user can use sudo through the group sudo, so L2 is effective only while sudo asks for a password
+            selected profile: sample-dev, from {projectFile}
+            unlocked profiles:
+              sample-dev
+                openrouter (default): provider, https://upstream.example, key source local-vault, used today: 3 of 200 requests, 900 input tokens
+                sample-endpoint: endpoint, openai-decisions, https://upstream.example, key source env, used today: 3 of 200 requests, 900 input tokens
+              sample-other
+            built-in providers: typesafe, openrouter, openai, gemini, vercel-ai-gateway, cloudflare
+            local endpoint: sample-local, systemone, http://127.0.0.1:1, no key
+            """,
+            result.Output.ReplaceLineEndings("\n").TrimEnd());
+    }
+
+    [Fact]
+    public void A_locked_broker_is_a_state_and_not_a_failure()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix sockets only");
+        _client.Host = new HostFacts { Groups = ["docker"] };
+
+        var result = _client.Run("status");
+
+        Assert.Equal((ExitCodes.Success, ""), (result.ExitCode, result.Error));
+        Assert.Contains("broker: locked or not running. Ask the user to run 'tdkd-broker unlock' in their own terminal", result.Output);
+        Assert.Contains("protection: none active", result.Output);
+        Assert.Contains("docker", result.Output);
+        Assert.Contains("selected profile: none", result.Output);
+    }
+
+    [Fact]
+    public async Task A_selected_profile_that_is_not_unlocked_is_pointed_out()
+    {
+        await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
+
+        var result = _client.Run("status", "--profile", "sample-other");
+
+        Assert.Equal(ExitCodes.Success, result.ExitCode);
+        Assert.Contains("selected profile: sample-other, from --profile; not unlocked. Ask the user to run", result.Output);
+    }
+
+    [Fact]
+    public async Task The_level_comes_from_the_listener_and_not_from_what_it_claims()
+    {
+        await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
+        broker.Status = broker.Status with { Protection = ProtectionLevel.L2 };
+
+        Assert.Contains("protection: L1", _client.Run("status").Output);
+    }
+
+    [Fact]
+    public async Task The_service_is_reported_as_L2()
+    {
+        await using var broker = await FakeBroker.StartAsync(_client.ServiceSocket);
+        _client.Addresses = [new BrokerAddress(ProtectionLevel.L2, BrokerTransport.UnixSocket, _client.ServiceSocket)];
+        _client.Trust = new BrokerTrust(ClientHarness.CurrentUser, serviceUser: ClientHarness.CurrentUser);
+
+        Assert.Contains("protection: L2", _client.Run("status").Output);
+    }
+
+    [Theory]
+    [InlineData("""{"profile":"sample-dev","endpoint":"x"}""")]
+    [InlineData("not json")]
+    public void An_invalid_project_file_fails_after_the_rest_was_shown(string json)
+    {
+        _client.WriteProjectFile(json);
+        _client.Host = new HostFacts { Groups = ["lxd"] };
+
+        var result = _client.Run("status");
+
+        Assert.Equal(ExitCodes.ProfileInvalid, result.ExitCode);
+        Assert.Contains("lxd", result.Output);
+        Assert.Contains(".tdkd.json is invalid", result.Error);
+    }
+
+    [Fact]
+    public async Task A_broker_of_another_version_or_another_user_is_a_failure()
+    {
+        await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
+
+        broker.ProtocolVersion = "2";
+        Assert.Equal(ExitCodes.ProtocolMismatch, _client.Run("status").ExitCode);
+
+        _client.Trust = new BrokerTrust(ClientHarness.CurrentUser + 1, serviceUser: null);
+        Assert.Equal(ExitCodes.BrokerLocked, _client.Run("status").ExitCode);
+    }
+
+    [Theory]
+    [InlineData(true, "administrator")]
+    [InlineData(false, "standard")]
+    public void A_Windows_account_is_named_by_its_kind(bool isAdministrator, string expected)
+    {
+        _client.Host = new HostFacts { IsWindowsAdministrator = isAdministrator };
+
+        Assert.Contains($"  account: {expected}", _client.Run("status").Output);
+    }
+
+    [Fact]
+    public async Task Values_of_the_vault_files_never_appear_because_they_are_never_read()
+    {
+        var sentinel = SentinelKey.Create();
+        await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
+        var data = Tdkd.Contracts.Configuration.TdkdPaths.For(_client.User).DataDirectory;
+        ClientHarness.WriteFile(Path.Combine(data, "vault.age"), sentinel.Value);
+        ClientHarness.WriteFile(Path.Combine(data, "identity.age"), sentinel.Value);
+
+        var result = _client.Run("status");
+
+        Assert.False(sentinel.IsIn(result.Output + result.Error), "A broker file was shown");
+    }
+}

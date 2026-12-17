@@ -15,9 +15,8 @@ internal interface IProviderAdapter
     /// <param name="request">The request that produced the response.</param>
     /// <param name="source">Who answered, copied into the result.</param>
     /// <param name="body">The upstream response body.</param>
-    /// <exception cref="UpstreamAnswerException">
-    /// The body does not have the provider's documented shape, or the model refused to answer.
-    /// </exception>
+    /// <exception cref="UpstreamAnswerException">The body does not have the provider's documented shape.</exception>
+    /// <exception cref="ModelRefusedException">The model declined to answer.</exception>
     DecisionAnswer ParseResponse(DecisionRequest request, AnswerSource source, ReadOnlySpan<byte> body);
 }
 
@@ -30,3 +29,9 @@ internal sealed record AnswerSource(string Provider, string Profile);
 /// <summary>The upstream call succeeded but brought no usable answer. Reported as an upstream failure.</summary>
 internal sealed class UpstreamAnswerException(string message, Exception? innerException = null)
     : Exception(message, innerException);
+
+/// <summary>
+/// The model, or the provider's content filter, declined to answer. It is not an upstream failure, and it says nothing about
+/// the question: a caller must never read it as a no.
+/// </summary>
+internal sealed class ModelRefusedException(string message) : Exception(message);

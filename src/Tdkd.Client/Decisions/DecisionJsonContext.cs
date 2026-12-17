@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Tdkd.Client.Commands;
 
 namespace Tdkd.Client.Decisions;
 
@@ -13,4 +14,6 @@ namespace Tdkd.Client.Decisions;
     RespectNullableAnnotations = true)]
 [JsonSerializable(typeof(DecisionRequest))]
 [JsonSerializable(typeof(DecisionAnswer))]
+[JsonSerializable(typeof(ModelList))]
+[JsonSerializable(typeof(string))]
 internal sealed partial class DecisionJsonContext : JsonSerializerContext;

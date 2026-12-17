@@ -1,0 +1,20 @@
+{
+  "model": "clef-2",
+  "answers": {
+    "urgent": { "type": "noul", "noul": 0.97 },
+    "team": {
+      "type": "choice",
+      "choice": "technical",
+      "probabilities": { "billing": 0.05, "technical": 0.94, "sales": 0.01 },
+      "confidence": 0.9
+    },
+    "severity": {
+      "type": "score",
+      "score": 2.8,
+      "legend": { "0": "No impact", "1": "Minor", "2": "Major", "3": "Critical" },
+      "probabilities": { "0": 0.0, "1": 0.02, "2": 0.16, "3": 0.82 },
+      "confidence": 0.75
+    }
+  },
+  "usage": { "input_tokens": 212, "output_tokens": 0 }
+}
