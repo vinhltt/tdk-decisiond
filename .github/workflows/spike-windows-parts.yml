@@ -1,7 +1,7 @@
 name: spike-windows-parts
 
 # Runs the Windows jobs of another branch before its pull request is opened. This file stays on its branch.
-# broker service, first run
+# broker service, second run
 on:
   push:
     branches: [feat/windows-broker]
@@ -35,7 +35,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: a821d1e6b4123e16e245e1431fea4e8288842ca6
+          ref: b80b742d76237f79e0f145541d2dcc5c262102ac
           path: parts
       - &dotnet
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -43,7 +43,6 @@ jobs:
           global-json-file: parts/global.json
       - run: eng/ci/publish.sh win-x64
       - run: cp ../trial/spike/ServiceFactsProbeTests.cs tests/Tdkd.E2E.Tests/WindowsService/
-      - run: cp ../trial/spike/AuthorityProbeTests.cs tests/Tdkd.E2E.Tests/Windows/
       - shell: pwsh
         run: eng/ci/create-standard-user.ps1
       - shell: pwsh
@@ -57,9 +56,9 @@ jobs:
           wevtutil qe Application "/q:*[System[Provider[@Name='tdkd-broker']]]" /c:20 /rd:true /f:text
           wevtutil qe System "/q:*[System[Provider[@Name='Service Control Manager']]]" /c:30 /rd:true /f:text
           exit 0
-      - name: Who fetches an authority
-        if: ${{ !cancelled() && matrix.runner == 'windows-2025' }}
-        run: dotnet test tests/Tdkd.E2E.Tests --filter 'FullyQualifiedName~AuthorityProbe' --logger 'console;verbosity=detailed'
+      - name: Facts
+        if: ${{ !cancelled() }}
+        run: cat "$RUNNER_TEMP/facts.txt" "$RUNNER_TEMP/authority.txt"
 
   units:
     runs-on: windows-2025
@@ -70,11 +69,19 @@ jobs:
       - *parts
       - *dotnet
       - run: dotnet build -v q tests/Tdkd.Broker.Tests
-      - run: dotnet test --no-build tests/Tdkd.Broker.Tests --filter 'FullyQualifiedName~Platform|FullyQualifiedName~Commands|FullyQualifiedName~Update|FullyQualifiedName~Hardening' --logger 'console;verbosity=normal'
-      - if: ${{ !cancelled() }}
+      - run: dotnet test --no-build tests/Tdkd.Broker.Tests --logger 'console;verbosity=normal' --blame-hang-timeout 5m --blame-hang-dump-type none
+      - name: Is the name of the pipe free after the stop, with the fix and without it?
+        if: ${{ !cancelled() }}
         run: |
-          bad=0
-          for i in $(seq 20); do
-            dotnet test --no-build tests/Tdkd.Broker.Tests --filter 'FullyQualifiedName~Tests.Daemon' --logger 'console;verbosity=normal' > run.log 2>&1 || { bad=$((bad+1)); echo "== round $i"; grep -A28 '^  Failed ' run.log; }
-          done
-          echo "rounds that failed: $bad of 20"
+          rounds() {
+            bad=0
+            for i in $(seq 8); do
+              dotnet test --no-build tests/Tdkd.Broker.Tests --filter 'FullyQualifiedName~The_name_is_free_after_the_stop' > run.log 2>&1 || { bad=$((bad+1)); grep -A3 'Error Message' run.log; }
+            done
+            echo "$1: $bad of 8 runs failed"
+          }
+          rounds "with the fix"
+          sed -i 's/_instances.ForEach(instance => instance.Dispose());/Interlocked.Exchange(ref _first, null)?.Dispose();/' src/Tdkd.Broker/Daemon/PipeListener.cs
+          git diff --stat
+          dotnet build -v q tests/Tdkd.Broker.Tests
+          rounds "without the fix"
