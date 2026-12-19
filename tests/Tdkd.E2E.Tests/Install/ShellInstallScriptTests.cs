@@ -91,7 +91,7 @@ public sealed class ShellInstallScriptTests : IDisposable
         var result = await InstallFromAsync([]);
 
         Assert.NotEqual(0, result.ExitCode);
-        Assert.Contains($"chmod go-w {_user.InstallFolder}", result.StandardError);
+        Assert.Contains($"chmod go-w {await PhysicalAsync(_user.InstallFolder)}", result.StandardError);
         Assert.Contains("Nothing was installed", result.StandardError);
         Assert.Empty(_user.InstalledFiles);
     }
@@ -107,7 +107,7 @@ public sealed class ShellInstallScriptTests : IDisposable
         var result = await InstallFromAsync([]);
 
         Assert.NotEqual(0, result.ExitCode);
-        Assert.Contains($"chmod go-w {above}", result.StandardError);
+        Assert.Contains($"chmod go-w {await PhysicalAsync(above)}", result.StandardError);
         Assert.Empty(_user.InstalledFiles);
     }
 
@@ -138,7 +138,7 @@ public sealed class ShellInstallScriptTests : IDisposable
         var result = await InstallFromAsync([]);
 
         Assert.NotEqual(0, result.ExitCode);
-        Assert.Contains($"chmod go-w {open}", result.StandardError);
+        Assert.Contains($"chmod go-w {await PhysicalAsync(open)}", result.StandardError);
         Assert.Empty(Directory.EnumerateFileSystemEntries(real));
     }
 
@@ -160,7 +160,7 @@ public sealed class ShellInstallScriptTests : IDisposable
         var refused = await InstallFromAsync([]);
 
         Assert.NotEqual(0, refused.ExitCode);
-        Assert.Contains($"setfacl -b {_user.InstallFolder}", refused.StandardError);
+        Assert.Contains($"setfacl -b {await PhysicalAsync(_user.InstallFolder)}", refused.StandardError);
         Assert.Empty(_user.InstalledFiles);
     }
 
@@ -215,6 +215,10 @@ public sealed class ShellInstallScriptTests : IDisposable
     }
 
     private SignedRelease _release = null!;
+
+    /// <summary>The place of a folder without links, which is what the script names: on macOS the temporary folder is behind one.</summary>
+    private static async Task<string> PhysicalAsync(string folder) =>
+        (await ProcessRunner.RunAsync("sh", ["-c", "cd \"$1\" && pwd -P", "sh", folder])).StandardOutput.Trim();
 
     private async Task<ProcessResult> InstallFromAsync(string[] options)
     {
