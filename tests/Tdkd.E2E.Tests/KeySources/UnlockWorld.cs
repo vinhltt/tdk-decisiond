@@ -17,7 +17,7 @@ namespace Tdkd.E2E.Tests.KeySources;
 /// One user with a vault on disk, a provider that records what it receives, and a published broker that is unlocked from a
 /// real terminal.
 /// </summary>
-[SupportedOSPlatform("linux")]
+[UnsupportedOSPlatform("windows")]
 internal sealed class UnlockWorld : IAsyncDisposable
 {
     public const string Prompt = "Vault passphrase: ";
@@ -46,7 +46,7 @@ internal sealed class UnlockWorld : IAsyncDisposable
             ["XDG_RUNTIME_DIR"] = Directory.PathOf("run"),
         };
         _user = new UserEnvironment(
-            OsFamily.Linux, Directory.PathOf("home"), "sample", name => _environment.GetValueOrDefault(name));
+            UserEnvironment.Current.Os, Directory.PathOf("home"), "sample", name => _environment.GetValueOrDefault(name));
     }
 
     public TemporaryDirectory Directory { get; } = new();
@@ -60,10 +60,10 @@ internal sealed class UnlockWorld : IAsyncDisposable
 
     public string SocketPath => BrokerAddress.ForUser(_user).Location;
 
-    /// <summary>Skips the test unless it runs on Linux with the published programs.</summary>
+    /// <summary>Skips the test on Windows and without the published programs.</summary>
     public static async Task<UnlockWorld> CreateAsync()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "Keys from outside the vault are implemented for Linux");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "On Windows, keys come only from the vault, which has its own test");
         return new UnlockWorld(PublishedBinaries.Broker, await FakeUpstream.StartAsync());
     }
 
@@ -73,7 +73,7 @@ internal sealed class UnlockWorld : IAsyncDisposable
     /// </summary>
     public static async Task<UnlockWorld> CreateWithoutProtectionAsync()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "Keys from outside the vault are implemented for Linux");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "On Windows, keys come only from the vault, which has its own test");
         var folder = System.Environment.GetEnvironmentVariable(ControlFolderVariable);
         Assert.SkipWhen(
             string.IsNullOrEmpty(folder), $"Set {ControlFolderVariable} to a folder with a broker of the SecurityControl configuration");

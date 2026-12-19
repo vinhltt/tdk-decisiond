@@ -7,17 +7,11 @@ using Tdkd.Vault.Payload;
 
 namespace Tdkd.Broker.Tests.KeySources;
 
-/// <summary>Programs, variables and open files of the system, as a helper program meets them.</summary>
+/// <summary>Programs and open files of the system, as a helper program meets them.</summary>
 [SupportedOSPlatform("linux")]
 internal static class LinuxProgram
 {
     public const string Shell = "/bin/sh";
-
-    /// <summary>
-    /// Test collection of everything that calls <see cref="SetVariable"/>, so that no test reads the environment of the C
-    /// library while another one changes it.
-    /// </summary>
-    public const string EnvironmentCollection = "environment of the C library";
 
     private const int WriteOnly = 1; // O_WRONLY
     private const int NonBlocking = 0x800; // O_NONBLOCK
@@ -56,12 +50,6 @@ internal static class LinuxProgram
         File.SetUnixFileMode(copy, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return copy;
     }
-
-    /// <summary>
-    /// Sets a variable where a program that was just started has it. The runtime keeps a copy of its own, and
-    /// <see cref="Environment.SetEnvironmentVariable(string, string?)"/> changes only that one.
-    /// </summary>
-    public static void SetVariable(string name, string value) => Assert.Equal(0, setenv(name, value, 1));
 
     /// <summary>Opens a file the way a process does that does not want to wait for it. Returns false when it is refused.</summary>
     public static bool TryOpenForWriting(string file)
@@ -106,9 +94,6 @@ internal static class LinuxProgram
 
         return false;
     }
-
-    [DllImport("libc")]
-    private static extern int setenv(string name, string value, int overwrite);
 
     [DllImport("libc")]
     private static extern int open(string path, int flags);
