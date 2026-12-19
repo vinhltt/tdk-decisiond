@@ -84,4 +84,4 @@ Two limits to know:
   tdkd-broker unlock
   ```
 
-If the log cannot be written, for example because the disk is full, the broker refuses calls instead of sending them without a record.
+If the log cannot be written, for example because the disk is full, the answer that is on its way still arrives, and the broker refuses every call after it. Make room, then unlock again.
