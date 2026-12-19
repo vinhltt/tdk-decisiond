@@ -22,7 +22,7 @@ internal sealed class EnvKeySource(KeySourceOptions options) : IKeySource
             throw new KeySourceException($"The vault names no environment variable for {binding.Name}");
         }
 
-        if (!OperatingSystem.IsLinux())
+        if (OperatingSystem.IsWindows())
         {
             throw new KeySourceException(
                 $"{binding.Name}: keys from environment variables are not supported on this system. Replace it with "
