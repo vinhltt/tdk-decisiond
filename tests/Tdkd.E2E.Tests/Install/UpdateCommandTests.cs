@@ -29,7 +29,7 @@ public sealed class UpdateCommandTests : IDisposable
 
     private Dictionary<string, string?> Environment => new()
     {
-        [OperatingSystem.IsWindows() ? "LOCALAPPDATA" : "HOME"] = _user.Home, ["XDG_RUNTIME_DIR"] = null,
+        [OperatingSystem.IsWindows() ? "LOCALAPPDATA" : "HOME"] = _user.Home,
     };
 
     public void Dispose() => _user.Dispose();
