@@ -24,12 +24,12 @@ The short version:
 |---|---|---|
 | Linux | Works | Works with systemd |
 | WSL 2 | Stops only accidental leaks while Windows interop is on | Not supported while Windows interop is on |
-| macOS | Not usable yet. The broker refuses every connection, and its process has no memory protection yet | Not available yet |
+| macOS | Works, [with more ways around it](#macos) | Not available yet |
 | Windows | Works, [with more ways around it](#windows) | Not available yet |
 
 <!-- pending: macos -->
 <!-- pending: windows -->
-Everything below describes Linux, and the section about [Windows](#windows) says what is different there. This page will say what holds on macOS, and for the service on Windows, when the broker works there.
+Everything below describes Linux, and the sections about [macOS](#macos) and [Windows](#windows) say what is different there. This page will say what holds for the service on both when it works there.
 
 ## What the broker does at both levels
 
@@ -80,6 +80,16 @@ Then run `wsl.exe --shutdown` in Windows and start the distribution again. You c
 
 We tried this with one version of WSL 2: with interop on, a user without any rights became root, and with interop off, the same attempt was refused. `tdkd status` goes on showing its warning about interop after you turned it off, because WSL still reports it as on. L2 inside WSL has not been tested.
 
+## macOS
+
+Another program under your account cannot attach a debugger to the broker, find a key in its environment, or make it write a crash dump. Variables such as `DYLD_INSERT_LIBRARIES` load no library into `tdkd-broker` or `tdkd`, because the signature of the programs forbids it. This is tested with the published programs on macOS 26, on x64 and arm64, each time next to a program without the protection, where the same attempts succeed.
+
+That is still no boundary against a program that targets the broker, and `tdkd status` always says so. All the ways that L1 leaves open on Linux are open here too, and this one comes on top:
+
+- **A program that may debug others can read the memory.** Any program can sign itself as a debugger. Where macOS lets your account debug other programs, such a program reads the keys out of the running broker, and nothing in the broker can refuse it. We tested this on machines where System Integrity Protection is off.
+
+We have not tested a Mac where System Integrity Protection is on, which is how Macs are delivered. It may stop that program, but do not rely on it.
+
 ## Windows
 
 Another program under your account cannot open the memory of the unlocked broker, its threads or its access token, and cannot write a dump of it. A library that lies next to `tdkd-broker.exe` or `tdkd.exe` is not loaded. This is tested with the published programs on Windows Server 2025, each time next to a broker without the protection, where the same attempts succeed.
@@ -98,7 +108,7 @@ These are the places where the protection is weaker than you might expect.
 
 A key in the vault (`local-vault`) has none of the limits in this section. [Key sources](key-sources.md) explains the choice.
 
-- **A key from an environment variable is readable for a moment.** Between the start of the broker and the point where it protects itself, another program of yours that keeps trying can read the variable. We measured 0.17 to 0.36 ms in 60 starts, with a median of 0.21 ms, on one Linux x64 machine (AMD Ryzen 9 9950X).
+- **A key from an environment variable is readable for a moment.** Between the start of the broker and the point where it protects itself, another program of yours that keeps trying can read the variable. We measured 0.17 to 0.36 ms in 60 starts, with a median of 0.21 ms, on one Linux x64 machine (AMD Ryzen 9 9950X). We have not measured it on macOS.
 - **Whoever sets the variable holds the key too.** The shell or the secret manager that starts `unlock` has the key in plain text, for as long as it runs.
 - **A helper program is not protected.** While `op`, `bws` or another helper runs, your other programs can read its memory and its environment.
 - **The checksum of a helper covers only its main file**, not the libraries, settings or other programs it uses.
@@ -119,7 +129,7 @@ A key in the vault (`local-vault`) has none of the limits in this section. [Key 
 
 - **A changed copy of the key is not found.** The broker looks for the key itself in an answer. An endpoint that sends it back in another form, such as Base64, gets it past the check. Keys shorter than 16 characters are not searched for at all.
 - **No check for revoked certificates.** A certificate that was revoked but has not expired is accepted.
-- **The certificate authorities of the system are trusted**, including those your administrator added. An endpoint of your own can be limited to [its own authority](custom-endpoints.md#use-a-private-certificate-authority).
+- **The certificate authorities of the system are trusted**, including those your administrator added. On macOS the broker reads only the list in `/etc/ssl/cert.pem`, so an authority from a keychain does not count there. An endpoint of your own can be limited to [its own authority](custom-endpoints.md#use-a-private-certificate-authority).
 - **The provider sees everything you send.** Redact before you ask. [Providers](providers.md#what-leaves-your-machine) says who receives what.
 
 ### Settings that agents can edit
@@ -140,7 +150,7 @@ It is not rotated and grows until you move it away. At L1 it belongs to you, so 
 
 ## How these statements are checked
 
-The tests below run on every change, on Linux x64 and arm64, and those for Windows on Windows Server 2025. The end-to-end tests attack the published programs.
+The tests below run on every change, on Linux x64 and arm64, most of them also on macOS x64 and arm64, and those for Windows on Windows Server 2025. The end-to-end tests attack the published programs.
 
 | Statement | Tests |
 |---|---|
@@ -150,6 +160,8 @@ The tests below run on every change, on Linux x64 and arm64, and those for Windo
 | Fixed addresses and paths | [RouteTests](../tests/Tdkd.E2E.Tests/Routes/RouteTests.cs), [FixedBindingTests](../tests/Tdkd.E2E.Tests/Routes/FixedBindingTests.cs) |
 | Answers that repeat the key | [RepeatedKeyTests](../tests/Tdkd.E2E.Tests/CustomEndpoint/RepeatedKeyTests.cs) |
 | False brokers | [OtherUserListenerTests](../tests/Tdkd.E2E.Tests/FakeBroker/OtherUserListenerTests.cs), [SocketTakeoverTests](../tests/Tdkd.E2E.Tests/FakeBroker/SocketTakeoverTests.cs) |
+| macOS: memory, debugger and crash dump | [BrokerMemoryTests](../tests/Tdkd.E2E.Tests/MacOS/BrokerMemoryTests.cs) |
+| macOS: inserted libraries | [InsertedLibraryTests](../tests/Tdkd.E2E.Tests/MacOS/InsertedLibraryTests.cs) |
 | Windows: memory, threads, access token and dump | [UnlockedBrokerTests](../tests/Tdkd.E2E.Tests/Windows/UnlockedBrokerTests.cs), [ProcessProbeTests](../tests/Tdkd.E2E.Tests/Windows/ProcessProbeTests.cs) |
 | Windows: libraries next to the programs | [PlantedLibraryTests](../tests/Tdkd.E2E.Tests/Windows/PlantedLibraryTests.cs) |
 | Windows: false brokers, and programs that join the pipe | [PipeTakeoverTests](../tests/Tdkd.E2E.Tests/Windows/PipeTakeoverTests.cs), [PipeOwnerTests](../tests/Tdkd.E2E.Tests/Windows/PipeOwnerTests.cs) |

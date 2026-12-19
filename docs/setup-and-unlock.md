@@ -82,9 +82,13 @@ On Linux, the variables `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` 
 
 If `tdkd status` says that the broker is locked right after you unlocked it, `XDG_RUNTIME_DIR` probably has one value for the broker and another one for `tdkd`. Give both the same value, or remove the variable. `tdkd-broker lock` looks in the same folder as `tdkd`, so it does not reach that broker either.
 
-On Windows the broker listens on a named pipe, which is not a file.
+On macOS the broker listens on a socket in `~/Library/Application Support/tdkd/run`, and the `XDG` variables have no effect. On Windows it listens on a named pipe, which is not a file.
 
 To back up the vault, copy `vault.age` and `identity.age` together. [Key rotation and recovery](key-rotation-and-recovery.md) explains how to restore them.
+
+## On macOS
+
+The commands are the same. One thing differs: no helper program can supply a key, so `key add` refuses the source `exec`. [Key sources](key-sources.md) says why. The protection is weaker than on Linux, as [the threat model](threat-model.md#macos) explains.
 
 ## On Windows
 
@@ -100,8 +104,3 @@ The commands are the same. Three things differ:
 
   What the server answers does not matter. Windows gets the authority while it connects.
 - **Another program can hold the name of the pipe.** `unlock` then stops and says so. It cannot take the name away as it can on Linux, so end the other program first.
-
-## macOS today
-
-<!-- pending: macos -->
-`setup` and the commands that edit the vault work. The broker cannot tell yet which program calls it, so it refuses every connection, and `tdkd` cannot use it.

@@ -14,7 +14,7 @@ Agents can use a key while the broker is unlocked, within the limits you set, bu
 | System | Today |
 |---|---|
 | Linux x64 and arm64 | Everything in this documentation. |
-| macOS x64 and arm64 | The programs install, and you can create and edit a vault. `tdkd` cannot use the broker yet, and there is no broker service. <!-- pending: macos --> |
+| macOS x64 and arm64 | Everything but the broker service. No helper program can supply a key, and the protection is [weaker than on Linux](docs/threat-model.md#macos). <!-- pending: macos --> |
 | Windows x64 | Everything but the broker service. Keys come only from the vault, and the protection is [weaker than on Linux](docs/threat-model.md#windows). <!-- pending: windows --> |
 
 ## Install
