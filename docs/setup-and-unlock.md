@@ -88,7 +88,7 @@ To back up the vault, copy `vault.age` and `identity.age` together. [Key rotatio
 
 ## On macOS
 
-The commands are the same. One thing differs: no helper program can supply a key, so `key add` refuses the source `exec`. [Key sources](key-sources.md) says why. The protection is weaker than on Linux, as [the threat model](threat-model.md#macos) explains.
+The commands are the same. One thing differs: no helper program can supply a key, so `key add` refuses the source `exec`. [Key sources](key-sources.md) says why. The protection is weaker than on Linux, as [the threat model](threat-model.md#macos) explains. The [broker service](provision-l2.md) does not have that weakness.
 
 ## On Windows
 
