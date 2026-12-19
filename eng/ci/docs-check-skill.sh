@@ -43,7 +43,8 @@ printed="$("$tdkd" skill print)"
 [ "$(printf '%s\n' "$printed" | head -n 1)" = "---" ] || { echo "docs-check-skill.sh: 'skill print' does not start with the front matter" >&2; exit 1; }
 while IFS= read -r file; do
   relative="${file#"$skill"/}"
-  [ "$relative" = "SKILL.md" ] || printf '%s\n' "$printed" | grep -qxF "===== $relative =====" \
+  # A here-string and not a pipe: grep stops at the first match, and with pipefail the printf that is still writing would fail.
+  [ "$relative" = "SKILL.md" ] || grep -qxF "===== $relative =====" <<<"$printed" \
     || { echo "docs-check-skill.sh: 'skill print' lacks $relative" >&2; exit 1; }
 done < <(find "$skill" -type f -name '*.md')
 

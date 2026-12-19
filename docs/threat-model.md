@@ -131,7 +131,7 @@ A key in the vault (`local-vault`) has none of the limits in this section. [Key 
 
 ### Installing
 
-- **A first installation can be given an older release.** Whoever controls the answer to "which release is the newest?" can name an old one with a valid signature. [Install and update](install-and-update.md#what-the-install-script-checks) tells you what to compare.
+- **A first installation can be given an older release.** Whoever controls the answer to "which release is the newest?" can name an old one with a valid signature. When programs are installed already, the install script and `tdkd-broker update` refuse to go back unless you name the version. [Install and update](install-and-update.md#what-the-install-script-checks) tells you what to compare.
 - **OpenSSL and musl are inside the Linux programs.** Their security fixes reach you only with a new release of `tdkd`.
 
 ### The audit log
@@ -154,6 +154,7 @@ The tests below run on every change, on Linux x64 and arm64, and those for Windo
 | Windows: libraries next to the programs | [PlantedLibraryTests](../tests/Tdkd.E2E.Tests/Windows/PlantedLibraryTests.cs) |
 | Windows: false brokers, and programs that join the pipe | [PipeTakeoverTests](../tests/Tdkd.E2E.Tests/Windows/PipeTakeoverTests.cs), [PipeOwnerTests](../tests/Tdkd.E2E.Tests/Windows/PipeOwnerTests.cs) |
 | Commands refuse to run without a terminal | [NoTerminalTests](../tests/Tdkd.E2E.Tests/Unlock/NoTerminalTests.cs), [VaultProtectionTests](../tests/Tdkd.Broker.Tests/Commands/VaultProtectionTests.cs) |
+| Install and update refuse a folder that others can change, and an older release | [ShellInstallScriptTests](../tests/Tdkd.E2E.Tests/Install/ShellInstallScriptTests.cs), [UpdateCommandTests](../tests/Tdkd.E2E.Tests/Install/UpdateCommandTests.cs), [WriteAccessAclTests](../tests/Tdkd.Broker.Tests/Update/WriteAccessAclTests.cs) |
 | Keys from variables and helpers | [EnvironmentKeyTests](../tests/Tdkd.E2E.Tests/KeySources/EnvironmentKeyTests.cs), [HelperKeyTests](../tests/Tdkd.E2E.Tests/KeySources/HelperKeyTests.cs) |
 | The service, attacked by an ordinary user | [KeyExposureTests](../tests/Tdkd.E2E.Tests/LinuxService/KeyExposureTests.cs), [ServiceUseTests](../tests/Tdkd.E2E.Tests/LinuxService/ServiceUseTests.cs), [InstallationTests](../tests/Tdkd.E2E.Tests/LinuxService/InstallationTests.cs) |
 

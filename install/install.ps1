@@ -199,6 +199,60 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
         }
     }
 
+    # Succeeds when version $first comes after version $second. A suffix, as in 0.0.0-dev, comes before the release with the
+    # same numbers.
+    function Test-VersionAfter([string]$first, [string]$second) {
+        $one = $first -split '-', 2
+        $two = $second -split '-', 2
+        if ([Version]$one[0] -ne [Version]$two[0]) {
+            return ([Version]$one[0] -gt [Version]$two[0])
+        }
+
+        $suffixOne = ''
+        if ($one.Count -gt 1) { $suffixOne = $one[1] }
+        $suffixTwo = ''
+        if ($two.Count -gt 1) { $suffixTwo = $two[1] }
+        if ($suffixOne -ceq $suffixTwo) { return $false }
+        if ($suffixOne -eq '') { return $true }
+        if ($suffixTwo -eq '') { return $false }
+        return ([string]::CompareOrdinal($suffixOne, $suffixTwo) -gt 0)
+    }
+
+    # Returns the version an installed program prints, or nothing when it is missing or prints none.
+    function Get-InstalledVersion([string]$program) {
+        $file = Join-Path $installFolder "$program.exe"
+        if (-not [IO.File]::Exists($file)) {
+            return
+        }
+
+        try {
+            $printed = & $file --version
+        }
+        catch {
+            return
+        }
+
+        if ($LASTEXITCODE -eq 0 -and "$printed" -cmatch "\A$versionPattern\z") {
+            return "$printed"
+        }
+    }
+
+    # Without -Version the newest release is installed, and it can be older than what is installed when the page of the releases
+    # answers with an old one. Going back is done only when it is asked for.
+    function Assert-NotOlder {
+        foreach ($program in $programs) {
+            $installed = Get-InstalledVersion $program
+            if ($installed -and (Test-VersionAfter $installed $Version)) {
+                if ($versionAsked) {
+                    Write-Host "Going back from $installed to $Version."
+                    return
+                }
+
+                throw "tdkd: version $installed is installed, and the newest release is $Version, which is older. Nothing was installed. To go back to it anyway, run this script again with -Version $Version."
+            }
+        }
+    }
+
     function Test-Administrator {
         $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
         try {
@@ -210,12 +264,29 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
         }
     }
 
+    # The accounts that may change the programs for the whole computer: the system, administrators and the installer of Windows,
+    # which owns Program Files.
+    $administrators = 'S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
+
     # The broker service trusts what is in this place, so nobody but an administrator may change it.
     function Assert-OnlyAdministratorsWrite([string]$path) {
-        $trusted =
-            'S-1-5-18', # the system
-            'S-1-5-32-544', # administrators
-            'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464' # the installer of Windows, which owns Program Files
+        Assert-OnlyTrustedWrite $path $administrators 'the administrators'
+    }
+
+    # For the programs of one user: the user and the administrators may change them, nobody else.
+    function Assert-OnlyThisUserWrites([string]$path) {
+        $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+        try {
+            $self = $identity.User.Value
+        }
+        finally {
+            $identity.Dispose()
+        }
+
+        Assert-OnlyTrustedWrite $path (@($self) + $administrators) 'you and the administrators'
+    }
+
+    function Assert-OnlyTrustedWrite([string]$path, [string[]]$trusted, [string]$who) {
         $item = Get-Item -LiteralPath $path -Force
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw "tdkd: $path only points to another place. Nothing was installed."
@@ -231,7 +302,7 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
 
         $sid = [Security.Principal.SecurityIdentifier]
         if ($trusted -notcontains $security.GetOwner($sid).Value) {
-            throw "tdkd: $path does not belong to the administrators, so its owner could replace the broker. Nothing was installed."
+            throw "tdkd: $path does not belong to $who, so its owner could replace the programs. Nothing was installed."
         }
 
         # Write and append, delete the place or something in it, change the list or the owner, and the two general rights.
@@ -240,7 +311,7 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
             $isForContentOnly = $rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly
             if ($rule.AccessControlType -eq 'Allow' -and -not $isForContentOnly -and
                 ([int]$rule.FileSystemRights -band $changes) -and $trusted -notcontains $rule.IdentityReference.Value) {
-                throw "tdkd: $path can be changed by users who are no administrators, who could replace the broker. Nothing was installed."
+                throw "tdkd: $path can be changed by users other than $who, who could replace the programs. Nothing was installed. Remove their write access and run the script again."
             }
         }
     }
@@ -382,11 +453,13 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
         $baseUrl = $env:TDKD_INSTALL_BASE_URL.TrimEnd('/')
     }
 
+    $versionAsked = [bool]$Version
     if (-not $Version) {
         $Version = Find-Latest
     }
 
     Write-Host "Installing tdkd $Version for win-x64"
+    Assert-NotOlder
     $list = Get-ReleaseFile 'SHA256SUMS' 64KB
     Assert-Signature $list (Get-ReleaseFile 'SHA256SUMS.sig' 1KB)
     $lines = [Text.Encoding]::ASCII.GetString($list) -split "`n"
@@ -405,6 +478,8 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
         New-SystemFolder $stagingFolder
     }
     else {
+        New-Item -ItemType Directory -Force $installFolder | Out-Null
+        Assert-OnlyThisUserWrites $installFolder
         New-Item -ItemType Directory -Force $stagingFolder | Out-Null
     }
 
