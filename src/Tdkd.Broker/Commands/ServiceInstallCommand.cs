@@ -17,7 +17,7 @@ internal static class ServiceInstallCommand
         var command = new DocumentedCommand(
             "install",
             "Install and start the broker service under its own account",
-            """
+            $"""
             A broker that you unlock runs as you, and so does an agent, which can then do to it whatever you can. The service
             runs under an account of its own, so the system itself keeps your other programs away from its keys.
 
@@ -30,8 +30,8 @@ internal static class ServiceInstallCommand
             The programs must be installed for the whole system first. Run this command again after such an installation
             changed, or to repair the service.
 
-              sudo tdkd-broker service install
-              sudo tdkd-broker service install --user sample-user
+              {ServicePlatform.AdministratorCommand("service install")}
+              {ServicePlatform.AdministratorCommand("service install --user sample-user")}
             """)
         {
             users,

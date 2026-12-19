@@ -3,7 +3,7 @@ using Tdkd.Broker.Commands;
 using Tdkd.Contracts;
 using Tdkd.Vault;
 
-namespace Tdkd.Broker.Platform.Linux;
+namespace Tdkd.Broker.Platform;
 
 /// <param name="Output">What the program printed, in a pinned buffer. Whoever asked for a secret zeroes it.</param>
 /// <param name="Error">Its messages as one line.</param>

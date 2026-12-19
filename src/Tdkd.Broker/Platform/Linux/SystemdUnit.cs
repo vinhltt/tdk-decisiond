@@ -24,9 +24,6 @@ internal static class SystemdUnit
     /// <summary>The identity, encrypted by <c>systemd-creds</c>.</summary>
     public const string EncryptedIdentityFile = "identity.cred";
 
-    /// <summary>The identity as it is, for a machine that cannot encrypt it. Only its owner can read the file.</summary>
-    public const string PlainIdentityFile = "identity.key";
-
     private const string EncryptedIdentitySetting = $"LoadCredentialEncrypted={CredentialName}:";
 
     // systemd ignores a setting that starts with "X-". The service looks at the file itself.
@@ -46,7 +43,7 @@ internal static class SystemdUnit
             IdentityProtection.Encrypted =>
                 $"{EncryptedIdentitySetting}{paths.DataDirectory}/{EncryptedIdentityFile}",
             IdentityProtection.FilePermissions =>
-                $"{PlainIdentitySetting}{paths.DataDirectory}/{PlainIdentityFile}",
+                $"{PlainIdentitySetting}{paths.DataDirectory}/{ServiceIdentitySource.PlainFile}",
             _ => "# There is none, because no key was stored yet.",
         };
         return $"""

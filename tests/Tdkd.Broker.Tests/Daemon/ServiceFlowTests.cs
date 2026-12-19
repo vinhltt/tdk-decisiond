@@ -165,7 +165,7 @@ public sealed class ServiceFlowTests : IAsyncDisposable
         var refused = await Assert.ThrowsAsync<VaultException>(_world.StartAsync);
 
         Assert.Equal(VaultError.RolledBack, refused.Error);
-        Assert.Contains("sudo tdkd-broker vault accept-rollback --service", refused.Message);
+        Assert.Contains(ServicePlatform.AdministratorCommand("vault accept-rollback --service"), refused.Message);
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class ServiceFlowTests : IAsyncDisposable
     {
         var refused = await Assert.ThrowsAsync<VaultException>(_world.StartAsync);
 
-        Assert.Contains("sudo tdkd-broker provision", refused.Message);
+        Assert.Contains(ServicePlatform.AdministratorCommand("provision"), refused.Message);
     }
 
     [Fact]

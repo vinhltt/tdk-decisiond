@@ -1,3 +1,4 @@
+using Tdkd.Broker.Platform;
 using Tdkd.Broker.Platform.Linux;
 
 namespace Tdkd.Broker.Tests.Platform.Linux;
@@ -17,7 +18,7 @@ public class LinuxAccountsTests
     [Fact]
     public void An_account_is_found_by_name_and_by_id()
     {
-        Assert.Equal(new LinuxAccount("sample", 1000, 1001), Accounts.Find("sample"));
+        Assert.Equal(new UnixAccount("sample", 1000, 1001), Accounts.Find("sample"));
         Assert.Equal("root", Accounts.Find(0)?.Name);
     }
 

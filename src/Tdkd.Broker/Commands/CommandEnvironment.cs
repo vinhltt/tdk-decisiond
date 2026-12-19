@@ -26,6 +26,9 @@ internal sealed record CommandEnvironment
     /// <summary>The broker program that runs the command.</summary>
     public string Program { get; init; } = Environment.ProcessPath ?? "";
 
+    /// <summary>Refuses a program that somebody other than an administrator can replace, before it uses their rights.</summary>
+    public Action<string> RequireProtectedProgram { get; init; } = ServicePlatform.RequireProtectedProgram;
+
     public IVaultStore OpenStore() => LocalVault.Open(Paths);
 
     public IVaultStore OpenServiceStore(ServicePaths paths) => LocalVault.ForService(paths);

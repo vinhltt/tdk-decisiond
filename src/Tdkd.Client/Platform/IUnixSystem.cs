@@ -12,6 +12,9 @@ internal interface IUnixSystem
 
     /// <summary>Returns the text of a system file, or null when it does not exist or cannot be read.</summary>
     string? ReadFile(string path);
+
+    /// <summary>Returns null when the machine has no user of that name.</summary>
+    uint? FindUserId(string name);
 }
 
 /// <summary>The machine this process runs on.</summary>
@@ -33,6 +36,13 @@ internal sealed class UnixSystem : IUnixSystem
             return null;
         }
     }
+
+    /// <summary>
+    /// macOS keeps its accounts in a directory service and not in a file. The static program for Linux cannot ask one, and the
+    /// account of the broker service is in the file there.
+    /// </summary>
+    public uint? FindUserId(string name) =>
+        OperatingSystem.IsMacOS() ? LibC.FindUserId(name) : this.ReadAccounts().FindUserId(name);
 }
 
 internal static class UnixSystemExtensions

@@ -18,7 +18,8 @@ public sealed record ServicePaths(string SettingsDirectory, string DataDirectory
         OsFamily.MacOS => new(
             $"/Library/Application Support/{AppName}",
             $"/Library/Application Support/{AppName}/data",
-            $"/var/run/{AppName}"),
+            // Not below /var/run, which is empty after every start of the machine, and launchd makes no folder for a job.
+            $"/Library/Application Support/{AppName}/run"),
         _ => new($"/etc/{AppName}", $"/var/lib/{AppName}", $"/run/{AppName}"),
     };
 

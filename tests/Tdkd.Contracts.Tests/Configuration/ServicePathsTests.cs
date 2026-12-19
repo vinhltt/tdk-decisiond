@@ -8,7 +8,8 @@ public class ServicePathsTests
     [Theory]
     [InlineData(OsFamily.Linux, "/etc/tdkd", "/var/lib/tdkd", "/run/tdkd")]
     [InlineData(
-        OsFamily.MacOS, "/Library/Application Support/tdkd", "/Library/Application Support/tdkd/data", "/var/run/tdkd")]
+        OsFamily.MacOS, "/Library/Application Support/tdkd", "/Library/Application Support/tdkd/data",
+        "/Library/Application Support/tdkd/run")]
     public void Every_system_has_fixed_folders(OsFamily os, string settings, string data, string runtime) =>
         Assert.Equal(new ServicePaths(settings, data, runtime), ServicePaths.For(os));
 

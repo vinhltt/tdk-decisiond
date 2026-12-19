@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Tdkd.Broker.Commands;
+using Tdkd.Broker.Platform.MacOS;
 using Tdkd.Contracts;
 
 namespace Tdkd.Broker.Update;
@@ -31,15 +32,30 @@ internal static class WriteAccess
     {
         var othersCanWrite = OperatingSystem.IsWindows()
             ? OthersCanWriteWindows(path, CurrentUserAndAdministrators(), AnyChange)
-            : OthersCanWrite(UnixFile.Read(path), UnixFile.CurrentUser, ReadLines("/etc/passwd"), ReadLines("/etc/group"));
+            : OthersCanWrite(UnixFile.Read(path), UnixFile.CurrentUser, ReadLines("/etc/passwd"), ReadLines("/etc/group"))
+                || (OperatingSystem.IsMacOS() && MacAccessList.OthersCanChange(path, UnixFile.CurrentUser));
         if (othersCanWrite)
         {
             throw new CommandException(
                 $"Another user can change {path} and could replace a program after it was checked. Nothing was changed. "
                 + (OperatingSystem.IsWindows()
                     ? "Remove the write access of other users and try again."
-                    : "The folder and the programs must belong to you; 'chmod go-w' takes the write access of others away."),
+                    : "The folder and the programs must belong to you; 'chmod go-w' takes the write access of others away."
+                        + (OperatingSystem.IsMacOS() ? " 'ls -lde' shows an access list, and 'chmod -N' removes it." : "")),
                 ExitCodes.UnsafeEnvironment);
+        }
+    }
+
+    /// <summary>
+    /// The same for every folder above as well, because whoever can write to one of them can put something else in its place.
+    /// </summary>
+    /// <exception cref="CommandException">Someone else can change the file or a folder above it.</exception>
+    [UnsupportedOSPlatform("windows")]
+    public static void RequireExclusiveWithParents(string path)
+    {
+        for (var part = path; part is not null; part = Path.GetDirectoryName(part))
+        {
+            RequireExclusive(part);
         }
     }
 
