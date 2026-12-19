@@ -82,8 +82,14 @@ elsewhere="FullyQualifiedName!~.Windows.&FullyQualifiedName!~.LinuxService.&Only
 elsewhere="$elsewhere&FullyQualifiedName!~.Install.&FullyQualifiedName!~.Live.&Category!=AgeInterop"
 
 # "sudo --user" would start the tests with a core limit of 0 that nobody but root can raise, and then no program leaves a dump.
-run_tests standard-user "$elsewhere&Category!=NeedsAdministrator" \
-  sudo --non-interactive /bin/sh -c 'ulimit -c unlimited && exec "$@"' sh \
-  su "$TDKD_STANDARD_USER" -c 'exec "$0" "$@"' env -i \
+as_standard_user=(
+  sudo --non-interactive /bin/sh -c 'ulimit -c unlimited && exec "$@"' sh
+  su "$TDKD_STANDARD_USER" -c 'exec "$0" "$@"' env -i
   "HOME=/Users/$TDKD_STANDARD_USER" "USER=$TDKD_STANDARD_USER" "LOGNAME=$TDKD_STANDARD_USER" "LANG=en_US.UTF-8"
+)
+if [ "$("${as_standard_user[@]}" /usr/bin/id -un)" != "$TDKD_STANDARD_USER" ]; then
+  echo "security-macos.sh: the tests would not run as $TDKD_STANDARD_USER" >&2
+  exit 1
+fi
+run_tests standard-user "$elsewhere&Category!=NeedsAdministrator" "${as_standard_user[@]}"
 run_tests administrator "$elsewhere&Category=NeedsAdministrator" env

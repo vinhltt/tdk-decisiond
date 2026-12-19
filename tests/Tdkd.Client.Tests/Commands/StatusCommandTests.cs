@@ -40,8 +40,8 @@ public sealed class StatusCommandTests : IDisposable
             ? "\n  warning: programs of this user cannot simply read the broker's memory, but L1 is no boundary against a program that "
                 + "targets the broker"
             : OperatingSystem.IsMacOS()
-            ? "\n  warning: on macOS a program of this user that may debug others can read the broker's memory, so L1 is no boundary "
-                + "against a program that targets the broker"
+            ? "\n  warning: on macOS a program of this user that is allowed to debug others may be able to read the broker's memory, "
+                + "so L1 is no boundary against a program that targets the broker"
             : "";
         Assert.Equal(
             $"""

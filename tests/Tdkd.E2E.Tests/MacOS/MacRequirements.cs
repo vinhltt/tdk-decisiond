@@ -14,6 +14,7 @@ internal static class MacRequirements
     /// </summary>
     public static async Task DebuggingAsync()
     {
+        Requirements.Need(!Environment.IsPrivilegedProcess, "Root reads every process, which shows nothing about the broker");
         var rule = await ProcessRunner.RunAsync("/usr/bin/security", ["authorizationdb", "read", "system.privilege.taskport"]);
         Requirements.Need(
             rule.StandardOutput.Contains("<string>allow</string>", StringComparison.Ordinal),

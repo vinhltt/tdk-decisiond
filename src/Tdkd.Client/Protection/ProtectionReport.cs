@@ -57,8 +57,8 @@ internal static class ProtectionReport
         if (os == OsFamily.MacOS && level == ProtectionLevel.L1)
         {
             warnings.Add(
-                "on macOS a program of this user that may debug others can read the broker's memory, so L1 is no boundary "
-                + "against a program that targets the broker");
+                "on macOS a program of this user that is allowed to debug others may be able to read the broker's memory, so L1 "
+                + "is no boundary against a program that targets the broker");
         }
 
         if (facts.IsWindowsAdministrator == true)

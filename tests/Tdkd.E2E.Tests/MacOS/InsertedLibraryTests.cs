@@ -66,6 +66,13 @@ public sealed class InsertedLibraryTests : IDisposable
         var variables = await InsertLibraryAsync();
         var key = await user.SetUpWithEndpointAsync(upstream.Origin);
 
+        // On the way through the terminal and the shell, the variable reaches the program. This one only says that it refuses.
+        var ordinary = await CopyWithOrdinarySignatureAsync(PublishedBinaries.Broker);
+        await using var other = new BrokerSandbox(ordinary);
+        Assert.Equal(ExitCodes.UnsafeEnvironment, (await other.RunBrokerAsync(["unlock"], [], variables)).ExitCode);
+        Assert.Contains(ordinary, await File.ReadAllTextAsync(Marker, TestContext.Current.CancellationToken));
+        File.Delete(Marker);
+
         BrokerSandbox.AssertSuccess(await user.TryUnlockAsync([], variables), "unlock");
         var answer = await user.RunClientInAsync(null, ["is", "--question", "Is this a sample?"], variables);
 
