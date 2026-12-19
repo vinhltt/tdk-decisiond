@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Tdkd.Client.Decisions;
 using Tdkd.Client.Providers;
@@ -167,6 +168,74 @@ public class AdapterResponseTests
             Score(3), Source, """{"answers":{"answer":{"type":"score","score":3}}}"""u8));
     }
 
+    [Theory]
+    [InlineData("""{"a":0.05,"b":0.95}""")]
+    [InlineData("""{"a":0.45,"b":0.55}""")]
+    [InlineData("""{"a":1,"b":1}""")]
+    [InlineData("""{"a":0.2,"b":0.1}""")]
+    public void A_choice_that_contradicts_its_own_probabilities_is_an_error(string probabilities)
+    {
+        var body = Body("choice", "\"a\"", probabilities);
+
+        Assert.Throws<UpstreamAnswerException>(
+            () => new TypeSafeAdapter().ParseResponse(Choice("a", "b"), Source, body));
+    }
+
+    [Theory]
+    [InlineData("0", """{"0":0,"1":1,"2":0}""")]
+    [InlineData("1.5", """{"0":0,"1":1,"2":0}""")]
+    [InlineData("1", """{"0":0.2,"1":0.1,"2":0.1}""")]
+    [InlineData("1", """{"0":1,"1":1,"2":1}""")]
+    public void A_score_that_contradicts_its_own_probabilities_is_an_error(string score, string probabilities)
+    {
+        var body = Body("score", score, probabilities);
+
+        Assert.Throws<UpstreamAnswerException>(
+            () => new TypeSafeAdapter().ParseResponse(Score(3), Source, body));
+    }
+
+    /// <summary>Providers round to two decimals, and a tie is broken by the order of the names.</summary>
+    [Theory]
+    [InlineData("""{"a":0.5,"b":0.5,"c":0}""")]
+    [InlineData("""{"a":0.33,"b":0.33,"c":0.33}""")]
+    [InlineData("""{"a":0.34,"b":0.34,"c":0.33}""")]
+    [InlineData("""{"a":0.49,"b":0.5,"c":0.01}""")]
+    [InlineData("""{"a":0.9999,"b":0.0001,"c":0.0001}""")]
+    [InlineData("""{"a":0.6}""")]
+    [InlineData("""{"b":0.4}""")]
+    public void A_choice_with_rounded_tied_or_missing_probabilities_is_accepted(string probabilities)
+    {
+        var body = Body("choice", "\"a\"", probabilities);
+
+        Assert.Equal("a", Read<ChoiceAnswer>(new TypeSafeAdapter(), Choice("a", "b", "c"), body).Answer);
+    }
+
+    /// <summary>The first three are examples in the documentation of Gemini, OpenAI and TypeSafe.</summary>
+    [Theory]
+    [InlineData(1.12, """{"0":0.03,"1":0.83,"2":0.15}""")]
+    [InlineData(1.1, """{"0":0.1,"1":0.7,"2":0.2}""")]
+    [InlineData(0.59, """{"0":0.41,"1":0.59,"2":0}""")]
+    [InlineData(1, """{"0":0.33,"1":0.33,"2":0.33}""")]
+    [InlineData(1.5, """{"1":0.5}""")]
+    public void A_score_with_rounded_or_missing_probabilities_is_accepted(double score, string probabilities)
+    {
+        var body = Body("score", score.ToString(CultureInfo.InvariantCulture), probabilities);
+
+        Assert.Equal(score, Read<ScoreAnswer>(new TypeSafeAdapter(), Score(3), body).Answer);
+    }
+
+    /// <summary>With many options, rounding alone moves the sum far away from 1.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0.01)]
+    public void The_rounding_of_many_options_is_not_taken_for_a_contradiction(double each)
+    {
+        var names = Enumerable.Range(0, 255).Select(number => $"option {number}").ToArray();
+        var builder = new AnswerBuilder(Choice(names), Source, "sample-model-1", null);
+
+        Assert.Equal(names[0], builder.Choice(names[0], names.ToDictionary(name => name, _ => each)).Answer);
+    }
+
     [Fact]
     public void Probabilities_and_usage_stay_absent_when_the_provider_omits_them()
     {
@@ -187,6 +256,9 @@ public class AdapterResponseTests
     {
         Assert.Equal(expected, Read<NoulAnswer>(new TypeSafeAdapter(), Requests.Noul(), ProviderFixture.Bytes(body)).Answer);
     }
+
+    private static byte[] Body(string type, string answer, string probabilities) => ProviderFixture.Bytes(
+        $$"""{"answers":{"answer":{"type":"{{type}}","{{type}}":{{answer}},"probabilities":{{probabilities}} } } }""");
 
     private static T Read<T>(IProviderAdapter adapter, DecisionRequest request, byte[] body)
         where T : DecisionAnswer => Assert.IsType<T>(adapter.ParseResponse(request, Source, body));
