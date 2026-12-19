@@ -1,7 +1,7 @@
 name: spike-windows-parts
 
 # Runs the Windows jobs of another branch before its pull request is opened. This file stays on its branch.
-# broker of the user on a pipe, fifth run
+# broker of the user on a pipe, sixth run
 on:
   push:
     branches: [feat/windows-broker]
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 7443b8734f24a3caa3b116404b9349eaae15e912
+          ref: 9a4c79bb61c58232ddd99f663b56bdecafa827d5
           path: parts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 7443b8734f24a3caa3b116404b9349eaae15e912
+          ref: 9a4c79bb61c58232ddd99f663b56bdecafa827d5
           path: parts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -73,7 +73,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 7443b8734f24a3caa3b116404b9349eaae15e912
+          ref: 9a4c79bb61c58232ddd99f663b56bdecafa827d5
           path: parts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -95,7 +95,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 7443b8734f24a3caa3b116404b9349eaae15e912
+          ref: 9a4c79bb61c58232ddd99f663b56bdecafa827d5
           path: parts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -139,6 +139,8 @@ jobs:
           global-json-file: old/global.json
       - run: dotnet build -v q tests/Tdkd.Broker.Tests
       - run: |
-          try() { for i in $(seq 12); do dotnet test --no-build tests/Tdkd.Broker.Tests --filter 'FullyQualifiedName~Many_clients_at_once' 2>&1 | grep -E '^ +(Passed|Failed) ' || true; done; }
-          echo "== threads as usual"; try
-          echo "== 256 threads from the start"; DOTNET_ThreadPool_ForceMinWorkerThreads=0x100 try
+          try() { for i in $(seq 8); do dotnet test --no-build tests/Tdkd.Broker.Tests --filter "FullyQualifiedName~$1" 2>&1 | grep -E '^ +Failed |Passed!|Failed!' || true; done; }
+          echo "== alone, 1 thread at first"; DOTNET_ThreadPool_ForceMinWorkerThreads=0x1 try Many_clients_at_once
+          echo "== alone, 256 threads at first"; DOTNET_ThreadPool_ForceMinWorkerThreads=0x100 try Many_clients_at_once
+          echo "== with its neighbors, threads as usual"; try Tests.Daemon
+          echo "== with its neighbors, 256 threads at first"; DOTNET_ThreadPool_ForceMinWorkerThreads=0x100 try Tests.Daemon
