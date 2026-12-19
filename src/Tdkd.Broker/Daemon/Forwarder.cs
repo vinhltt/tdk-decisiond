@@ -21,6 +21,9 @@ internal sealed record ForwardOutcome
     /// <summary>Broker error code; null when the upstream answered.</summary>
     public string? Error { get; init; }
 
+    /// <summary>What the user can do about the error, where that depends on the binding.</summary>
+    public string? Advice { get; init; }
+
     public int Status { get; init; }
 
     public string ContentType { get; init; } = MediaTypeNames.Application.Json;
@@ -190,8 +193,10 @@ internal sealed class Forwarder(
         {
             var isTls = exception.HttpRequestError == HttpRequestError.SecureConnectionError
                 || exception.InnerException is AuthenticationException;
-            return Record(
-                call, match, Refused(isTls ? BrokerErrorCodes.UpstreamTlsFailed : BrokerErrorCodes.UpstreamUnreachable), null);
+            var refused = isTls
+                ? Refused(BrokerErrorCodes.UpstreamTlsFailed) with { Advice = AdviceOnAuthority(binding) }
+                : Refused(BrokerErrorCodes.UpstreamUnreachable);
+            return Record(call, match, refused, null);
         }
         catch (IOException)
         {
@@ -200,6 +205,18 @@ internal sealed class Forwarder(
     }
 
     private static ForwardOutcome Refused(string error) => new() { Error = error };
+
+    /// <summary>
+    /// A new Windows does not have every public authority yet. It downloads one when a program checks a certificate in the
+    /// usual way. The broker does not do that itself, because it would be a connection that nobody asked for, made by the
+    /// process that holds the keys. It reads the authorities when it starts.
+    /// </summary>
+    private static string? AdviceOnAuthority(UnlockedBinding binding) =>
+        OperatingSystem.IsWindows() && binding.CaCertificatePem is null
+            ? "Windows may not have downloaded the certificate authority of this server yet. The user can run "
+                + $"'Invoke-WebRequest -UseBasicParsing {binding.Origin}' in PowerShell, whatever it answers, and then "
+                + "'tdkd-broker unlock' again"
+            : null;
 
     /// <summary>
     /// True when the search for the key can see everything the answer says. It cannot in a compressed body, and neither in

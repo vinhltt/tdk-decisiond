@@ -3,6 +3,7 @@ using Tdkd.Contracts.Protocol;
 using Tdkd.E2E.Tests.Support;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Pty;
+using Tdkd.TestSupport.Windows;
 
 namespace Tdkd.E2E.Tests.Unlock;
 
@@ -20,8 +21,28 @@ public class UnlockTests
         BrokerSandbox.AssertSuccess(unlocked, "unlock");
         Assert.Contains($"{BrokerSandbox.Endpoint}  {upstream.Origin}  key from the vault  no daily budget", unlocked.Screen);
         Assert.Contains("Unlocked 1 profile(s)", unlocked.Screen);
+        var status = (await user.RunClientAsync("status")).StandardOutput;
+        Assert.Contains("L1", status);
+        Assert.Equal(OperatingSystem.IsWindows(), status.Contains("L1 is no boundary", StringComparison.Ordinal));
         Assert.Equal(ExitCodes.Success, (await user.AskAsync()).ExitCode);
         Assert.Equal($"Bearer {key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
+    }
+
+    /// <summary>Every client is a program of its own, as when several agents ask at the same moment.</summary>
+    [Fact]
+    public async Task Many_clients_at_once_are_all_answered()
+    {
+        const int clients = 32;
+        await using var upstream = await SystemOne.StartAsync();
+        await using var user = new BrokerSandbox();
+        await user.SetUpWithEndpointAsync(upstream.Origin);
+        var daemon = await user.UnlockAsync();
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, clients).Select(_ => user.AskAsync()));
+
+        Assert.All(answers, answer => Assert.Equal((ExitCodes.Success, ""), (answer.ExitCode, answer.StandardError)));
+        Assert.Equal(clients, upstream.Requests.Count);
+        Assert.True(BrokerSandbox.IsRunning(daemon));
     }
 
     /// <summary>A shell pipeline or a secret manager takes the streams, but the user is still at the terminal.</summary>
@@ -62,8 +83,8 @@ public class UnlockTests
 
         Assert.Equal(ExitCodes.WrongUnlockSecret, wrong.ExitCode);
         Assert.NotEqual(ExitCodes.Success, interrupted.ExitCode);
-        Assert.False(File.Exists(user.SocketPath));
-        await WaitUntilNoProcessNamesAsync(profile);
+        Assert.False(user.IsAddressTaken);
+        await WaitUntilNoProcessIsLeftAsync(user.Broker, profile);
         Assert.Equal(ExitCodes.BrokerLocked, (await user.AskAsync("--profile", profile)).ExitCode);
     }
 
@@ -98,8 +119,11 @@ public class UnlockTests
     [InlineData("TERM", BrokerDaemonEnd.Signal)]
     [InlineData("INT", BrokerDaemonEnd.Signal)]
     [InlineData("HUP", BrokerDaemonEnd.Signal)]
-    public async Task Lock_and_every_ending_signal_stop_the_daemon_and_remove_the_socket(string? signal, string reason)
+    public async Task Lock_and_every_ending_signal_stop_the_daemon_and_free_the_address(string? signal, string reason)
     {
+        Assert.SkipWhen(
+            OperatingSystem.IsWindows() && signal is not null,
+            "Windows sends these signals only through a console, and the daemon has left the console");
         await using var upstream = await SystemOne.StartAsync();
         await using var user = new BrokerSandbox();
         await user.SetUpWithEndpointAsync(upstream.Origin);
@@ -109,8 +133,8 @@ public class UnlockTests
         await (signal is null ? user.LockAsync() : BrokerSandbox.SendSignalAsync(signal, daemon));
 
         await BrokerSandbox.WaitForEndAsync(daemon);
-        Assert.False(File.Exists(user.SocketPath));
-        Assert.Contains($"\"event\":\"stopped\",\"error\":\"{reason}\"", File.ReadLines(user.AuditLog).Last());
+        Assert.False(user.IsAddressTaken);
+        Assert.Contains($"\"event\":\"stopped\",\"error\":\"{reason}\"", SharedFile.ReadLines(user.AuditLog).Last());
         Assert.Equal(ExitCodes.BrokerLocked, (await user.AskAsync()).ExitCode);
         Assert.Empty(upstream.Requests);
     }
@@ -118,12 +142,19 @@ public class UnlockTests
     private static BudgetStatus UsageOf(BrokerStatus status, string profile) =>
         status.Profiles.Single(candidate => candidate.Name == profile).Bindings.Single().Budget;
 
-    /// <summary>The command line of a process stays readable when its memory is not.</summary>
-    private static async Task WaitUntilNoProcessNamesAsync(string text)
+    /// <summary>
+    /// The command line of a process stays readable on Linux when its memory is not. On Windows it does not, but no other
+    /// test runs the program at the same time there.
+    /// </summary>
+    private static async Task WaitUntilNoProcessIsLeftAsync(string broker, string profile)
     {
         for (var attempt = 0; attempt < 250; attempt++)
         {
-            if (!Directory.EnumerateDirectories("/proc").Any(process => CommandLineOf(process).Contains(text, StringComparison.Ordinal)))
+            var isAnyLeft = OperatingSystem.IsWindows()
+                ? ProcessProbe.RunningFrom(broker).Count > 0
+                : Directory.EnumerateDirectories("/proc")
+                    .Any(process => CommandLineOf(process).Contains(profile, StringComparison.Ordinal));
+            if (!isAnyLeft)
             {
                 return;
             }

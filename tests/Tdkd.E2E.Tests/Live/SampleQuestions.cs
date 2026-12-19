@@ -100,7 +100,7 @@ internal static class SampleQuestions
         var output = TestContext.Current.TestOutputHelper!;
         output.WriteLine(rows);
         output.WriteLine($"{used} of {RequestsPerDay} allowed requests were sent. The audit log of the broker:");
-        output.WriteLine(await File.ReadAllTextAsync(user.AuditLog, TestContext.Current.CancellationToken));
+        output.WriteLine(SharedFile.ReadAllText(user.AuditLog));
 
         AssertListed(models, binding);
         Assert.Multiple([.. replies.Select<Reply, Action>(reply => () => AssertTyped(reply, binding))]);
@@ -135,7 +135,7 @@ internal static class SampleQuestions
     }
 
     /// <summary>The broker writes the status the upstream answered with, so an answer from anywhere else is not counted.</summary>
-    private static int CountUpstreamSuccesses(BrokerSandbox user) => File.ReadLines(user.AuditLog)
+    private static int CountUpstreamSuccesses(BrokerSandbox user) => SharedFile.ReadLines(user.AuditLog)
         .Select(line => JsonDocument.Parse(line).RootElement)
         .Count(entry => entry.TryGetProperty("upstream_status", out var status) && status.GetInt32() == 200);
 

@@ -64,7 +64,7 @@ public sealed class UpdateFlowTests : IDisposable
     [Fact]
     public async Task The_running_broker_is_stopped_and_the_user_is_asked_to_unlock_again()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
+        BrokerWorld.RequireSystem();
         await using var world = new BrokerWorld();
         var vault = world.Vault(world.ProfileFor("http://127.0.0.1:9"));
         var broker = await world.UnlockAsync(vault);
@@ -128,7 +128,7 @@ public sealed class UpdateFlowTests : IDisposable
     [Fact]
     public async Task A_refused_update_leaves_the_running_broker_alone()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
+        BrokerWorld.RequireSystem();
         await using var world = new BrokerWorld();
         var broker = await world.UnlockAsync(world.Vault(world.ProfileFor("http://127.0.0.1:9")));
         _source.Releases["1.1.0"].Files[SampleRelease.BrokerAsset][0] ^= 1;

@@ -90,15 +90,16 @@ public sealed class WindowsLauncherTests : IDisposable
         Assert.Contains("is not protected against other programs", result.StandardError);
     }
 
+    /// <summary>The launcher builds the environment of the broker from nothing, so the variable would not arrive.</summary>
     [Fact]
-    public async Task The_broker_still_cannot_be_unlocked()
+    public async Task Unlock_explains_that_no_variable_can_hold_a_key()
     {
         using var world = new CommandWorld();
 
-        var (exitCode, screen) = await world.RunInTerminalAsync(redirect: false, [], "unlock");
+        var (exitCode, screen) = await world.RunInTerminalAsync(redirect: false, [], "unlock", "--key-env", "SAMPLE_KEY");
 
-        Assert.Equal(ExitCodes.InternalError, exitCode);
-        Assert.Contains("This build cannot unlock on Windows yet", screen);
+        Assert.Equal(ExitCodes.InvalidUsage, exitCode);
+        Assert.Contains("On Windows, keys come only from the vault", screen);
     }
 
     /// <summary>Not a test of its own: the test above runs it as a program.</summary>

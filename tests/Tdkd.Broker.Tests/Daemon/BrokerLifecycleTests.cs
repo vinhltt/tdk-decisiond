@@ -8,13 +8,12 @@ using Tdkd.Vault.Payload;
 
 namespace Tdkd.Broker.Tests.Daemon;
 
-[UnsupportedOSPlatform("windows")]
 public sealed class BrokerLifecycleTests
 {
     private const UnixFileMode OwnerOnlyFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private const UnixFileMode OwnerOnlyDirectory = OwnerOnlyFile | UnixFileMode.UserExecute;
 
-    public BrokerLifecycleTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
+    public BrokerLifecycleTests() => BrokerWorld.RequireSystem();
 
     [Fact]
     public async Task Unlock_serves_until_lock_and_leaves_nothing_behind()
@@ -32,7 +31,7 @@ public sealed class BrokerLifecycleTests
         Assert.Equal($"Bearer {world.Key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
         Assert.Equal((204, BrokerProtocol.Version), (locked.Status, locked.Headers[BrokerProtocol.VersionHeader]));
         Assert.Equal(ExitCodes.Success, exitCode);
-        Assert.False(File.Exists(world.SocketPath), "The socket is still there");
+        Assert.False(world.IsAddressTaken, "The address is still taken");
         Assert.Equal(
             ["started", "forward", "stopped"],
             world.AuditEntries.Select(entry => entry.GetProperty("event").GetString()));
@@ -40,13 +39,15 @@ public sealed class BrokerLifecycleTests
     }
 
     [Fact]
+    [UnsupportedOSPlatform("windows")]
     public async Task The_socket_and_its_directory_are_for_the_owner_only()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no file modes; the access list of the pipe has its own test");
         await using var world = new BrokerWorld();
         await world.UnlockAsync(world.Vault(world.ProfileFor("http://127.0.0.1:9")));
 
-        Assert.Equal(OwnerOnlyFile, File.GetUnixFileMode(world.SocketPath));
-        Assert.Equal(OwnerOnlyDirectory, File.GetUnixFileMode(Path.GetDirectoryName(world.SocketPath)!));
+        Assert.Equal(OwnerOnlyFile, File.GetUnixFileMode(world.Address));
+        Assert.Equal(OwnerOnlyDirectory, File.GetUnixFileMode(Path.GetDirectoryName(world.Address)!));
         Assert.Equal(OwnerOnlyFile, File.GetUnixFileMode(world.AuditFile));
     }
 
@@ -92,8 +93,7 @@ public sealed class BrokerLifecycleTests
         clock.Advance(TimeSpan.FromSeconds(1));
 
         Assert.Equal(ExitCodes.Success, await broker.Run);
-        Assert.False(File.Exists(world.SocketPath));
+        Assert.False(world.IsAddressTaken);
         Assert.Equal("expired", world.AuditEntries[^1].GetProperty("error").GetString());
     }
-
 }

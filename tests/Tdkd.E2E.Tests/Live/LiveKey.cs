@@ -55,7 +55,7 @@ internal sealed class LiveKey
     {
         var key = File.ReadAllBytes(_keyFile).AsSpan().Trim("\r\n"u8).ToArray();
         Assert.True(key.Length > 0, $"{Path.GetFileName(_keyFile)} is empty");
-        Assert.DoesNotContain(LeakScan.FilesBelow(user.UserDirectory), file => IsIn(File.ReadAllBytes(file)));
+        Assert.DoesNotContain(LeakScan.FilesBelow(user.UserDirectory), file => IsIn(SharedFile.ReadAllBytes(file)));
         Assert.False(IsIn(Encoding.UTF8.GetBytes(user.Printed)), "A program printed the key");
 
         bool IsIn(ReadOnlySpan<byte> content) => content.IndexOf(key) >= 0;

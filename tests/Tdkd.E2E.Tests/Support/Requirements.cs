@@ -8,9 +8,11 @@ internal static class Requirements
 {
     private static readonly bool IsStrict = Environment.GetEnvironmentVariable("TDKD_REQUIRE_SECURITY_TOOLS") == "1";
 
-    /// <summary>The broker listens only on Linux in this version.</summary>
-    public static void Linux() =>
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker of this version can be unlocked only on Linux");
+    public static void BrokerForThisSystem() =>
+        Assert.SkipWhen(OperatingSystem.IsMacOS(), "The broker of this version does not run on macOS");
+
+    /// <param name="reason">Why the test makes no sense elsewhere, or what checks the same thing there.</param>
+    public static void Linux(string reason) => Assert.SkipUnless(OperatingSystem.IsLinux(), reason);
 
     /// <summary>Returns the path of the first program that is installed.</summary>
     public static string Program(params string[] names)
