@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Tdkd.Broker.Commands;
+using Tdkd.Broker.Update;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
@@ -84,7 +85,7 @@ internal sealed class ServiceFiles(ServicePaths paths)
     public void WriteAllowedUsers(byte[] content)
     {
         PrivateFile.Replace(AllowedUsersFile, content);
-        GiveToAdministrators(AllowedUsersFile);
+        WriteAccess.GiveToAdministrators(AllowedUsersFile);
     }
 
     /// <param name="encrypted">The result of <see cref="MachineEncryption"/>.</param>
@@ -95,8 +96,8 @@ internal sealed class ServiceFiles(ServicePaths paths)
     }
 
     /// <summary>
-    /// Gives the files that this process created to the group of administrators. Windows may be set up to make the user the
-    /// owner, and then the next installation would not trust them.
+    /// Gives the files that this process created to the group of administrators. Windows makes the person the owner, and then
+    /// the next installation would not trust them.
     /// </summary>
     public void GiveNewFilesToAdministrators()
     {
@@ -105,7 +106,7 @@ internal sealed class ServiceFiles(ServicePaths paths)
         {
             if (OwnerOf(new FileInfo(file)) == self)
             {
-                GiveToAdministrators(file);
+                WriteAccess.GiveToAdministrators(file);
             }
         }
     }
@@ -176,13 +177,6 @@ internal sealed class ServiceFiles(ServicePaths paths)
             security.AddAccessRule(new FileSystemAccessRule(Users, FileSystemRights.ReadAttributes, AccessControlType.Allow));
             file.SetAccessControl(security);
         }
-    }
-
-    private static void GiveToAdministrators(string path)
-    {
-        var security = new FileSecurity();
-        security.SetOwner(Administrators);
-        new FileInfo(path).SetAccessControl(security);
     }
 
     private static void RequireOwner(FileSystemInfo entry, params SecurityIdentifier[] owners)

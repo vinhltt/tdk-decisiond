@@ -55,7 +55,7 @@ public sealed class ServiceFilesTests : IDisposable
     public void An_existing_folder_and_its_files_lose_every_other_entry()
     {
         _files.Prepare();
-        File.WriteAllText(_files.VaultFile, "sample");
+        StoreVault();
         _files.WriteAllowedUsers("sample"u8.ToArray());
         Allow(Users, Data);
         Allow(Users, _files.VaultFile);
@@ -78,7 +78,7 @@ public sealed class ServiceFilesTests : IDisposable
     public void What_belongs_to_another_account_is_not_taken_over(string entry)
     {
         _files.Prepare();
-        File.WriteAllText(_files.VaultFile, "sample");
+        StoreVault();
         _files.WriteAllowedUsers("sample"u8.ToArray());
         var path = Path.GetFullPath(_directory.PathOf(entry));
         GiveTo(BrokerPipe.OwnAccount, path);
@@ -111,6 +111,7 @@ public sealed class ServiceFilesTests : IDisposable
 
         _files.WriteIdentity("sample"u8.ToArray());
         _files.WriteIdentity("sample again"u8.ToArray());
+        _files.GiveNewFilesToAdministrators();
         _files.Prepare();
 
         Assert.Equal(FileSystemRights.ReadAttributes | FileSystemRights.Synchronize, RightsOf(Users, _files.IdentityFile));
@@ -137,7 +138,7 @@ public sealed class ServiceFilesTests : IDisposable
         _files.Prepare();
         _files.WriteAllowedUsers("sample"u8.ToArray());
         _files.WriteIdentity("sample"u8.ToArray());
-        File.WriteAllText(_files.VaultFile, "sample");
+        StoreVault();
 
         _files.Retire(keepData: true);
 
@@ -168,6 +169,12 @@ public sealed class ServiceFilesTests : IDisposable
         var refused = Assert.Throws<CommandException>(_files.RequireData);
 
         Assert.Contains("service install", refused.Message);
+    }
+
+    private void StoreVault()
+    {
+        File.WriteAllText(_files.VaultFile, "sample");
+        _files.GiveNewFilesToAdministrators();
     }
 
     private static List<SecurityIdentifier> AccountsIn(FileSystemInfo entry) =>
