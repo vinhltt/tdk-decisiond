@@ -100,6 +100,9 @@ internal static unsafe partial class SystemCalls
     [LibraryImport("kernel32", SetLastError = true)]
     public static partial int GetProcessMitigationPolicy(nint process, int policy, out uint flags, nuint size);
 
+    [LibraryImport("kernel32", SetLastError = true)]
+    public static partial int SetProcessMitigationPolicy(int policy, in uint flags, nuint size);
+
     [LibraryImport("kernel32")]
     public static partial uint GetErrorMode();
 

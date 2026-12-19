@@ -1,4 +1,5 @@
 using System.CommandLine;
+using Tdkd.Broker.Platform;
 using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Upstream;
 using Tdkd.Vault.Payload;
@@ -7,6 +8,9 @@ namespace Tdkd.Broker.Commands;
 
 internal static class ProvisionCommand
 {
+    /// <summary>What the shell of this system wants at the end of a line when the command goes on in the next one.</summary>
+    private static readonly string ContinuedLine = OperatingSystem.IsWindows() ? "`" : "\\";
+
     public static Command Create(Func<CommandEnvironment> environment)
     {
         var profile = new Option<string>("--profile")
@@ -40,8 +44,8 @@ internal static class ProvisionCommand
 
             Built-in providers: {string.Join(", ", ProviderNames.All)}.
 
-              sudo tdkd-broker provision --profile sample-dev --provider openrouter
-              sudo tdkd-broker budget set --profile sample-dev --provider openrouter \
+              {ServicePlatform.AdministratorCommand("provision --profile sample-dev --provider openrouter")}
+              {ServicePlatform.AdministratorCommand("budget set --profile sample-dev --provider openrouter " + ContinuedLine)}
                 --requests-per-day 200 --service
             """)
         {
