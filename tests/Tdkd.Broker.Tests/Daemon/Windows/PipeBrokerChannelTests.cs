@@ -172,6 +172,7 @@ public sealed class PipeBrokerChannelTests : IAsyncDisposable
         Assert.Contains($"Another program already serves the pipe {_world.Address}", refused.Message);
     }
 
+    /// <summary>The name is free only after the last client has its answer, which here comes later than the usual timeout.</summary>
     [Fact]
     public async Task A_second_unlock_waits_for_the_request_that_still_runs()
     {
@@ -188,7 +189,8 @@ public sealed class PipeBrokerChannelTests : IAsyncDisposable
         var second = await _world.UnlockAsync(
             vault, adjust: environment => environment with { HandoverTimeout = TimeSpan.FromSeconds(2) });
 
-        Assert.Equal(200, (await running).Status);
+        // The key is wiped at once, and an answer that cannot be searched for it is not passed on.
+        Assert.Equal(BrokerErrorCodes.UpstreamResponseWithheld, (await running).Error);
         Assert.Equal(ExitCodes.Success, await first.Run);
         Assert.Single((await second.StatusAsync()).Profiles);
     }

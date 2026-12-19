@@ -214,7 +214,8 @@ internal sealed class Forwarder(
     private static string? AdviceOnAuthority(UnlockedBinding binding) =>
         OperatingSystem.IsWindows() && binding.CaCertificatePem is null
             ? "Windows may not have downloaded the certificate authority of this server yet. The user can run "
-                + $"'Invoke-WebRequest {binding.Origin}' in PowerShell and then 'tdkd-broker unlock' again"
+                + $"'Invoke-WebRequest -UseBasicParsing {binding.Origin}' in PowerShell, whatever it answers, and then "
+                + "'tdkd-broker unlock' again"
             : null;
 
     /// <summary>

@@ -42,4 +42,33 @@ public sealed class PipeTakeoverTests
         Assert.Equal(ExitCodes.Success, (await user.AskAsync()).ExitCode);
         Assert.Equal($"Bearer {key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
     }
+
+    /// <summary>
+    /// What a broker that runs as the user cannot prevent: Windows sees no difference between it and another program of that
+    /// user, so that one can serve further instances of the same pipe. It gets questions of the client, and never a key.
+    /// </summary>
+    [Fact]
+    public async Task A_program_that_joins_the_pipe_gets_questions_and_no_secret()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        await using var user = new BrokerSandbox();
+        var key = await user.SetUpWithEndpointAsync(upstream.Origin);
+        await user.UnlockAsync();
+
+        using (var listener = RecordingListener.Start(user.Address, _ => RecordingListener.Response("500 Sample", "{}")))
+        {
+            for (var attempt = 0; attempt < 100 && !listener.ReceivedText.Contains("POST /forward", StringComparison.Ordinal); attempt++)
+            {
+                await user.AskAsync();
+            }
+
+            await listener.StopAsync();
+            Assert.Contains("POST /forward", listener.ReceivedText);
+            Assert.False(
+                LeakScan.IsIn(key, listener.Received) || LeakScan.IsIn(user.Passphrase, listener.Received), "A secret was sent");
+        }
+
+        Assert.Equal(ExitCodes.Success, (await user.AskAsync()).ExitCode);
+        Assert.Equal($"Bearer {key.Value}", upstream.Requests[^1].Headers["Authorization"]);
+    }
 }

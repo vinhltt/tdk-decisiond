@@ -174,7 +174,6 @@ public sealed class KeyCommandTests : IDisposable
     [InlineData("--source", "exec", "--pass-env", "SAMPLE_TOKEN", "--", @"C:\sample\helper.exe")]
     [InlineData("--source", "exec")]
     [InlineData("--key-env", "SAMPLE_KEY")]
-    [InlineData("--", @"C:\sample\helper.exe")]
     public async Task Windows_takes_keys_only_from_the_vault_and_says_why(params string[] source)
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");

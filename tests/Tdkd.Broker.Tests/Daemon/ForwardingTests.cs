@@ -342,7 +342,7 @@ public sealed class ForwardingTests
         Assert.All([ofSystem, ofEndpoint], answer => Assert.Equal(BrokerErrorCodes.UpstreamTlsFailed, answer.Error));
         Assert.Equal(
             OperatingSystem.IsWindows(),
-            ofSystem.Body.Contains($"Invoke-WebRequest {upstream.Origin}", StringComparison.Ordinal));
+            ofSystem.Body.Contains($"Invoke-WebRequest -UseBasicParsing {upstream.Origin}", StringComparison.Ordinal));
         Assert.DoesNotContain("Invoke-WebRequest", ofEndpoint.Body);
     }
 

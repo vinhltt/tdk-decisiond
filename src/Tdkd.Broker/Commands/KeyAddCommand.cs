@@ -80,7 +80,10 @@ internal static class KeyAddCommand
             var usesHelper = result.GetResult(source)?.Tokens is [{ Value: KeyText.HelperSource }];
             if (!usesHelper && result.GetResult(helper)?.Tokens.Count > 0)
             {
-                result.AddError("Extra arguments are the helper of --source exec. A key is never accepted as an argument.");
+                result.AddError(
+                    OperatingSystem.IsWindows()
+                        ? "This command takes no further arguments. A key is never accepted as an argument."
+                        : "Extra arguments are the helper of --source exec. A key is never accepted as an argument.");
             }
         });
         command.SetAction((parsed, _) =>
@@ -150,7 +153,7 @@ internal static class KeyAddCommand
         string source, string? keyVariable, string[] passedVariables, string[] helper)
     {
         if (OperatingSystem.IsWindows()
-            && (source != KeyText.LocalVaultSource || keyVariable is not null || passedVariables.Length + helper.Length > 0))
+            && (source != KeyText.LocalVaultSource || keyVariable is not null || passedVariables.Length > 0))
         {
             throw new CommandException(
                 "On Windows, the broker takes keys only from its encrypted vault, because every program of this user can read "
