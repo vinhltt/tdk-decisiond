@@ -1,0 +1,91 @@
+# Setup and unlock
+
+Create the vault once. After that, unlock it whenever you want agents to be able to ask, and lock it when you are done.
+
+Run every `tdkd-broker` command yourself, in your own terminal. Commands that ask for a secret refuse to run without one and end with exit code 60, so that an agent cannot type for you.
+
+## Create the vault
+
+Have your password manager or a pen ready, then run:
+
+```sh
+tdkd-broker setup
+```
+
+1. **Passphrase.** Press Enter to get a generated one: six random words, which is about 77 bits. Save it, then type it back. If you answer `n`, you choose one yourself, and it is refused when it is too easy to guess. Someone who copies the vault can try passphrases for as long as they like, so length is what protects you.
+2. **Recovery key.** Press Enter to create one. Save it apart from this computer, for example on paper, and type its last six characters to confirm. It opens the vault when you forget the passphrase. Without it, a forgotten passphrase means that you enter every key again.
+
+Both are shown only once. Clear the screen, and the scrollback of the terminal, when you have saved them.
+
+## Add a profile and a key
+
+A profile is a named set of keys with its own limits. Create one and add a key to it:
+
+```sh
+tdkd-broker profile add sample-dev
+tdkd-broker key add --profile sample-dev --provider openrouter
+```
+
+The key is typed or pasted at a prompt that does not show it. It is never an argument, because arguments end up in the shell history and other programs can read them.
+
+The first profile becomes the default profile, and the first provider of a profile becomes the default provider of that profile. [Profiles](profiles.md) explains how to change both. [Providers](providers.md) lists the names for `--provider`.
+
+## Unlock
+
+```sh
+tdkd-broker unlock
+```
+
+Type the passphrase. Before any key is loaded, the broker shows what it is about to unlock: each profile, each address a key can be sent to, where the key comes from, and the daily budget. Read it, because agents can edit some of your settings but not what is shown here.
+
+With one profile in the vault, that is all. With several, name those you need, or unlock all of them:
+
+```sh
+tdkd-broker unlock --profile sample-dev --profile sample-prod
+tdkd-broker unlock --all
+```
+
+The command returns, and the broker goes on working in the background. Check it with `tdkd status`, which shows the unlocked profiles, today's usage and how well the keys are protected on this machine.
+
+If unlock stops with exit code 64, a selected profile takes a key from an environment variable or a helper program that did not deliver it. [Key sources](key-sources.md) tells you what to pass.
+
+## Lock
+
+```sh
+tdkd-broker lock
+```
+
+This wipes the keys from memory and stops the broker. The broker also does it on its own 12 hours after the unlock. That time is fixed and cannot be changed. `tdkd status` shows when it will happen.
+
+After a restart of the computer the broker is locked too. It never starts on its own, unless you run it [as a service](provision-l2.md).
+
+## Unlock again while the broker runs
+
+A running broker keeps the keys and limits it was unlocked with. After you change a key, a model list, a budget or an endpoint, unlock once more to use the change.
+
+The new broker replaces the old one:
+
+- If other profiles are unlocked at that moment, you are asked whether to unlock them again too. The answer is yours because another program could pretend to be the old broker and name a profile you did not want to open.
+- The requests and tokens counted today are carried over.
+- The 12 hours start again.
+- There is a short gap while the old broker stops. `tdkd` waits for the new one, so agents rarely notice. A request that was on its way at that moment can fail.
+
+## Where the files are
+
+| What | Linux | macOS | Windows |
+|---|---|---|---|
+| Vault: `vault.age`, `identity.age` | `~/.local/share/tdkd` | `~/Library/Application Support/tdkd` | `%LOCALAPPDATA%\tdkd` |
+| Settings without secrets: `config.json` | `~/.config/tdkd` | `~/Library/Application Support/tdkd` | `%LOCALAPPDATA%\tdkd` |
+| Audit log and highest vault number: `audit.log`, `vault-generation` | `~/.local/state/tdkd` | `~/Library/Application Support/tdkd/state` | `%LOCALAPPDATA%\tdkd\state` |
+
+On Linux, the variables `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move these folders. The broker listens on a socket in `$XDG_RUNTIME_DIR/tdkd`, or in `~/.local/state/tdkd/run` when that variable is not set. If `tdkd status` says that the broker is locked right after you unlocked it, the two programs probably see different values of `XDG_RUNTIME_DIR`.
+
+To back up the vault, copy `vault.age` and `identity.age` together. [Key rotation and recovery](key-rotation-and-recovery.md) explains how to restore them.
+
+## macOS and Windows today
+
+<!-- pending: macos -->
+- **macOS:** `setup` and the commands that edit the vault work. The broker cannot tell yet which program calls it, so it refuses every connection, and `tdkd` cannot use it.
+
+<!-- pending: windows -->
+- **Windows:** `tdkd-broker` cannot ask for a passphrase or a key yet, so `setup`, `unlock` and every other command that needs a terminal refuse to run.

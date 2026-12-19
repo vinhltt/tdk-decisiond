@@ -1,0 +1,147 @@
+# Threat model
+
+`tdkd` exists so that an agent can use your provider key without being able to copy it. This page says how far that goes on each system, what you have to do for it, and where it ends.
+
+The short version:
+
+- While the broker is unlocked, any program that runs as you can **use** your keys through it, within your limits. Nothing here prevents that.
+- What the broker prevents is that such a program **gets** the key.
+- Against an agent that makes mistakes or follows a planted instruction, the broker you unlock yourself (L1) is a solid improvement over a key in a file. Against a program that attacks the broker on purpose, only the service (L2) is a boundary, and only under [its conditions](#when-l2-holds).
+
+## The three levels
+
+| Level | Where the key is | What a program that runs as you can do |
+|---|---|---|
+| L0, without `tdkd` | In an environment variable, a `.env` file or a shell profile | Read it and send it anywhere |
+| L1, `tdkd-broker unlock` | In the memory of a broker under your account | Use it while it is unlocked. Reading it takes an attack on your account, such as replacing the broker program |
+| L2, the broker service | In the memory of a broker under its own account | Use it. The system refuses everything else, as long as the program cannot become administrator |
+
+`tdkd status` prints the level that is active, with a warning for everything it finds that weakens it. The client takes the level from the account that owns the other end of the socket, not from what the broker claims.
+
+## What each system gives you today
+
+| System | L1 | L2 |
+|---|---|---|
+| Linux | Works | Works with systemd |
+| WSL 2 | Stops only accidental leaks while Windows interop is on | Not supported while Windows interop is on |
+| macOS | Not usable yet. The broker refuses every connection, and its process has no memory protection yet | Not available yet |
+| Windows | Not usable yet. The broker cannot be unlocked | Not available yet |
+
+<!-- pending: macos -->
+<!-- pending: windows -->
+Everything below describes Linux. This page will say what holds on macOS and Windows when the broker works there.
+
+## What the broker does at both levels
+
+- **A key goes only to its own address.** The vault ties each key to one origin, and only the paths for decisions and model lists are open. A client cannot name another host, method or path.
+- **The key is in no output.** The broker writes it into no message, log, argument or file outside the encrypted vault. Lists show only a hint: the public start of the key and its last four characters.
+- **An answer that repeats the key is withheld.** The broker searches each answer for the key before it passes the answer on, also in the escaped form JSON allows. An answer it cannot search, because it is compressed or not plain text, is withheld too.
+- **Variables do not steer it.** Settings for preloaded libraries, proxies, certificates and the .NET runtime have no effect on the broker, because it drops every variable it does not need before anything else runs. The Linux programs are static, so there is no loader that would load a library into them.
+- **It follows no redirect and uses no proxy.**
+- **It needs your terminal.** An agent without your terminal cannot unlock, add a key or change a limit. The only thing such a program can do with `tdkd-broker` is look at it and lock it.
+- **Limits are enforced in the broker**, not in the client: the [daily budget and the list of models](budget-and-audit.md).
+- **The client checks whom it talks to.** It sends a request only to a broker that runs under your account or under the account of the service.
+
+## What L1 stops, and what it does not
+
+Another program under your account cannot read the memory of the broker, attach a debugger to it, read its environment or make it write a crash dump with the keys. This is tested on Linux x64 and arm64, each time next to a broker without the protection, where the same attempts find the key.
+
+A program under your account that wants your key still has ways, and L1 does not close them:
+
+- **Replace the program.** `~/.local/bin/tdkd-broker` belongs to you, and so do your shell profile and its aliases. A false broker that you start yourself gets your passphrase.
+- **Watch you type.** Whatever can read your terminal or your keyboard sees the passphrase.
+- **Wait for a key from a variable or a helper.** Such a key exists outside the broker for a moment; see [key sources](#key-sources).
+- **Change files that are yours.** It can edit `config.json`, delete or change the audit log, or put back an older vault.
+
+We have not tried these attacks; they follow from how accounts work. If they matter to you, use L2 and keep agents away from administrator rights.
+
+## When L2 holds
+
+The service runs under its own account, so the system refuses your programs access to its memory, files and process. This holds only if a program that runs as you cannot become root:
+
+- **No `docker` and no `lxd` group.** Their members can start a container that has the whole disk of the machine.
+- **`sudo` asks for a password.** With a `NOPASSWD` rule, every program of yours is root. `tdkd status` warns when your account may use `sudo` at all, because it cannot see whether a password is needed. After you typed your password, do not run an agent in that terminal until `sudo` would ask again.
+- **In WSL, interop is off**, as the next section explains.
+
+Root can read the memory of every process. No level protects a key from root.
+
+What opens the vault of the service is stored on the machine, because the service starts without you. Without a usable TPM 2.0 chip, a copy of the whole disk is enough to open it. [The broker as a service](provision-l2.md#what-you-should-know) has the details.
+
+## WSL
+
+In WSL, `wsl.exe -u root` gives any of your programs root without a password as long as Windows interop is on, and it is on by default. Turn it off if you want L2. Write this into `/etc/wsl.conf` as root:
+
+```text
+[interop]
+enabled=false
+```
+
+Then run `wsl.exe --shutdown` in Windows and start the distribution again. You can then no longer start Windows programs from inside WSL.
+
+We tried this with one version of WSL 2: with interop on, a user without any rights became root, and with interop off, the same attempt was refused. `tdkd status` goes on showing its warning about interop after you turned it off, because WSL still reports it as on. L2 inside WSL has not been tested.
+
+## Known limits
+
+These are the places where the protection is weaker than you might expect.
+
+### Key sources
+
+A key in the vault (`local-vault`) has none of the limits in this section. [Key sources](key-sources.md) explains the choice.
+
+- **A key from an environment variable is readable for a moment.** Between the start of the broker and the point where it protects itself, another program of yours that keeps trying can read the variable. We measured 0.17 to 0.36 ms in 60 starts, with a median of 0.21 ms, on one Linux x64 machine (AMD Ryzen 9 9950X).
+- **Whoever sets the variable holds the key too.** The shell or the secret manager that starts `unlock` has the key in plain text, for as long as it runs.
+- **A helper program is not protected.** While `op`, `bws` or another helper runs, your other programs can read its memory and its environment.
+- **The checksum of a helper covers only its main file**, not the libraries, settings or other programs it uses.
+
+### Memory and disk
+
+- **A request leaves copies of the key.** The libraries for HTTP and TLS copy the key into buffers of their own, which the broker cannot wipe. They are as protected as the key itself, and they disappear when the broker ends at `lock`.
+- **Swap and hibernation.** The broker does not keep its memory out of the swap space or a hibernation image. Encrypt both if somebody could get at the disk.
+- **Twelve hours.** An unlocked L1 broker keeps the keys for 12 hours unless you lock it. The time cannot be changed. The service has no time limit.
+
+### The vault
+
+- **Guessing.** Whoever has a copy of `vault.age` and `identity.age` can try passphrases without limit. The generated passphrase has about 77 bits.
+- **Old copies stay valid.** A new passphrase does not change copies of the vault that exist already. Replace the keys at their providers if somebody may have a copy and the old passphrase.
+- **The check for an older vault is no secret.** The broker notices when the vault is older than the last one it saw. The number it compares with is plain text in `vault-generation`, so a program of yours can change both.
+
+### The network
+
+- **A changed copy of the key is not found.** The broker looks for the key itself in an answer. An endpoint that sends it back in another form, such as Base64, gets it past the check. Keys shorter than 16 characters are not searched for at all.
+- **No check for revoked certificates.** A certificate that was revoked but has not expired is accepted.
+- **The certificate authorities of the system are trusted**, including those your administrator added. An endpoint of your own can be limited to [its own authority](custom-endpoints.md#use-a-private-certificate-authority).
+- **The provider sees everything you send.** Redact before you ask. [Providers](providers.md#what-leaves-your-machine) says who receives what.
+
+### Settings that agents can edit
+
+`config.json` and `.agents/.tdkd.json` hold no secret, and an agent can change them.
+
+- It can select another profile. Every unlocked profile can be reached by name anyway, so a profile is not a boundary between projects. Unlock only what you need.
+- It can add or change a [local endpoint](custom-endpoints.md#a-model-on-this-machine-without-a-key). `tdkd` looks there first when `--provider` names one, so a false entry can receive a question and invent the answer. It never gets a key, and it cannot take the name of a built-in provider.
+
+### Installing
+
+- **A first installation can be given an older release.** Whoever controls the answer to "which release is the newest?" can name an old one with a valid signature. [Install and update](install-and-update.md#what-the-install-script-checks) tells you what to compare.
+- **OpenSSL and musl are inside the Linux programs.** Their security fixes reach you only with a new release of `tdkd`.
+
+### The audit log
+
+It is not rotated and grows until you move it away. At L1 it belongs to you, so your programs can change it. [Budget and audit log](budget-and-audit.md) has more.
+
+## How these statements are checked
+
+The tests below run on every change, on Linux x64 and arm64. The end-to-end tests attack the published programs.
+
+| Statement | Tests |
+|---|---|
+| Memory, environment, debugger and crash dump | [MemoryProbeTests](../tests/Tdkd.E2E.Tests/Leak/MemoryProbeTests.cs), [MemoryDumpTests](../tests/Tdkd.E2E.Tests/Leak/MemoryDumpTests.cs) |
+| No key in output, files or logs | [KeyExposureTests](../tests/Tdkd.E2E.Tests/Leak/KeyExposureTests.cs), [DaemonProcessTests](../tests/Tdkd.E2E.Tests/Leak/DaemonProcessTests.cs) |
+| Variables have no effect | [LibraryVariableTests](../tests/Tdkd.E2E.Tests/EnvHijack/LibraryVariableTests.cs), [NetworkVariableTests](../tests/Tdkd.E2E.Tests/EnvHijack/NetworkVariableTests.cs), [RuntimeVariableTests](../tests/Tdkd.E2E.Tests/EnvHijack/RuntimeVariableTests.cs) |
+| Fixed addresses and paths | [RouteTests](../tests/Tdkd.E2E.Tests/Routes/RouteTests.cs), [FixedBindingTests](../tests/Tdkd.E2E.Tests/Routes/FixedBindingTests.cs) |
+| Answers that repeat the key | [RepeatedKeyTests](../tests/Tdkd.E2E.Tests/CustomEndpoint/RepeatedKeyTests.cs) |
+| False brokers | [OtherUserListenerTests](../tests/Tdkd.E2E.Tests/FakeBroker/OtherUserListenerTests.cs), [SocketTakeoverTests](../tests/Tdkd.E2E.Tests/FakeBroker/SocketTakeoverTests.cs) |
+| Commands refuse to run without a terminal | [NoTerminalTests](../tests/Tdkd.E2E.Tests/Unlock/NoTerminalTests.cs), [VaultProtectionTests](../tests/Tdkd.Broker.Tests/Commands/VaultProtectionTests.cs) |
+| Keys from variables and helpers | [EnvironmentKeyTests](../tests/Tdkd.E2E.Tests/KeySources/EnvironmentKeyTests.cs), [HelperKeyTests](../tests/Tdkd.E2E.Tests/KeySources/HelperKeyTests.cs) |
+| The service, attacked by an ordinary user | [KeyExposureTests](../tests/Tdkd.E2E.Tests/LinuxService/KeyExposureTests.cs), [ServiceUseTests](../tests/Tdkd.E2E.Tests/LinuxService/ServiceUseTests.cs), [InstallationTests](../tests/Tdkd.E2E.Tests/LinuxService/InstallationTests.cs) |
+
+Where this page says that something was not tried or not tested, no test covers it.
