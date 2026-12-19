@@ -14,7 +14,7 @@ public abstract class VaultKey : IDisposable
 
 /// <summary>A key stored in the vault itself.</summary>
 /// <param name="value">The key as ASCII bytes. This object takes ownership and zeroes it.</param>
-/// <param name="hint">Public prefix and last four characters, such as <c>sk-sample-…a1b2</c>.</param>
+/// <param name="hint">Public prefix and last four characters, such as <c>sk-sample-…a1b2</c>, or <c>…</c> for a short key.</param>
 public sealed class StoredKey(byte[] value, string hint) : VaultKey
 {
     public override KeySourceKind Source => KeySourceKind.LocalVault;

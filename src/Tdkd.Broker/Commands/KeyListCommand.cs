@@ -18,7 +18,7 @@ internal static class KeyListCommand
             "List keys by name, source and hint; never their values",
             """
             A hint is the public start of the key and its last four characters, such as sk-sample-…a1b2. Use it to find the
-            key in the dashboard of its provider. Very short keys have no hint.
+            key in the dashboard of its provider. For a short key it is only …, because more would give too much away.
 
             A key from a variable or a helper program is not in the vault, so it has no hint either.
             """)

@@ -55,7 +55,7 @@ public sealed class PublishedReleaseTests : IAsyncLifetime
     {
         Assert.SkipUnless(PtyHarness.IsSupported, "No terminal harness on this system");
         await InstallAsync("latest/download", "sh");
-        var environment = new Dictionary<string, string?> { ["HOME"] = _user.Home, ["XDG_RUNTIME_DIR"] = null };
+        var environment = new Dictionary<string, string?> { ["HOME"] = _user.Home };
 
         var refused = await NoControllingTerminal.RunAsync(
             _user.Broker, ["update"], new ProcessOptions { Environment = environment });
@@ -87,7 +87,6 @@ public sealed class PublishedReleaseTests : IAsyncLifetime
             {
                 [OperatingSystem.IsWindows() ? "LOCALAPPDATA" : "HOME"] = _user.Home,
                 ["XDG_STATE_HOME"] = null,
-                ["XDG_RUNTIME_DIR"] = null,
             },
         });
 

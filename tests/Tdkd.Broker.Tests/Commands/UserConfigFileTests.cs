@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Text.Json;
 using Tdkd.Broker.Commands;
 using Tdkd.Contracts;
@@ -109,6 +110,34 @@ public sealed class UserConfigFileTests : IDisposable
 
         Assert.Equal(target, new FileInfo(ConfigFile).LinkTarget);
         Assert.Contains("sample-dev", File.ReadAllText(target));
+    }
+
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void A_new_folder_is_for_the_user_only()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no such permissions");
+
+        UserConfigFile.Load(ConfigFile).SetDefaultProfile("sample-dev");
+
+        Assert.Equal(
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+            File.GetUnixFileMode(Path.GetDirectoryName(ConfigFile)!));
+    }
+
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void A_folder_that_exists_keeps_its_permissions()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no such permissions");
+        const UnixFileMode chosen = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.GroupRead | UnixFileMode.GroupExecute;
+        var folder = Directory.CreateDirectory(Path.GetDirectoryName(ConfigFile)!).FullName;
+        File.SetUnixFileMode(folder, chosen);
+
+        UserConfigFile.Load(ConfigFile).SetDefaultProfile("sample-dev");
+
+        Assert.Equal(chosen, File.GetUnixFileMode(folder));
     }
 
     private static string Compact(JsonElement element) => JsonSerializer.Serialize(element);

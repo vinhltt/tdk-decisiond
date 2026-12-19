@@ -132,7 +132,7 @@ internal sealed class UserConfigFile
         var file = new FileInfo(_path).LinkTarget is null
             ? _path
             : File.ResolveLinkTarget(_path, returnFinalTarget: true)!.FullName;
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        CreateFolder(Path.GetDirectoryName(file)!);
 
         var temporary = file + ".tmp";
         File.Delete(temporary); // Left behind by an interrupted run.
@@ -151,5 +151,18 @@ internal sealed class UserConfigFile
         }
 
         File.Move(temporary, file, overwrite: true);
+    }
+
+    /// <summary>Nobody else needs to look into a new folder. One that exists is the user's choice and stays as it is.</summary>
+    private static void CreateFolder(string folder)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(folder); // Private already, as part of the user profile.
+        }
+        else
+        {
+            Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
     }
 }

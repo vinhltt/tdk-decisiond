@@ -34,7 +34,7 @@ Everything below describes Linux, and the section about [Windows](#windows) says
 ## What the broker does at both levels
 
 - **A key goes only to its own address.** The vault ties each key to one origin, and only the paths for decisions and model lists are open. A client cannot name another host, method or path.
-- **The key is in no output.** The broker writes it into no message, log, argument or file outside the encrypted vault. Lists show only a hint: the public start of the key and its last four characters.
+- **The key is in no output.** The broker writes it into no message, log, argument or file outside the encrypted vault. Lists show only a hint: the public start of the key and its last four characters, and nothing of a short key.
 - **An answer that repeats the key is withheld.** The broker searches each answer for the key before it passes the answer on, also in the escaped form JSON allows. An answer it cannot search, because it is compressed or not plain text, is withheld too.
 - **Variables do not steer it.** Settings for preloaded libraries, proxies, certificates and the .NET runtime have no effect on the broker, because it drops every variable it does not need before anything else runs. The Linux programs are static, so there is no loader that would load a library into them.
 - **It follows no redirect and uses no proxy.**

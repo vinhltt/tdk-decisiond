@@ -78,7 +78,11 @@ The new broker replaces the old one:
 | Settings without secrets: `config.json` | `~/.config/tdkd` | `~/Library/Application Support/tdkd` | `%LOCALAPPDATA%\tdkd` |
 | Audit log and highest vault number: `audit.log`, `vault-generation` | `~/.local/state/tdkd` | `~/Library/Application Support/tdkd/state` | `%LOCALAPPDATA%\tdkd\state` |
 
-On Linux, the variables `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move these folders. The broker listens on a socket in `$XDG_RUNTIME_DIR/tdkd`, or in `~/.local/state/tdkd/run` when that variable is not set. If `tdkd status` says that the broker is locked right after you unlocked it, the two programs probably see different values of `XDG_RUNTIME_DIR`. On Windows it listens on a named pipe, which is not a file.
+On Linux, the variables `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move these folders. The broker listens on a socket in `$XDG_RUNTIME_DIR/tdkd`. When that variable is not set, both programs use `/run/user/<your user id>/tdkd`, the folder of your login session, if only you can enter it. Without such a folder they use `~/.local/state/tdkd/run`.
+
+If `tdkd status` says that the broker is locked right after you unlocked it, `XDG_RUNTIME_DIR` probably has one value for the broker and another one for `tdkd`. Give both the same value, or remove the variable. `tdkd-broker lock` looks in the same folder as `tdkd`, so it does not reach that broker either.
+
+On Windows the broker listens on a named pipe, which is not a file.
 
 To back up the vault, copy `vault.age` and `identity.age` together. [Key rotation and recovery](key-rotation-and-recovery.md) explains how to restore them.
 
