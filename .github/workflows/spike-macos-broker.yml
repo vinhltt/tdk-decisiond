@@ -13,26 +13,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  launchd:
-    runs-on: macos-26-intel
-    timeout-minutes: 8
-    defaults:
-      run:
-        shell: bash
-    env:
-      TOOLS: /private/tmp/macspike/tools
-      TARGETS: /private/tmp/macspike/targets
-      WORK: /private/tmp/macspike/work
-      RESULTS: /private/tmp/macspike/results.txt
+  folders:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Create a user without administrator rights
-        run: eng/ci/create-standard-user.sh
-      - name: Sudo and launchd
-        timeout-minutes: 4
-        run: spike/probes/launchd.sh
-      - name: All results
-        if: always()
-        run: spike/probes/verdict.sh launchd
+      - name: Who may write where the program of the service would go
+        shell: bash
+        run: |
+          show() { echo "RESULT|folders|$1|$2"; }
+          for folder in / /opt /usr/local /usr/local/bin /etc/paths.d "/Library/Application Support" "$HOME" "$HOME/Library"; do
+            show "$folder" "$(ls -lde "$folder" 2>&1 | tr '\n' ' ')"
+          done
+          show "mkdir in /opt as the user" "$(mkdir /opt/tdkd-sample 2>&1; echo "exit=$?")"
+          sudo mkdir -p /opt/tdkd/bin
+          show "made by root" "$(ls -lde /opt/tdkd /opt/tdkd/bin | tr '\n' ' ')"
+          show "file in it as the user" "$(touch /opt/tdkd/bin/sample 2>&1; echo "exit=$?")"
+          show "folder moved by the user" "$(mv /opt/tdkd /opt/tdkd-moved 2>&1; echo "exit=$?")"
+          echo /opt/tdkd/bin | sudo tee /etc/paths.d/tdkd >/dev/null
+          show "PATH of a new login shell" "$(env -i HOME="$HOME" zsh -lc 'echo $PATH')"
+          show "PATH of a new login shell of bash" "$(env -i HOME="$HOME" bash -lc 'echo $PATH')"
