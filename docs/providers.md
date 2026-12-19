@@ -18,10 +18,11 @@ tdkd-broker unlock
 
 **Only OpenRouter has been called with a real key**, from Linux x64 and arm64. The other five follow the documentation of their providers and are tested against a stand-in. If one of them does not work for you, please [open an issue](https://github.com/vinhltt/tdk-decisiond/issues).
 
-Two providers have something special:
+Three providers have something special:
 
 - **Gemini:** Google calls this interface Beta, so it can change without notice.
-- **Cloudflare:** the address contains your account id. The command asks for it, or you pass it with `--account-id`. It is stored in the vault. Only the model in the table works.
+- **Cloudflare:** the address contains your account id. The command asks for it, or you pass it with `--account-id`. It is stored in the vault. Only the model in the table works. It reads 65,536 tokens, the question and the options included, and cuts off the end of a longer content without telling you. `tdkd` refuses a request that might be cut before it is sent, with exit code 2. It counts one token for each byte, because the real number is never higher. So about 64,000 letters of English pass, although the model could read more.
+- **OpenRouter:** the `cloudflare/clef` models cut long content in the same way, so `tdkd` checks them too. OpenRouter reports that `cloudflare/clef` and `cloudflare/clef-flash` read only about the first 2,000 tokens. They get at most 1,800 bytes of content.
 
 ## Choose a provider for a question
 
@@ -106,5 +107,8 @@ Read the terms of your provider on how long requests are kept and whether they a
 ## When a call fails
 
 - The broker waits up to 60 seconds for an answer.
-- After a rate limit (HTTP 429 or 529), `tdkd` waits and tries up to three times more. Each try counts towards the budget.
+- After a rate limit (HTTP 429 or 529), `tdkd` waits and tries up to three times more. Each try counts towards the budget. When the provider says that your credit or your quota is used up, `tdkd` does not try again, because only you can change that.
+- After HTTP 408 or 409, `tdkd` does not try again by itself. The provider may have worked on the request already and charge it.
+- An answer that contradicts itself is refused, for example when the chosen option has a lower probability than another one. Small differences from rounding are accepted.
+- When you stop `tdkd` while it waits, a request that was already sent may still count towards the budget and cost money.
 - [Exit codes](exit-codes.md) tells the failures apart.
