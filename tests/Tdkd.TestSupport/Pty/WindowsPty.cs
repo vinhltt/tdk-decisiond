@@ -171,20 +171,11 @@ internal sealed class WindowsPty : IPty
         public StandardHandles Handles =>
             new(_input.DangerousGetHandle(), _output.DangerousGetHandle(), _error.DangerousGetHandle());
 
-        public string ReadOutput() => ReadShared(_outputFile);
+        // The program has ended, so the files are complete. A program that another test started at the same moment can still have
+        // them open, because Windows hands every inheritable handle to every new program.
+        public string ReadOutput() => SharedFile.ReadAllText(_outputFile);
 
-        public string ReadError() => ReadShared(_errorFile);
-
-        /// <summary>
-        /// The program has ended, so the file is complete. A program that another test started at the same moment can still have
-        /// it open, because Windows hands every inheritable handle to every new program. Reading must therefore allow writers.
-        /// </summary>
-        private static string ReadShared(string path)
-        {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream);
-            return reader.ReadToEnd();
-        }
+        public string ReadError() => SharedFile.ReadAllText(_errorFile);
 
         public void Dispose()
         {
