@@ -125,7 +125,8 @@ public sealed class UnreachableBrokerTests
         secondClock.Advance(Check);
         secondClock.Advance(Check);
 
-        Assert.Equal(["started", "stopped: lock", "started"], Events(world));
+        // The old broker writes its last line after it gave the address up, so the new one may write its first line before that.
+        Assert.Equal(["started", "started", "stopped: lock"], Events(world).Order());
         Assert.Single((await second.StatusAsync()).Profiles);
         Assert.False(second.Run.IsCompleted);
     }
