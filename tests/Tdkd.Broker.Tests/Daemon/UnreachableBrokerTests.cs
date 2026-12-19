@@ -18,7 +18,11 @@ public sealed class UnreachableBrokerTests
 
     private static readonly TimeSpan Check = DaemonPolicy.UserReachabilityCheck;
 
-    public UnreachableBrokerTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
+    public UnreachableBrokerTests()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "A pipe stays with the program that created it, so it cannot get lost");
+        BrokerWorld.RequireSystem();
+    }
 
     public enum Loss
     {
@@ -40,9 +44,9 @@ public sealed class UnreachableBrokerTests
         await using var world = new BrokerWorld();
         var clock = CreateClock();
         var broker = await UnlockAsync(world, clock);
-        var folder = Path.GetDirectoryName(world.SocketPath)!;
+        var folder = Path.GetDirectoryName(world.Address)!;
 
-        File.Delete(world.SocketPath);
+        File.Delete(world.Address);
         if (loss is Loss.Folder or Loss.FolderReplacedByFile)
         {
             Directory.Delete(folder);
@@ -50,7 +54,7 @@ public sealed class UnreachableBrokerTests
 
         var replaced = loss switch
         {
-            Loss.SocketReplacedByFile => world.SocketPath,
+            Loss.SocketReplacedByFile => world.Address,
             Loss.FolderReplacedByFile => folder,
             _ => null,
         };
@@ -72,7 +76,7 @@ public sealed class UnreachableBrokerTests
         await using var world = new BrokerWorld();
         var clock = CreateClock();
         var broker = await UnlockAsync(world, clock);
-        using var other = BrokerSocket.Bind(world.SocketPath);
+        using var other = BrokerSocket.Bind(world.Address);
         other.Listen();
 
         clock.Advance(Check);
@@ -80,7 +84,7 @@ public sealed class UnreachableBrokerTests
         Assert.Equal(ExitCodes.Success, await broker.Run.WaitAsync(Patience, Token));
         Assert.Equal(["started", "stopped: unreachable"], Events(world));
         using var caller = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        await caller.ConnectAsync(new UnixDomainSocketEndPoint(world.SocketPath), Token);
+        await caller.ConnectAsync(new UnixDomainSocketEndPoint(world.Address), Token);
     }
 
     [Fact]

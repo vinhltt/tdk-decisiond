@@ -18,24 +18,23 @@ public sealed class UnreachableBrokerTests
     /// <summary>Long enough for a broker to look for its socket several times.</summary>
     private static readonly TimeSpan SeveralChecks = TimeSpan.FromSeconds(18);
 
+    public UnreachableBrokerTests() => Assert.SkipWhen(
+        OperatingSystem.IsWindows(), "A pipe stays with the program that created it, so it cannot get lost");
+
     [Theory]
-    [InlineData("run")]
-    [InlineData("run/tdkd/broker.sock")]
-    public async Task A_broker_whose_socket_is_gone_ends_and_says_why(string lost)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_broker_whose_socket_is_gone_ends_and_says_why(bool withItsFolder)
     {
         await using var upstream = await SystemOne.StartAsync();
         await using var user = new BrokerSandbox();
         await user.SetUpWithEndpointAsync(upstream.Origin);
         var daemon = await user.UnlockAsync();
 
-        var path = user.UserFile(lost);
-        if (Directory.Exists(path))
+        File.Delete(user.Address);
+        if (withItsFolder)
         {
-            Directory.Delete(path, recursive: true);
-        }
-        else
-        {
-            File.Delete(path);
+            Directory.Delete(Path.GetDirectoryName(user.Address)!);
         }
 
         await WaitForEndAsync(daemon);
@@ -58,7 +57,7 @@ public sealed class UnreachableBrokerTests
         await WaitForEndAsync(first);
         Assert.Equal(["started", "started", "stopped: unreachable"], Events(user));
         Assert.NotEqual(first, second);
-        Assert.Equal(second, UnixSocketPeer.ProcessIdOf(user.SocketPath));
+        Assert.Equal(second, LocalAddress.ServerProcessOf(user.Address));
         Assert.Equal(ExitCodes.Success, (await user.AskAsync()).ExitCode);
     }
 
@@ -72,7 +71,7 @@ public sealed class UnreachableBrokerTests
 
         await Task.Delay(SeveralChecks, TestContext.Current.CancellationToken);
 
-        Assert.Equal(daemon, UnixSocketPeer.ProcessIdOf(user.SocketPath));
+        Assert.Equal(daemon, LocalAddress.ServerProcessOf(user.Address));
         Assert.Equal(ExitCodes.Success, (await user.AskAsync()).ExitCode);
         Assert.Equal(["started", "forward"], Events(user));
     }
