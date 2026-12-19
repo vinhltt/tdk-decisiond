@@ -59,21 +59,6 @@ internal static class BrokerSocket
         }
     }
 
-    /// <summary>True when the socket at <paramref name="path"/> is the one this process listens on.</summary>
-    public static bool BelongsToThisProcess(string path)
-    {
-        try
-        {
-            using var probe = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-            probe.Connect(new UnixDomainSocketEndPoint(path));
-            return SocketPeer.Of(probe)?.ProcessId == Environment.ProcessId;
-        }
-        catch (SocketException)
-        {
-            return false;
-        }
-    }
-
     private static void MakePrivate(string directory)
     {
         // A link would let whoever owns it move the socket somewhere else.

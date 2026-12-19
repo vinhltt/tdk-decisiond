@@ -59,6 +59,17 @@ This wipes the keys from memory and stops the broker. The broker also does it on
 
 After a restart of the computer the broker is locked too. It never starts on its own, unless you run it [as a service](provision-l2.md).
 
+### When you log out
+
+**Logging out of Linux does not always lock the broker.** Run `tdkd-broker lock` first when the keys should not stay in memory. Without it, your system decides:
+
+- **Programs may go on after a logout.** Then the broker goes on too, until its 12 hours are up. When you log in again, it is still unlocked.
+- **The system ends your programs at logout.** Then the broker wipes its keys and stops. systemd does that when `logind.conf` says `KillUserProcesses=yes`. It also ends a broker that runs under your user manager instead of your login, for example after `systemd-run --user --scope tdkd-broker unlock`.
+
+Both were tried over SSH with systemd 255 and 262. A logout from a desktop, from macOS or from Windows has not been tried.
+
+The broker also stops when its socket disappears, because nobody could use or lock it any more. It looks every few seconds, and the keys and the process are gone within 30 seconds. That happens for example when you unlocked outside of your login session, and the system removes `/run/user/<your user id>` after you have logged out.
+
 ## Unlock again while the broker runs
 
 A running broker keeps the keys and limits it was unlocked with. After you change a key, a model list, a budget or an endpoint, unlock once more to use the change.

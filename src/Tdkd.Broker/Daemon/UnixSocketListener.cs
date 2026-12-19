@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Tdkd.Broker.Update;
 
 namespace Tdkd.Broker.Daemon;
 
@@ -16,7 +17,15 @@ namespace Tdkd.Broker.Daemon;
 [UnsupportedOSPlatform("windows")]
 internal sealed class UnixSocketListener(Socket socket, string path, Func<string, bool> admits) : IBrokerListener
 {
+    // The file as it was right after the socket was bound. Null when it was gone by then, and so this socket is too.
+    private readonly (ulong Device, ulong Inode)? _file = UnixFile.IdentityOf(path);
+
     private bool _isHandedOver;
+
+    /// <summary>
+    /// A client follows the path in the same way, so whatever keeps this process from finding the file keeps it out as well.
+    /// </summary>
+    public bool IsReachable => _file is not null && UnixFile.IdentityOf(path) == _file;
 
     public void AddTo(IWebHostBuilder server, Action<ListenOptions> configure) => server.ConfigureKestrel(
         options => options.ListenHandle((ulong)socket.SafeHandle.DangerousGetHandle(), configure));
@@ -36,7 +45,7 @@ internal sealed class UnixSocketListener(Socket socket, string path, Func<string
 
     public void Release()
     {
-        if (BrokerSocket.BelongsToThisProcess(path))
+        if (IsReachable)
         {
             File.Delete(path);
         }
