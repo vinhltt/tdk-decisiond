@@ -1,4 +1,5 @@
 using System.CommandLine;
+using Tdkd.Broker.Platform;
 using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Upstream;
 using Tdkd.Vault.Payload;
@@ -40,9 +41,10 @@ internal static class ProvisionCommand
 
             Built-in providers: {string.Join(", ", ProviderNames.All)}.
 
-              sudo tdkd-broker provision --profile sample-dev --provider openrouter
-              sudo tdkd-broker budget set --profile sample-dev --provider openrouter \
-                --requests-per-day 200 --service
+              {ServicePlatform.AdministratorCommand("provision --profile sample-dev \\")}
+                --provider openrouter
+              {ServicePlatform.AdministratorCommand("budget set --profile sample-dev \\")}
+                --provider openrouter --requests-per-day 200 --service
             """)
         {
             profile,

@@ -128,6 +128,24 @@ public sealed class ServiceCommandTests : IDisposable
     [Theory]
     [InlineData("provision --profile sample-dev --provider openrouter")]
     [InlineData("key list --service")]
+    [InlineData("vault accept-rollback --service")]
+    [InlineData("service uninstall")]
+    public async Task A_program_that_others_can_replace_does_not_change_the_service(string commandLine)
+    {
+        _world.Service.Installed();
+        _world.RequireProtectedProgram =
+            program => throw new CommandException($"sample refusal of {program}", ExitCodes.UnsafeEnvironment);
+
+        var result = await _world.RunAsync(new UserAtTerminal(), commandLine.Split(' '));
+
+        Assert.Equal((ExitCodes.UnsafeEnvironment, ""), (result.ExitCode, result.Output));
+        Assert.Contains("sample refusal of /usr/local/bin/tdkd-broker", result.Error);
+        Assert.Empty(_world.Service.Actions);
+    }
+
+    [Theory]
+    [InlineData("provision --profile sample-dev --provider openrouter")]
+    [InlineData("key list --service")]
     public async Task Without_the_service_the_command_says_how_to_install_it(string commandLine)
     {
         var result = await _world.RunAsync(new UserAtTerminal(), commandLine.Split(' '));

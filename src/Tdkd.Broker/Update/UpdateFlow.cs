@@ -57,9 +57,7 @@ internal sealed record UpdateEnvironment
         RunningVersion =
             typeof(UpdateEnvironment).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion,
         Platform = ProgramFiles.CurrentPlatform(),
-        ServiceFolder = OperatingSystem.IsWindows()
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "tdkd")
-            : "/usr/local/bin",
+        ServiceFolder = ServicePlatform.ProgramFolder,
     };
 }
 

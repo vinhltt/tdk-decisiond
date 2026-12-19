@@ -45,8 +45,7 @@ internal sealed class VaultAccess : IDisposable
             return new VaultAccess(OpenVault.Unlock(environment, terminal, acceptOlder), null);
         }
 
-        var service = environment.Service();
-        service.RequireInstalled();
+        var service = environment.RequireInstalledService();
         if (!service.HasVault)
         {
             if (choice != VaultChoice.NewOrServices)
@@ -150,15 +149,24 @@ internal static class ServiceChecks
         }
     }
 
-    /// <exception cref="CommandException">This process may not change the service, or there is none.</exception>
-    public static void RequireInstalled(this IServiceManager service)
+    /// <summary>The service of this machine, for a command that changes it with the program as it is installed.</summary>
+    /// <exception cref="CommandException">This process may not change the service, or others can replace the program.</exception>
+    public static IServiceManager RequireService(this CommandEnvironment environment)
     {
+        var service = environment.Service();
         service.RequireAdministrator();
-        if (!service.ReadState().IsInstalled)
-        {
-            throw new CommandException(
+        environment.RequireProtectedProgram(environment.Program);
+        return service;
+    }
+
+    /// <exception cref="CommandException">The same as for <see cref="RequireService"/>, or there is no service.</exception>
+    public static IServiceManager RequireInstalledService(this CommandEnvironment environment)
+    {
+        var service = environment.RequireService();
+        return service.ReadState().IsInstalled
+            ? service
+            : throw new CommandException(
                 "The broker service is not installed. Install it with "
                 + $"'{ServicePlatform.AdministratorCommand("service install")}'.");
-        }
     }
 }

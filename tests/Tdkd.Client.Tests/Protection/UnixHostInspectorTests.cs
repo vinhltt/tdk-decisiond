@@ -61,5 +61,7 @@ public class UnixHostInspectorTests
         public IReadOnlyList<uint> GroupIds => groups;
 
         public string? ReadFile(string path) => files.GetValueOrDefault(path);
+
+        public uint? FindUserId(string name) => null;
     }
 }

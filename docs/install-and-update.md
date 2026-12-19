@@ -48,13 +48,15 @@ curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/ins
 
 ## Install for the broker service
 
-The [broker service](provision-l2.md) on Linux needs the programs in a folder that only the administrator can change. Install them into `/usr/local/bin`:
+The [broker service](provision-l2.md) on Linux and macOS needs the programs in a folder that only the administrator can change. This installs them into `/usr/local/bin` on Linux and into `/opt/tdkd/bin` on macOS:
 
 ```sh
 curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | sudo sh -s -- --system
 ```
 
 The script refuses a folder that another account could change, because whoever can replace the broker can take its keys.
+
+On macOS, the script also writes `/etc/paths.d/tdkd`, so a new terminal window finds the programs. If you installed them for your own user before, remove that copy: two copies are easy to mix up.
 
 <!-- pending: windows -->
 On Windows, `-System` installs into `%ProgramFiles%\tdkd`, where only administrators can change the programs. Run it in a PowerShell that you started with "Run as administrator". The service itself does not exist on Windows yet, so there is no reason to do this today.
@@ -112,6 +114,8 @@ The command checks the signature, the checksums and the version, replaces both p
 sudo tdkd-broker update
 ```
 
+On macOS, write `sudo /opt/tdkd/bin/tdkd-broker update`.
+
 The automatic restart of a real service by `update` has only been tested with a stand-in for the service so far. Check with `tdkd-broker service status` afterwards.
 
 To install a certain version, name it. This is also the only way to go back to an older one:
@@ -154,6 +158,13 @@ Run the commands that fit your installation. The second step deletes your vault 
    ```sh
    sudo tdkd-broker service uninstall
    sudo rm /usr/local/bin/tdkd /usr/local/bin/tdkd-broker
+   ```
+
+   On macOS:
+
+   ```sh
+   sudo /opt/tdkd/bin/tdkd-broker service uninstall
+   sudo rm -r /opt/tdkd /etc/paths.d/tdkd
    ```
 
 4. Delete the skill folders that `tdkd skill install` wrote: `.claude/skills/tdkd` or `.agents/skills/tdkd`, in a project or in your home folder.
