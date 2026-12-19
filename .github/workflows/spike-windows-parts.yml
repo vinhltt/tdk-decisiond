@@ -1,7 +1,7 @@
 name: spike-windows-parts
 
 # Runs the Windows jobs of another branch before its pull request is opened. This file stays on its branch.
-# what happens to the name, eighth run
+# broker service, first run
 on:
   push:
     branches: [feat/windows-broker]
@@ -15,26 +15,66 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  name:
-    runs-on: windows-2025
-    timeout-minutes: 25
+  service:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
     defaults: { run: { shell: bash, working-directory: parts } }
+    env:
+      TDKD_BIN_DIR: artifacts/win-x64
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &trial
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           path: trial
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &parts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 68c62385ecfe265118d2d9e84984502fbcaa5dff
+          ref: a821d1e6b4123e16e245e1431fea4e8288842ca6
           path: parts
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      - &dotnet
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: parts/global.json
-      - run: dotnet run ../trial/spike/pipe-name-after-close.cs
+      - run: eng/ci/publish.sh win-x64
+      - run: cp ../trial/spike/ServiceFactsProbeTests.cs tests/Tdkd.E2E.Tests/WindowsService/
+      - run: cp ../trial/spike/AuthorityProbeTests.cs tests/Tdkd.E2E.Tests/Windows/
+      - shell: pwsh
+        run: eng/ci/create-standard-user.ps1
+      - shell: pwsh
+        run: eng/ci/security-windows-service.ps1
+      - name: What is left
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          sc.exe query tdkd-broker
+          Get-ChildItem $env:ProgramData, $env:ProgramFiles -Filter '*tdkd*' | Format-Table FullName
+          wevtutil qe Application "/q:*[System[Provider[@Name='tdkd-broker']]]" /c:20 /rd:true /f:text
+          wevtutil qe System "/q:*[System[Provider[@Name='Service Control Manager']]]" /c:30 /rd:true /f:text
+          exit 0
+      - name: Who fetches an authority
+        if: ${{ !cancelled() && matrix.runner == 'windows-2025' }}
+        run: dotnet test tests/Tdkd.E2E.Tests --filter 'FullyQualifiedName~AuthorityProbe' --logger 'console;verbosity=detailed'
+
+  units:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults: { run: { shell: bash, working-directory: parts } }
+    steps:
+      - *trial
+      - *parts
+      - *dotnet
       - run: dotnet build -v q tests/Tdkd.Broker.Tests
-      - run: |
-          for i in $(seq 40); do
-            dotnet test --no-build tests/Tdkd.Broker.Tests --filter 'FullyQualifiedName~Tests.Daemon' --logger 'console;verbosity=normal' > run.log 2>&1 || { echo "== round $i"; grep -A28 '^  Failed ' run.log; }
+      - run: dotnet test --no-build tests/Tdkd.Broker.Tests --filter 'FullyQualifiedName~Platform|FullyQualifiedName~Commands|FullyQualifiedName~Update|FullyQualifiedName~Hardening' --logger 'console;verbosity=normal'
+      - if: ${{ !cancelled() }}
+        run: |
+          bad=0
+          for i in $(seq 20); do
+            dotnet test --no-build tests/Tdkd.Broker.Tests --filter 'FullyQualifiedName~Tests.Daemon' --logger 'console;verbosity=normal' > run.log 2>&1 || { bad=$((bad+1)); echo "== round $i"; grep -A28 '^  Failed ' run.log; }
           done
+          echo "rounds that failed: $bad of 20"
