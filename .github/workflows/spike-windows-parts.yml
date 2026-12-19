@@ -1,7 +1,7 @@
 name: spike-windows-parts
 
 # Runs the Windows jobs of another branch before its pull request is opened. This file stays on its branch.
-# broker of the user on a pipe, sixth run
+# broker of the user on a pipe, seventh run
 on:
   push:
     branches: [feat/windows-broker]
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 9a4c79bb61c58232ddd99f663b56bdecafa827d5
+          ref: 68c62385ecfe265118d2d9e84984502fbcaa5dff
           path: parts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 9a4c79bb61c58232ddd99f663b56bdecafa827d5
+          ref: 68c62385ecfe265118d2d9e84984502fbcaa5dff
           path: parts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -60,7 +60,7 @@ jobs:
         run: |
           dotnet build -v q tests/Tdkd.E2E.Tests
           for i in $(seq 20); do
-            dotnet test --no-build tests/Tdkd.E2E.Tests --filter 'FullyQualifiedName~Many_clients_at_once' 2>&1 | grep -E '^ +(Passed|Failed) |Passed!|Failed!' | head -2 || true
+            dotnet test --no-build tests/Tdkd.E2E.Tests --filter 'FullyQualifiedName~Many_clients_at_once|FullyQualifiedName~The_unlocked_broker_loads' 2>&1 | grep -E '^ +(Passed|Failed) |Passed!|Failed!' | head -2 || true
           done
 
   security:
@@ -73,7 +73,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 9a4c79bb61c58232ddd99f663b56bdecafa827d5
+          ref: 68c62385ecfe265118d2d9e84984502fbcaa5dff
           path: parts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -95,7 +95,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 9a4c79bb61c58232ddd99f663b56bdecafa827d5
+          ref: 68c62385ecfe265118d2d9e84984502fbcaa5dff
           path: parts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -108,39 +108,76 @@ jobs:
       - run: eng/ci/live-providers.sh test win-x64
       - if: always()
         run: eng/ci/live-providers.sh scan
+      - name: The scan finds a key that is there
+        if: always()
+        run: |
+          cp "$RUNNER_TEMP/tdkd-live-keys/cloudflare.key" "$RUNNER_TEMP/tdkd-live/tmp/planted"
+          if eng/ci/live-providers.sh scan; then echo "the scan missed it"; exit 1; fi
+          rm "$RUNNER_TEMP/tdkd-live/tmp/planted"
       - if: always()
         run: eng/ci/live-providers.sh delete-keys
 
-  roots:
+  authority:
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 20
+    defaults: { run: { shell: bash, working-directory: parts } }
+    env:
+      TDKD_BIN_DIR: artifacts/win-x64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - shell: pwsh
-        run: eng/ci/create-standard-user.ps1
-      - shell: pwsh
-        run: spike/roots-for-standard-user.ps1
-
-  crowd:
-    # Why did 64 clients inside the process of the broker time out once? With enough threads from the start, they should not.
-    runs-on: windows-2025
-    timeout-minutes: 25
-    defaults: { run: { shell: bash, working-directory: old } }
-    steps:
+          path: trial
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: "a805752389b29461563e0b4ef8a30ee68f8d9e5c"
-          path: old
+          ref: 68c62385ecfe265118d2d9e84984502fbcaa5dff
+          path: parts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          global-json-file: old/global.json
+          global-json-file: parts/global.json
+      - run: eng/ci/publish.sh win-x64
+      - run: cp ../trial/spike/AuthorityProbeTests.cs tests/Tdkd.E2E.Tests/Windows/
+      - run: dotnet test tests/Tdkd.E2E.Tests --filter 'FullyQualifiedName~AuthorityProbeTests' --logger 'console;verbosity=detailed'
+
+  older:
+    # The programs are linked to functions of Windows that an older one may not have. Such a program would not start.
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults: { run: { shell: bash, working-directory: parts } }
+    env:
+      TDKD_BIN_DIR: artifacts/win-x64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 68c62385ecfe265118d2d9e84984502fbcaa5dff
+          path: parts
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: parts/global.json
+      - run: eng/ci/publish.sh win-x64
+      - run: artifacts/win-x64/tdkd.exe --version && artifacts/win-x64/tdkd-broker.exe --version
+      - run: dotnet test tests/Tdkd.E2E.Tests --filter 'FullyQualifiedName~.UnlockTests|FullyQualifiedName~CustomEndpointTests|FullyQualifiedName~CommandLineTests|FullyQualifiedName~PlantedLibraryTests.The_unlocked|FullyQualifiedName~UnlockedBrokerTests' --logger 'console;verbosity=normal'
+      - if: always()
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find '**\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          foreach ($program in 'tdkd', 'tdkd-broker') { "== $program"; & $vs /imports "artifacts/win-x64/$program.exe" | Where-Object { $_ -match '\.dll$|^\s+[0-9A-F]+ \w+$' } }
+
+  crowd:
+    # One test next to the crowd failed with it. Does it fail without the crowd?
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults: { run: { shell: bash, working-directory: parts } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 68c62385ecfe265118d2d9e84984502fbcaa5dff
+          path: parts
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: parts/global.json
       - run: dotnet build -v q tests/Tdkd.Broker.Tests
-      - run: |
-          try() { for i in $(seq 8); do dotnet test --no-build tests/Tdkd.Broker.Tests --filter "FullyQualifiedName~$1" 2>&1 | grep -E '^ +Failed |Passed!|Failed!' || true; done; }
-          echo "== alone, 1 thread at first"; DOTNET_ThreadPool_ForceMinWorkerThreads=0x1 try Many_clients_at_once
-          echo "== alone, 256 threads at first"; DOTNET_ThreadPool_ForceMinWorkerThreads=0x100 try Many_clients_at_once
-          echo "== with its neighbors, threads as usual"; try Tests.Daemon
-          echo "== with its neighbors, 256 threads at first"; DOTNET_ThreadPool_ForceMinWorkerThreads=0x100 try Tests.Daemon
+      - run: for i in $(seq 25); do dotnet test --no-build tests/Tdkd.Broker.Tests --filter 'FullyQualifiedName~Tests.Daemon' 2>&1 | grep -E '^ +Failed |Passed!|Failed!' || true; done
