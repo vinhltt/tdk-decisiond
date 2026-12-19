@@ -53,6 +53,12 @@ internal sealed class GitHubReleases : IReleaseSource, IDisposable
             token => SendAsync(new Uri($"{Releases}/latest"), token), cancellationToken);
         const string releasePage = $"{Releases}/tag/v";
         var page = response.Headers.Location?.OriginalString ?? "";
+        if (page == Releases)
+        {
+            // GitHub sends the visitor to the empty list of releases.
+            throw new CommandException("There is no release yet, so there is nothing to update to. Nothing was changed.");
+        }
+
         return page.StartsWith(releasePage, StringComparison.Ordinal)
             && ReleaseVersion.Parse(page[releasePage.Length..]) is { } version
             ? version

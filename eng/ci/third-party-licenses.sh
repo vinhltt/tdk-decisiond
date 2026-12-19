@@ -5,7 +5,8 @@
 #   eng/ci/third-party-licenses.sh artifacts/THIRD-PARTY-LICENSES.txt
 #
 # One file serves all platforms: only the Linux binaries contain OpenSSL and musl, and the .NET texts are the same
-# everywhere. A linked NuGet package without a license text is an error, so a new dependency cannot be forgotten here.
+# everywhere. A linked NuGet package without a license text is an error, so a new dependency cannot be forgotten here. The
+# same holds for the word list of the EFF, which is no package.
 set -euo pipefail
 
 output="${1:?usage: eng/ci/third-party-licenses.sh <output file>}"
@@ -40,6 +41,13 @@ runtime="$(sed -n 's/^Microsoft\.DotNet\.ILCompiler //p' <<<"$locked")"
 # The compiler and the linker run at build time; what they link is the runtime pack below.
 linked="$(grep -viE '(^|\.)Microsoft\.(DotNet\.ILCompiler|NET\.ILLink\.Tasks) ' <<<"$locked")"
 
+# The license of the word list asks for the attribution, and the attribution says that the list is unchanged.
+wordlist="src/Tdkd.Vault/Passphrases/eff-large-wordlist.txt"
+wordlist_notice="eng/licenses/eff-large-wordlist.txt"
+[ -s "$wordlist_notice" ] || fail "the attribution for the word list is missing: $wordlist_notice"
+wordlist_sum="$(sha256sum "$wordlist" | cut -d ' ' -f 1)"
+grep -qF "SHA-256:  $wordlist_sum" "$wordlist_notice" || fail "$wordlist is not the list that $wordlist_notice describes"
+
 openssl="$(alpine_version openssl-libs-static)"
 musl="$(alpine_version musl-dev)"
 libgcc="$(alpine_version libgcc-static)"
@@ -55,6 +63,7 @@ aspnet_pack="$packages/microsoft.aspnetcore.app.runtime.linux-musl-x64/$runtime"
   while read -r id version; do
     echo "  $id $version"
   done <<<"$linked"
+  echo "  Long word list of the Electronic Frontier Foundation (CC BY 4.0), only in tdkd-broker"
   echo
   echo "Only linux-x64 and linux-arm64:"
   # eng/ci/check-openssl-release.sh reads the OpenSSL line.
@@ -83,6 +92,7 @@ aspnet_pack="$packages/microsoft.aspnetcore.app.runtime.linux-musl-x64/$runtime"
     fi
   done <<<"$linked"
 
+  section "EFF long word list: attribution and license" "$wordlist_notice"
   section "OpenSSL: license" eng/licenses/openssl.txt
   section "musl: license" eng/licenses/musl.txt
 } >"$output.tmp"
