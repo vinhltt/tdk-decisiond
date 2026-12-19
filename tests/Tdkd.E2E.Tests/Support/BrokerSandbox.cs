@@ -2,10 +2,13 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using Tdkd.Contracts;
+using Tdkd.Contracts.Configuration;
+using Tdkd.Contracts.Protocol;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Memory;
 using Tdkd.TestSupport.Pty;
 using Tdkd.TestSupport.Sockets;
+using Tdkd.TestSupport.Windows;
 
 namespace Tdkd.E2E.Tests.Support;
 
@@ -16,6 +19,10 @@ internal sealed record GeneratedSecrets(PtyResult Setup, string Passphrase, stri
 /// A user of their own for one test: home directory, settings, vault and socket, all in a temporary directory. It runs the
 /// published programs the way that user would and remembers everything they printed.
 /// </summary>
+/// <remarks>
+/// On Windows every sandbox has the same address for its broker, because the system names the user. The tests of this project
+/// run one after the other there, and a broker that a test left behind is ended with its sandbox.
+/// </remarks>
 internal sealed class BrokerSandbox : IAsyncDisposable
 {
     public const string Profile = "sample-dev";
@@ -34,12 +41,13 @@ internal sealed class BrokerSandbox : IAsyncDisposable
     private readonly HashSet<int> _daemons = [];
 
     /// <param name="broker">The released broker when null.</param>
-    /// <param name="neverUnlocks">The test only creates and edits the vault, which works on Windows as well.</param>
+    /// <param name="neverUnlocks">The test only creates and edits the vault, so it needs no free address.</param>
     public BrokerSandbox(string? broker = null, bool neverUnlocks = false)
     {
-        if (!neverUnlocks || !OperatingSystem.IsWindows())
+        Requirements.BrokerForThisSystem();
+        if (OperatingSystem.IsWindows() && !neverUnlocks)
         {
-            Requirements.Linux();
+            Assert.False(LocalAddress.IsTaken(Address), "Something already serves the pipe of this user's broker");
         }
 
         Broker = broker ?? PublishedBinaries.Broker;
@@ -78,9 +86,16 @@ internal sealed class BrokerSandbox : IAsyncDisposable
 
     public string IdentityFile => FileOf("data", "identity.age");
 
-    public string AuditLog => _user.PathOf("state", "tdkd", "audit.log");
+    public string AuditLog => OperatingSystem.IsWindows()
+        ? _user.PathOf("local", "tdkd", "state", "audit.log")
+        : _user.PathOf("state", "tdkd", "audit.log");
 
-    public string SocketPath => _user.PathOf("run", "tdkd", "broker.sock");
+    /// <summary>The path of the socket, or the name of the pipe on Windows.</summary>
+    public string Address => OperatingSystem.IsWindows()
+        ? BrokerAddress.ForUser(UserEnvironment.Current).Location
+        : _user.PathOf("run", "tdkd", "broker.sock");
+
+    public bool IsAddressTaken => LocalAddress.IsTaken(Address);
 
     /// <summary>Everything the programs printed, on the terminal and on both streams.</summary>
     public string Printed => string.Join('\n', _printed);
@@ -208,7 +223,7 @@ internal sealed class BrokerSandbox : IAsyncDisposable
             ["unlock", .. options], [PtyStep.TypeFile(VaultPrompt, PassphraseFile), .. steps], more);
         if (result.ExitCode == ExitCodes.Success)
         {
-            _daemons.Add(UnixSocketPeer.ProcessIdOf(SocketPath));
+            _daemons.Add(LocalAddress.ServerProcessOf(Address));
         }
 
         return result;
@@ -218,7 +233,7 @@ internal sealed class BrokerSandbox : IAsyncDisposable
     public async Task<int> UnlockAsync(params string[] options)
     {
         AssertSuccess(await TryUnlockAsync(options), "unlock");
-        return UnixSocketPeer.ProcessIdOf(SocketPath);
+        return LocalAddress.ServerProcessOf(Address);
     }
 
     /// <summary>
@@ -232,7 +247,7 @@ internal sealed class BrokerSandbox : IAsyncDisposable
         {
             Broker = Broker,
             BrokerArguments = ["unlock"],
-            SocketPath = SocketPath,
+            SocketPath = Address,
             KeyFile = FileWith(key),
             MarkerFile = FileWith(marker),
             Warmup = [Client, "is", "--question", "Is this a sample?"],
@@ -246,7 +261,7 @@ internal sealed class BrokerSandbox : IAsyncDisposable
             Steps = [PtyStep.TypeFile(VaultPrompt, PassphraseFile)],
             Timeout = TimeSpan.FromMinutes(2),
         });
-        _daemons.Add(UnixSocketPeer.ProcessIdOf(SocketPath));
+        _daemons.Add(LocalAddress.ServerProcessOf(Address));
         return DaemonProbe.ReadReport(options.ReportFile);
     }
 
@@ -281,7 +296,7 @@ internal sealed class BrokerSandbox : IAsyncDisposable
     public async Task<ProcessResult> RunAsync(string program, params string[] arguments) =>
         Remember(await ProcessRunner.RunAsync(program, arguments, new ProcessOptions { Environment = Environment }));
 
-    public BrokerConnection Connect() => new(SocketPath);
+    public BrokerConnection Connect() => new(Address);
 
     public static async Task WaitForEndAsync(int process)
     {
@@ -295,6 +310,12 @@ internal sealed class BrokerSandbox : IAsyncDisposable
 
     public static bool IsRunning(int process)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            using var found = FindProcess(process);
+            return found is { HasExited: false };
+        }
+
         try
         {
             // A process that ended stays in the list until its parent asks for the exit code.
@@ -310,6 +331,22 @@ internal sealed class BrokerSandbox : IAsyncDisposable
     public static async Task SendSignalAsync(string signal, int process) =>
         await ProcessRunner.RunAsync("kill", [$"-{signal}", $"{process}"]);
 
+    /// <summary>Ends a process without giving it a chance to clean up, and returns once it is gone.</summary>
+    public static async Task KillAsync(int process)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            using var found = FindProcess(process);
+            found?.Kill();
+        }
+        else
+        {
+            await SendSignalAsync("KILL", process);
+        }
+
+        await WaitForEndAsync(process);
+    }
+
     /// <summary>Neither the files of the user nor anything that was printed holds one of the secrets.</summary>
     public void AssertNothingLeaked(params SentinelKey[] secrets)
     {
@@ -321,7 +358,7 @@ internal sealed class BrokerSandbox : IAsyncDisposable
     /// <summary>Names the files of the user that contain a text.</summary>
     public IReadOnlyList<string> FilesWithText(string text) =>
     [
-        .. LeakScan.FilesBelow(UserDirectory).Where(file => File.ReadAllBytes(file).AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)) >= 0),
+        .. LeakScan.FilesBelow(UserDirectory).Where(file => SharedFile.ReadAllBytes(file).AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)) >= 0),
     ];
 
     public static void AssertSuccess(PtyResult result, string command) => Assert.True(
@@ -329,14 +366,27 @@ internal sealed class BrokerSandbox : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var daemon in _daemons.Where(IsRunning))
+        // A test that failed halfway may not know its broker. No other test runs on Windows at the same time.
+        var left = OperatingSystem.IsWindows() ? _daemons.Union(ProcessProbe.RunningFrom(Broker)) : _daemons;
+        foreach (var daemon in left.Where(IsRunning))
         {
-            await SendSignalAsync("KILL", daemon);
-            await WaitForEndAsync(daemon);
+            await KillAsync(daemon);
         }
 
         _user.Dispose();
         _secrets.Dispose();
+    }
+
+    private static Process? FindProcess(int process)
+    {
+        try
+        {
+            return Process.GetProcessById(process);
+        }
+        catch (ArgumentException)
+        {
+            return null; // It has ended.
+        }
     }
 
     /// <summary>Windows keeps everything of the broker in one folder.</summary>

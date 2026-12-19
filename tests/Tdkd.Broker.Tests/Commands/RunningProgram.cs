@@ -1,13 +1,11 @@
-using System.Runtime.Versioning;
 using System.Text;
-using Tdkd.Broker.Tests.Daemon;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Protocol;
+using Tdkd.TestSupport.Sockets;
 
 namespace Tdkd.Broker.Tests.Commands;
 
 /// <summary>The program after <c>unlock</c>, with the world's vault, until <see cref="LockAsync"/>.</summary>
-[UnsupportedOSPlatform("windows")]
 internal sealed class RunningProgram
 {
     private readonly CommandWorld _world;
@@ -21,15 +19,15 @@ internal sealed class RunningProgram
 
     /// <summary>Unlocks at a terminal and returns once the broker answers.</summary>
     /// <remarks>
-    /// The published program returns as soon as the daemon serves. The one from the build tree has no launcher and stays in
-    /// the foreground until it is locked, so nobody may wait for it here.
+    /// The published program returns as soon as the daemon serves, and on Windows every build does. Elsewhere the one from the
+    /// build tree has no launcher and stays in the foreground until it is locked, so nobody may wait for it here.
     /// </remarks>
     public static async Task<RunningProgram> UnlockAsync(CommandWorld world)
     {
         var unlock = world.RunInTerminalAsync(redirect: false, [world.TypePassphrase()], "unlock");
-        for (var attempt = 0; attempt < 600 && !File.Exists(world.SocketPath); attempt++)
+        for (var attempt = 0; attempt < 600 && !world.IsAddressTaken; attempt++)
         {
-            if (unlock.IsCompleted && !File.Exists(world.SocketPath))
+            if (unlock.IsCompleted && !world.IsAddressTaken)
             {
                 Assert.Fail($"Unlock ended without a broker:\n{(await unlock).Output}");
             }
@@ -43,7 +41,7 @@ internal sealed class RunningProgram
     /// <summary>Sends one request to the endpoint and returns the status of the answer.</summary>
     public async Task<int> ForwardAsync(string endpoint)
     {
-        using var client = BrokerSocketClient.Create(_world.SocketPath);
+        using var client = LocalAddress.CreateClient(_world.Address);
 
         // The socket file exists a moment before the broker listens on it.
         for (var attempt = 0; ; attempt++)
@@ -79,7 +77,7 @@ internal sealed class RunningProgram
         Assert.Equal((ExitCodes.Success, ""), (locked.ExitCode, locked.StandardError));
         var (exitCode, screen) = await _unlock;
         Assert.Equal(ExitCodes.Success, exitCode);
-        Assert.False(File.Exists(_world.SocketPath), "The socket is still there");
+        Assert.False(_world.IsAddressTaken, "The address is still taken");
         return screen;
     }
 }

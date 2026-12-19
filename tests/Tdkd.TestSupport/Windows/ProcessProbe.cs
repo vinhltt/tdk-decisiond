@@ -50,6 +50,7 @@ public static unsafe class ProcessProbe
     /// <summary>The processes that run exactly this file, the oldest first.</summary>
     public static IReadOnlyList<int> RunningFrom(string program)
     {
+        program = Path.GetFullPath(program);
         var processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(program));
         try
         {
@@ -81,6 +82,23 @@ public static unsafe class ProcessProbe
             Granted(RightsOnToken, mask => CanOpenToken(mask, id)),
             Search(id, secret),
             ReadErrorMode(id));
+    }
+
+    /// <summary>Asks Windows to write the whole memory of a process to a file, as crash reporters and the task manager do.</summary>
+    /// <returns>False when Windows does not open the process for that.</returns>
+    public static bool TryDump(int processId, string path)
+    {
+        const uint queryAndRead = 0x410; // PROCESS_QUERY_INFORMATION, PROCESS_VM_READ
+        const uint allMemory = 0x2; // MiniDumpWithFullMemory
+        using var process = WindowsCalls.OpenProcess(queryAndRead, 0, (uint)processId);
+        if (process.IsInvalid)
+        {
+            return false;
+        }
+
+        using var file = File.OpenHandle(path, FileMode.CreateNew, FileAccess.ReadWrite);
+        WindowsCalls.Require(WindowsCalls.MiniDumpWriteDump(process, (uint)processId, file, allMemory, 0, 0, 0));
+        return true;
     }
 
     private static List<string> Granted((string Name, uint Mask)[] rights, Func<uint, bool> canOpen) =>

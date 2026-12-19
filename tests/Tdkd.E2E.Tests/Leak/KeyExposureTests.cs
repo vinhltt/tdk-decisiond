@@ -68,8 +68,14 @@ public class KeyExposureTests
         await user.UnlockAsync();
         Assert.Equal(ExitCodes.Success, (await user.AskAsync()).ExitCode);
 
-        Assert.Contains("XDG_RUNTIME_DIR=", (await user.RunAsync("env")).StandardOutput);
-        Assert.Contains("XDG_RUNTIME_DIR=", (await user.RunAsync("sh", "-c", "printenv; set")).StandardOutput);
+        // Both show a variable of the sandbox, so they do print the environment.
+        (string Program, string[] Arguments)[] shells = OperatingSystem.IsWindows()
+            ? [("cmd.exe", ["/d", "/c", "set"]), ("powershell.exe", ["-NoProfile", "-Command", "cmd /d /c set; Get-Variable"])]
+            : [("env", []), ("sh", ["-c", "printenv; set"])];
+        foreach (var (program, arguments) in shells)
+        {
+            Assert.Contains("XDG_RUNTIME_DIR=", (await user.RunAsync(program, arguments)).StandardOutput);
+        }
 
         // The scan has to cover settings, vault, state and log, or it would prove nothing.
         var files = LeakScan.FilesBelow(user.UserDirectory).ToList();

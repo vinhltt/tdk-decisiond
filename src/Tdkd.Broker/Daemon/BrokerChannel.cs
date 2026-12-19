@@ -7,17 +7,9 @@ namespace Tdkd.Broker.Daemon;
 internal static class BrokerChannel
 {
     /// <summary>The address of the broker that this user unlocks.</summary>
-    public static IBrokerChannel ForUser(UserEnvironment user) => OperatingSystem.IsWindows()
-        ? new MissingChannel()
-        : new UnixBrokerChannel(BrokerAddress.ForUser(user).Location);
-
-    /// <summary>This build cannot unlock on Windows, so no broker of the user runs there.</summary>
-    private sealed class MissingChannel : IBrokerChannel
+    public static IBrokerChannel ForUser(UserEnvironment user)
     {
-        public bool CanReplaceListener => false;
-
-        public ValueTask<Stream?> ConnectAsync(CancellationToken cancellationToken) => ValueTask.FromResult<Stream?>(null);
-
-        public IBrokerListener Listen() => throw new BrokerChannelException("This build cannot unlock on Windows yet");
+        var address = BrokerAddress.ForUser(user).Location;
+        return OperatingSystem.IsWindows() ? new PipeBrokerChannel(address) : new UnixBrokerChannel(address);
     }
 }

@@ -51,15 +51,18 @@ internal static class LeakScan
     [
         .. FilesBelow(directory).Where(file =>
         {
-            var content = File.ReadAllBytes(file);
+            var content = SharedFile.ReadAllBytes(file);
             return secrets.Any(secret => IsIn(secret, content));
         }),
     ];
 
-    /// <summary>Every file with content, hidden ones included. A socket has no content and cannot be opened.</summary>
+    /// <summary>
+    /// Every file with content, hidden ones included. A socket has no content and cannot be opened. Windows has none, and may
+    /// still show no length for a file that is being written, such as the audit log.
+    /// </summary>
     public static IEnumerable<string> FilesBelow(string directory) =>
         new DirectoryInfo(directory)
             .EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 })
-            .Where(file => file.Length > 0)
+            .Where(file => OperatingSystem.IsWindows() || file.Length > 0)
             .Select(file => file.FullName);
 }

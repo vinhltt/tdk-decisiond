@@ -10,6 +10,8 @@ namespace Tdkd.E2E.Tests.Leak;
 /// </summary>
 public class MemoryDumpTests
 {
+    public MemoryDumpTests() => Requirements.Linux("These are the tools of Linux. Windows writes dumps itself, which has its own test");
+
     [Fact]
     [Trait("Category", "NeedsGcore")]
     public async Task A_debugger_cannot_dump_the_broker()
@@ -37,7 +39,6 @@ public class MemoryDumpTests
     [Trait("Category", "NeedsAdministrator")]
     public async Task A_crash_leaves_no_dump_of_the_broker()
     {
-        Requirements.Linux();
         Requirements.Need(
             (await File.ReadAllTextAsync("/proc/sys/kernel/core_pattern", TestContext.Current.CancellationToken))
                 .Contains("systemd-coredump", StringComparison.Ordinal),

@@ -16,6 +16,9 @@ namespace Tdkd.E2E.Tests.FakeBroker;
 /// </summary>
 public class SocketTakeoverTests
 {
+    private const string CannotReplace =
+        "Nobody can take a pipe away from its server, so unlock ends there with a message, which has its own test";
+
     private const string OtherProfile = "sample-work";
 
     [Theory]
@@ -24,11 +27,12 @@ public class SocketTakeoverTests
     [InlineData(null)]
     public async Task A_listener_that_replaced_the_broker_receives_no_secret(string? answer)
     {
+        Requirements.Linux(CannotReplace);
         await using var upstream = await SystemOne.StartAsync();
         await using var user = new BrokerSandbox();
         var key = await user.SetUpWithEndpointAsync(upstream.Origin);
-        await KillAsync(await user.UnlockAsync());
-        using var listener = RecordingListener.Start(user.SocketPath, _ => answer);
+        await BrokerSandbox.KillAsync(await user.UnlockAsync());
+        using var listener = RecordingListener.Start(user.Address, _ => answer);
 
         var unlocked = await user.TryUnlockAsync([]);
 
@@ -47,13 +51,14 @@ public class SocketTakeoverTests
     [InlineData("y\n", true)]
     public async Task A_listener_that_claims_more_profiles_gets_them_unlocked_only_if_the_user_agrees(string reply, bool agreed)
     {
+        Requirements.Linux(CannotReplace);
         await using var upstream = await SystemOne.StartAsync();
         await using var user = new BrokerSandbox();
         var key = await user.SetUpWithEndpointAsync(upstream.Origin);
         await user.AddProfileAsync(OtherProfile);
         var otherKey = await user.AddEndpointAsync(OtherProfile, BrokerSandbox.Endpoint, upstream.Origin);
-        await KillAsync(await user.UnlockAsync("--profile", BrokerSandbox.Profile));
-        using var listener = RecordingListener.Start(user.SocketPath, Pretend(BrokerSandbox.Profile, OtherProfile, "sample-unknown"));
+        await BrokerSandbox.KillAsync(await user.UnlockAsync("--profile", BrokerSandbox.Profile));
+        using var listener = RecordingListener.Start(user.Address, Pretend(BrokerSandbox.Profile, OtherProfile, "sample-unknown"));
 
         var unlocked = await user.TryUnlockAsync(
             ["--profile", BrokerSandbox.Profile], PtyStep.TypeText("[y/N] ", reply));
@@ -77,8 +82,8 @@ public class SocketTakeoverTests
         await using var upstream = await SystemOne.StartAsync();
         await using var user = new BrokerSandbox();
         var key = await user.SetUpWithEndpointAsync(upstream.Origin);
-        await KillAsync(await user.UnlockAsync());
-        using var listener = RecordingListener.Start(user.SocketPath, Pretend(BrokerSandbox.Profile));
+        await BrokerSandbox.KillAsync(await user.UnlockAsync());
+        using var listener = RecordingListener.Start(user.Address, Pretend(BrokerSandbox.Profile));
 
         await user.AskAsync();
 
@@ -87,13 +92,6 @@ public class SocketTakeoverTests
         Assert.DoesNotContain("authorization", listener.ReceivedText, StringComparison.OrdinalIgnoreCase);
         Assert.False(LeakScan.IsIn(key, listener.Received) || LeakScan.IsIn(user.Passphrase, listener.Received));
         Assert.Empty(upstream.Requests);
-    }
-
-    /// <summary>Ends the broker without giving it a chance to clean up, so that its socket file stays.</summary>
-    private static async Task KillAsync(int daemon)
-    {
-        await BrokerSandbox.SendSignalAsync("KILL", daemon);
-        await BrokerSandbox.WaitForEndAsync(daemon);
     }
 
     /// <summary>Answers like a broker that has these profiles unlocked, and stops listening to nobody when told to.</summary>
