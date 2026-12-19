@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using System.Text;
 using System.Text.Json;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Protocol;
@@ -60,9 +61,12 @@ public sealed class PipeTakeoverTests
         using var broker = user.Connect();
         var status = JsonSerializer.Serialize(await broker.GetStatusAsync(), ContractsJsonContext.Default.BrokerStatus);
 
-        using (var listener = RecordingListener.Start(user.Address, head => head.StartsWith("GET ", StringComparison.Ordinal)
-            ? RecordingListener.Response("200 OK", status, $"{BrokerProtocol.VersionHeader}: {BrokerProtocol.Version}")
-            : RecordingListener.Response("500 Sample", "{}")))
+        // The connection stays open, or the client would ask its question on a new one, which the broker gets.
+        var statusResponse = $"HTTP/1.1 200 OK\r\n{BrokerProtocol.VersionHeader}: {BrokerProtocol.Version}\r\n"
+            + $"Content-Length: {Encoding.UTF8.GetByteCount(status)}\r\n\r\n{status}";
+        using (var listener = RecordingListener.Start(
+            user.Address,
+            head => head.StartsWith("GET ", StringComparison.Ordinal) ? statusResponse : RecordingListener.Response("500 Sample", "{}")))
         {
             for (var attempt = 0; attempt < 100 && !listener.ReceivedText.Contains("POST /forward", StringComparison.Ordinal); attempt++)
             {
@@ -71,6 +75,7 @@ public sealed class PipeTakeoverTests
 
             await listener.StopAsync();
             Assert.Contains("POST /forward", listener.ReceivedText);
+            Assert.Contains("Is this a sample?", listener.ReceivedText);
             Assert.False(
                 LeakScan.IsIn(key, listener.Received) || LeakScan.IsIn(user.Passphrase, listener.Received), "A secret was sent");
         }
