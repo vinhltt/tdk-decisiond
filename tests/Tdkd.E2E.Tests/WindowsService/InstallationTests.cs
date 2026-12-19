@@ -46,10 +46,10 @@ public sealed class InstallationTests
     public async Task Removing_the_service_leaves_nothing_behind()
     {
         const string profiles = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList";
-        var account = BrokerPipe.AccountOfService(ServiceMachine.Service).Value;
         await using var upstream = await SystemOne.StartAsync();
         var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
         await using var cleanup = machine;
+        var account = BrokerPipe.AccountOfService(ServiceMachine.Service).Value;
         await machine.RequireAnswerAsync();
         Assert.True(HasKey($@"{profiles}\{account}"), "Windows made no profile for the account, so this test misses something");
 

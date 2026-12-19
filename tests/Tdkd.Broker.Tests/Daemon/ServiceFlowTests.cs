@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using System.Security.Principal;
 using System.Text.Json;
 using Tdkd.Broker.Commands;
 using Tdkd.Broker.Daemon;
@@ -8,19 +9,21 @@ using Tdkd.Contracts;
 using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
 using Tdkd.TestSupport;
+using Tdkd.TestSupport.Sockets;
 using Tdkd.TestSupport.Upstream;
 using Tdkd.Vault;
 using Tdkd.Vault.Payload;
 
 namespace Tdkd.Broker.Tests.Daemon;
 
-/// <summary>The service inside the test process: real vault, real socket, and a system that only pretends to start it.</summary>
-[UnsupportedOSPlatform("windows")]
+/// <summary>
+/// The service inside the test process: real vault, real socket or pipe, and a system that only pretends to start it.
+/// </summary>
 public sealed class ServiceFlowTests : IAsyncDisposable
 {
     private readonly ServiceWorld _world = new();
 
-    public ServiceFlowTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "The service exists only on Linux yet");
+    public ServiceFlowTests() => Assert.SkipWhen(OperatingSystem.IsMacOS(), "There is no service on macOS yet");
 
     public ValueTask DisposeAsync() => _world.DisposeAsync();
 
@@ -64,7 +67,7 @@ public sealed class ServiceFlowTests : IAsyncDisposable
         _world.Runtime.Stop!();
 
         Assert.Equal(ExitCodes.Success, await service.Run);
-        Assert.False(File.Exists(_world.Runtime.SocketPath));
+        Assert.False(LocalAddress.IsTaken(_world.Runtime.Address));
     }
 
     [Fact]
@@ -95,8 +98,10 @@ public sealed class ServiceFlowTests : IAsyncDisposable
     }
 
     [Fact]
+    [UnsupportedOSPlatform("windows")]
     public async Task A_request_that_cannot_be_counted_is_not_sent()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no file modes");
         Assert.SkipWhen(Environment.IsPrivilegedProcess, "File modes do not stop this user");
         await using var upstream = await FakeUpstream.StartAsync();
         _world.CreateVault(_world.ProfileFor(upstream.Origin));
@@ -134,7 +139,7 @@ public sealed class ServiceFlowTests : IAsyncDisposable
 
         Assert.Equal((ExitCodes.InternalError, refused.Message), BrokerFailure.Describe(refused));
         Assert.False(_world.Runtime.IsServing);
-        Assert.False(File.Exists(_world.Runtime.SocketPath));
+        Assert.False(LocalAddress.IsTaken(_world.Runtime.Address));
     }
 
     [Theory]
@@ -165,7 +170,7 @@ public sealed class ServiceFlowTests : IAsyncDisposable
         var refused = await Assert.ThrowsAsync<VaultException>(_world.StartAsync);
 
         Assert.Equal(VaultError.RolledBack, refused.Error);
-        Assert.Contains("sudo tdkd-broker vault accept-rollback --service", refused.Message);
+        Assert.Contains(ServicePlatform.AdministratorCommand("vault accept-rollback --service"), refused.Message);
     }
 
     [Fact]
@@ -173,7 +178,7 @@ public sealed class ServiceFlowTests : IAsyncDisposable
     {
         var refused = await Assert.ThrowsAsync<VaultException>(_world.StartAsync);
 
-        Assert.Contains("sudo tdkd-broker provision", refused.Message);
+        Assert.Contains(ServicePlatform.AdministratorCommand("provision"), refused.Message);
     }
 
     [Fact]
@@ -202,7 +207,8 @@ public sealed class ServiceFlowTests : IAsyncDisposable
 
         public Action? Stop { get; private set; }
 
-        public string SocketPath => Path.Combine(Paths.RuntimeDirectory, "broker.sock");
+        public string Address { get; } =
+            OperatingSystem.IsWindows() ? $"tdkd-test-{Guid.NewGuid():N}" : Path.Combine(directory, "run", "broker.sock");
 
         public ServicePaths Paths { get; } = new(
             Path.Combine(directory, "settings"), Path.Combine(directory, "data"), Path.Combine(directory, "run"));
@@ -221,8 +227,15 @@ public sealed class ServiceFlowTests : IAsyncDisposable
             }
         }
 
-        public IBrokerListener Listen() =>
-            new UnixSocketListener(BrokerSocket.Bind(SocketPath), SocketPath, account => AdmitsThisUser && account == SocketPeer.OwnAccount);
+        public IBrokerListener Listen() => OperatingSystem.IsWindows() ? ListenOnPipe() : ListenOnSocket();
+
+        [SupportedOSPlatform("windows")]
+        private PipeListener ListenOnPipe() => PipeListener.Claim(
+            Address, [AdmitsThisUser ? BrokerPipe.OwnAccount : new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null)]);
+
+        [UnsupportedOSPlatform("windows")]
+        private UnixSocketListener ListenOnSocket() =>
+            new(BrokerSocket.Bind(Address), Address, account => AdmitsThisUser && account == SocketPeer.OwnAccount);
 
         public void ReportServing(Action stop)
         {
@@ -279,7 +292,7 @@ public sealed class ServiceFlowTests : IAsyncDisposable
                 throw new InvalidOperationException("The service ended without serving");
             }
 
-            var broker = new RunningTestBroker(await serving.Task, run, new ScriptedTerminal(), Runtime.SocketPath);
+            var broker = new RunningTestBroker(await serving.Task, run, new ScriptedTerminal(), Runtime.Address);
             _running.Add(broker);
             return broker;
         }
