@@ -1,6 +1,6 @@
-name: spike-macos-service
+name: spike-macos-probe
 
-# Tries the macOS service on one architecture. This file exists only on its own branch and never reaches main.
+# This file exists only on its own branch and never reaches main.
 on:
   push:
     branches: [feat/macos-broker]
@@ -9,12 +9,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: spike-macos-service
+  group: spike-macos-probe
   cancel-in-progress: true
 
 jobs:
   probe:
-    runs-on: macos-26-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     defaults:
       run:
@@ -24,34 +28,4 @@ jobs:
         with:
           persist-credentials: false
       - run: eng/ci/create-standard-user.sh
-      - run: bash spike/launchctl-probe.sh
-  service:
-    runs-on: macos-26-intel
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-      - run: eng/ci/publish.sh osx-x64
-      - name: Unit tests of the touched parts
-        if: ${{ !cancelled() }}
-        run: |
-          dotnet test tests/Tdkd.Broker.Tests --filter 'FullyQualifiedName~MacOS' --logger 'console;verbosity=normal'
-      - name: Install script for a user
-        if: ${{ !cancelled() }}
-        env:
-          TDKD_BIN_DIR: artifacts/osx-x64
-        run: dotnet test tests/Tdkd.E2E.Tests --filter 'FullyQualifiedName~ShellInstallScript' --logger 'console;verbosity=normal'
-      - if: ${{ !cancelled() }}
-        run: eng/ci/create-standard-user.sh
-      - name: Service
-        if: ${{ !cancelled() }}
-        env:
-          TDKD_BIN_DIR: artifacts/osx-x64
-        run: eng/ci/security-macos-service.sh
+      - run: bash spike/launchctl-probe2.sh
