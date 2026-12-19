@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
@@ -19,7 +20,22 @@ public enum MemoryOutcome
 /// <param name="ErrorMode">What Windows does when the process crashes, or null when it does not tell.</param>
 public sealed record ProcessAccess(
     IReadOnlyList<string> ProcessRights, int Threads, IReadOnlyList<string> ThreadRights, IReadOnlyList<string> TokenRights,
-    MemoryOutcome Memory, uint? ErrorMode);
+    MemoryOutcome Memory, uint? ErrorMode)
+{
+    /// <summary>The account that tried, and whether it had the rights of an administrator.</summary>
+    public ProbingUser User { get; init; } = ProbingUser.Current;
+
+    public bool IsRefused =>
+        (ProcessRights.Count, ThreadRights.Count, TokenRights.Count, Memory) == (0, 0, 0, MemoryOutcome.Refused);
+}
+
+public sealed record ProbingUser(string Name, bool IsElevated)
+{
+    public static ProbingUser Current => new(Environment.UserName, Environment.IsPrivilegedProcess);
+}
+
+/// <summary>Whom Windows takes a process for, and what that account may do besides using files.</summary>
+public sealed record ProcessIdentity(string Account, IReadOnlyList<string> Privileges);
 
 /// <summary>Tries to open a process, its threads and its token with every right that leads to the memory of the process.</summary>
 [SupportedOSPlatform("windows")]
@@ -84,6 +100,61 @@ public static unsafe class ProcessProbe
             ReadErrorMode(id));
     }
 
+    /// <summary>
+    /// The same without the right of an administrator to debug other programs. .NET turns that right on when it first looks for
+    /// processes, so it is turned off after that and stays off.
+    /// </summary>
+    public static ProcessAccess OpenWithoutDebugRight(int processId, SentinelKey secret)
+    {
+        Array.ForEach(Process.GetProcesses(), process => process.Dispose());
+        Process.LeaveDebugMode();
+        return Open(processId, secret);
+    }
+
+    /// <summary>Asks for the token of a process, which needs an administrator when the process belongs to somebody else.</summary>
+    public static ProcessIdentity IdentityOf(int processId)
+    {
+        const uint query = 0x8; // TOKEN_QUERY
+        const int user = 1; // TokenUser
+        const int privileges = 3; // TokenPrivileges
+        Process.EnterDebugMode();
+        using var process = OpenWithLimitedRights((uint)processId);
+        WindowsCalls.Require(WindowsCalls.OpenProcessToken(process, query, out var token));
+        using (token)
+        {
+            var names = new List<string>();
+            var name = stackalloc char[64];
+            fixed (byte* list = Read(token, privileges))
+            {
+                // A count, and then for each privilege its number in eight bytes and its state in four.
+                for (var index = 0; index < *(uint*)list; index++)
+                {
+                    var entry = list + sizeof(uint) + (index * 12);
+                    var length = 64u;
+                    WindowsCalls.Require(WindowsCalls.LookupPrivilegeNameW(null, *(long*)entry, name, ref length));
+                    names.Add(new string(name));
+                }
+            }
+
+            fixed (byte* account = Read(token, user))
+            {
+                return new ProcessIdentity(new SecurityIdentifier(*(nint*)account).Value, names);
+            }
+        }
+    }
+
+    private static byte[] Read(SafeAccessTokenHandle token, int kind)
+    {
+        _ = WindowsCalls.GetTokenInformation(token, kind, null, 0, out var size);
+        var content = new byte[size];
+        fixed (byte* pointer = content)
+        {
+            WindowsCalls.Require(WindowsCalls.GetTokenInformation(token, kind, pointer, size, out _));
+        }
+
+        return content;
+    }
+
     /// <summary>Asks Windows to write the whole memory of a process to a file, as crash reporters and the task manager do.</summary>
     /// <returns>False when Windows does not open the process for that.</returns>
     public static bool TryDump(int processId, string path)
@@ -112,13 +183,17 @@ public static unsafe class ProcessProbe
 
     private static bool CanOpenToken(uint mask, uint processId)
     {
-        using var process = OpenWithLimitedRights(processId);
+        using var process = WindowsCalls.OpenProcess(QueryLimitedInformation, 0, processId);
+        if (process.IsInvalid)
+        {
+            return false;
+        }
+
         var isGranted = WindowsCalls.OpenProcessToken(process, mask, out var token) != 0;
         token.Dispose();
         return isGranted;
     }
 
-    /// <summary>The probe has to be able to ask at all; otherwise a refusal would only show that the process is gone.</summary>
     private static SafeProcessHandle OpenWithLimitedRights(uint processId)
     {
         var process = WindowsCalls.OpenProcess(QueryLimitedInformation, 0, processId);
@@ -146,8 +221,8 @@ public static unsafe class ProcessProbe
     private static uint? ReadErrorMode(uint processId)
     {
         const int defaultHardErrorMode = 12; // ProcessDefaultHardErrorMode
-        using var process = OpenWithLimitedRights(processId);
-        return WindowsCalls.NtQueryInformationProcess(process, defaultHardErrorMode, out var mode, sizeof(uint), 0) == 0
+        using var process = WindowsCalls.OpenProcess(QueryLimitedInformation, 0, processId);
+        return !process.IsInvalid && WindowsCalls.NtQueryInformationProcess(process, defaultHardErrorMode, out var mode, sizeof(uint), 0) == 0
             ? mode
             : null;
     }

@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Tdkd.Broker.Terminal;
 using Tdkd.TestSupport.Memory;
 using Tdkd.TestSupport.Sockets;
@@ -22,6 +24,9 @@ internal static class HelperProgram
     public const string SendBearer = "send-bearer";
     public const string Listen = "listen";
     public const string ProbeDaemon = "probe-daemon";
+    public const string ProbeProcess = "probe-process";
+    public const string ProbeWithoutDebugRight = "probe-without-debug-right";
+    public const string SendRequest = "send-request";
 
     /// <summary>The assembly of this program next to the running test, to be started with <see cref="DotnetHost"/>.</summary>
     public static string AssemblyFile { get; } = Path.Combine(AppContext.BaseDirectory, "Tdkd.TestSupport.dll");
@@ -38,8 +43,47 @@ internal static class HelperProgram
         [SendBearer, var address, var tokenFile] => DefaultHttpClient.Send(address, tokenFile),
         [Listen, var socketPath, var recordFile] => RecordingListener.RunUntilInputEnds(socketPath, recordFile),
         [ProbeDaemon, var optionsFile] => DaemonProbeProgram.Run(optionsFile),
+        [ProbeProcess, var process] when OperatingSystem.IsWindows() => RunProbe(process, ProcessProbe.Open),
+        [ProbeWithoutDebugRight, var process] when OperatingSystem.IsWindows() =>
+            RunProbe(process, ProcessProbe.OpenWithoutDebugRight),
+        [SendRequest, var address, var method, var path, .. var headers] => RunSendRequest(address, method, path, headers),
         _ => 2,
     };
+
+    /// <summary>Opens a process as the user who runs this, looks for the secret from standard input, and prints the result.</summary>
+    [SupportedOSPlatform("windows")]
+    private static int RunProbe(string process, Func<int, SentinelKey, ProcessAccess> open)
+    {
+        var secret = SentinelKey.FromText(Console.In.ReadToEnd().Trim());
+        Console.WriteLine(JsonSerializer.Serialize(open(int.Parse(process, CultureInfo.InvariantCulture), secret)));
+        return 0;
+    }
+
+    /// <summary>Sends one request to the address of a broker and prints the status, the headers and the body of the answer.</summary>
+    /// <param name="headers">Names and values by turns.</param>
+    private static int RunSendRequest(string address, string method, string path, string[] headers)
+    {
+        using var client = LocalAddress.CreateClient(address);
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        foreach (var header in headers.Chunk(2))
+        {
+            request.Headers.TryAddWithoutValidation(header[0], header[1]);
+        }
+
+        try
+        {
+            using var response = client.Send(request);
+            Console.WriteLine((int)response.StatusCode);
+            Console.WriteLine(response.Headers);
+            Console.WriteLine(response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+            return 0;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine(exception.GetBaseException().Message);
+            return 1;
+        }
+    }
 
     /// <summary>Reads a secret with the broker's prompt and prints only its SHA-256, so a test can check what arrived.</summary>
     private static int RunReadSecret()
