@@ -1,0 +1,56 @@
+name: ci-macos
+
+# Builds one macOS platform and tests the built programs on it, all in one job: these machines are scarce, so every further job
+# may wait for a long time. ci.yml calls it once for each architecture. It reads no secret; see ci.yml.
+on:
+  workflow_call:
+    inputs:
+      platform:
+        type: string
+        required: true
+      runner:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      TDKD_BIN_DIR: artifacts/${{ inputs.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Build and run the unit tests
+        run: eng/ci/unit-test.sh
+      # From here on, a step that fails does not hold back the next one, so one run shows everything that is wrong.
+      - name: Publish the native programs
+        id: publish
+        if: ${{ !cancelled() }}
+        run: eng/ci/publish.sh "${{ inputs.platform }}"
+      - name: Run the end-to-end tests on the native programs
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        run: eng/ci/e2e-test.sh "${{ inputs.platform }}"
+      - name: Exchange vault files with age
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        run: eng/ci/age-interop-macos.sh
+      - name: Install from a local server
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        run: eng/ci/install-smoke.sh
+      # Last, because the security tests change what programs on this machine may do.
+      - name: Create a user without administrator rights
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        run: eng/ci/create-standard-user.sh
+      - name: Run the security tests
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        run: eng/ci/security-macos.sh

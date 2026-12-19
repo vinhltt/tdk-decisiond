@@ -60,6 +60,7 @@ public sealed class UserTerminalTests : IDisposable
     [InlineData("a b\tc \n", "a b\tc ")]
     [InlineData("pässwörd\n", "pässwörd")]
     [InlineData("typo\u007f\u007fed\n", "tyed")]
+    [InlineData("first\nsecond\nthird\n", "first")] // a pasted text of several lines
     public async Task The_secret_is_the_typed_line_without_its_end(string typed, string expected)
     {
         var result = await RunHelperAsync([PtyStep.TypeText(Prompt, typed)]);
@@ -68,12 +69,28 @@ public sealed class UserTerminalTests : IDisposable
         Assert.Contains(DigestOf(System.Text.Encoding.UTF8.GetBytes(expected)), result.Screen);
     }
 
-    [Fact]
-    public async Task A_long_secret_arrives_complete()
+    [Theory]
+    [InlineData("wrong\u0015right\n", "right")] // Ctrl-U
+    [InlineData("aü\u007fb\n", "ab")] // a character of two bytes goes as a whole
+    [InlineData("ab\u0004\u0004", "ab")] // Ctrl-D twice ends a line that is not empty
+    [InlineData("a\u001ab\n", "ab")] // Ctrl-Z
+    public async Task The_keys_of_a_unix_terminal_edit_the_secret(string typed, string expected)
     {
-        // The longest line that the terminal of the system keeps, less some room for its end.
-        var secret = string.Concat(Enumerable.Range(0, 1000).Select(number => (char)('a' + (number % 26))));
-        secret = OperatingSystem.IsMacOS() ? secret : secret + secret + secret + secret;
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The console of Windows has keys of its own");
+
+        var result = await RunHelperAsync([PtyStep.TypeText(Prompt, typed)]);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains(DigestOf(System.Text.Encoding.UTF8.GetBytes(expected)), result.Screen);
+    }
+
+    [Theory]
+    [InlineData(1023)]
+    [InlineData(1024)] // from here on, the terminal of macOS keeps no line end
+    [InlineData(4000)]
+    public async Task A_long_secret_arrives_complete(int length)
+    {
+        var secret = string.Concat(Enumerable.Range(0, length).Select(number => (char)('a' + (number % 26))));
 
         var result = await RunHelperAsync([PtyStep.TypeText(Prompt, secret + "\n")]);
 
@@ -82,9 +99,10 @@ public sealed class UserTerminalTests : IDisposable
     }
 
     [Theory]
-    [InlineData(4500)] // fits into the kernel's buffer only in part
+    [InlineData(4001)]
+    [InlineData(4500)] // more than the terminal of Linux keeps of a line
     [InlineData(9000)]
-    public async Task A_line_the_kernel_would_cut_off_is_refused(int length)
+    public async Task A_secret_that_is_too_long_is_refused(int length)
     {
         var result = await RunHelperAsync([PtyStep.TypeText(Prompt, new string('a', length) + "\n")]);
 
@@ -107,12 +125,14 @@ public sealed class UserTerminalTests : IDisposable
     [InlineData("\u0003")] // Ctrl-C
     [InlineData("\u001c")] // Ctrl-\
     [InlineData("\u001asample\n")] // Ctrl-Z, which the prompt ignores
-    public async Task Echo_is_back_on_however_the_prompt_ends(string typed)
+    [InlineData("first\nsecond\n")]
+    public async Task The_terminal_is_as_before_however_the_prompt_ends(string typed)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "The mode of a Windows console is compared in a test of its own");
 
         // The shell ignores the signals itself, so it can show the terminal settings after the helper is gone.
-        var script = $"trap : INT QUIT; '{DotnetHost.FileName}' '{Helper}' {ReadSecret}; stty -a";
+        var script = $"trap : INT QUIT; before=$(stty -g); '{DotnetHost.FileName}' '{Helper}' {ReadSecret}; "
+            + "[ \"$before\" = \"$(stty -g)\" ] && echo same settings; stty -a";
 
         var result = await PtyHarness.RunAsync(new PtyCommand("/bin/sh", ["-c", script])
         {
@@ -120,8 +140,29 @@ public sealed class UserTerminalTests : IDisposable
         });
 
         Assert.Equal(0, result.ExitCode);
+        Assert.Contains("same settings", result.Screen);
         Assert.Matches(@"\secho\s", result.Screen);
         Assert.DoesNotMatch(@"\s-echo\s", result.Screen);
+    }
+
+    [Theory]
+    [InlineData(6)]
+    [InlineData(9000)]
+    public async Task What_follows_the_first_line_of_a_pasted_text_reaches_no_other_program(int length)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Needs a Unix shell");
+        var script = $"'{DotnetHost.FileName}' '{Helper}' {ReadSecret}; printf 'Next: '; read -r next; echo \"next=[$next]\"";
+
+        var result = await PtyHarness.RunAsync(new PtyCommand("/bin/sh", ["-c", script])
+        {
+            Steps =
+            [
+                PtyStep.TypeText(Prompt, new string('a', length) + "\nsecond\nthird"),
+                PtyStep.TypeText("Next: ", "typed later\n"),
+            ],
+        });
+
+        Assert.Contains("next=[typed later]", result.Screen);
     }
 
     [Theory]
