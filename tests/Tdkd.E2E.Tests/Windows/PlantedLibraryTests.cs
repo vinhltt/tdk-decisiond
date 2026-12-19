@@ -24,10 +24,11 @@ public sealed class PlantedLibraryTests : IDisposable
     /// </summary>
     private static readonly string[] Libraries =
     [
-        "kernel32", "ntdll", "ucrtbase", "advapi32", "bcrypt", "bcryptprimitives", "crypt32", "cryptbase", "cryptsp", "dbghelp", "dnsapi",
-        "gpapi", "iphlpapi", "kernel.appcore", "msasn1", "msvcrt", "mswsock", "ncrypt", "ncryptsslp", "normaliz", "nsi", "ntasn1", "ole32", "oleaut32",
-        "powrprof", "profapi", "rsaenh", "schannel", "secur32", "shell32", "sspicli", "umpdc", "user32", "userenv", "version",
-        "winhttp", "winmm", "wintrust", "winnsi", "wldp", "ws2_32",
+        "kernel32", "ntdll", "ucrtbase", "advapi32", "bcrypt", "bcryptprimitives", "crypt32", "cryptbase", "cryptsp", "dbghelp",
+        "dnsapi", "gpapi", "httpapi", "iphlpapi", "kernel.appcore", "msasn1", "msvcrt", "mswsock", "ncrypt", "ncryptsslp",
+        "normaliz", "nsi", "ntasn1", "ole32", "oleaut32", "powrprof", "profapi", "rsaenh", "schannel", "secur32", "shell32",
+        "sspicli", "umpdc", "user32", "userenv", "version", "websocket", "wevtapi", "winhttp", "winmm", "wintrust", "winnsi",
+        "wldp", "ws2_32", "xolehlp",
     ];
 
     private readonly TemporaryDirectory _folder = new();
@@ -73,21 +74,20 @@ public sealed class PlantedLibraryTests : IDisposable
     private async Task<(IReadOnlyList<string> Planted, IReadOnlyList<string> All)> LoadedByDaemonAsync(
         string released, IReadOnlyList<string> libraries)
     {
-        Empty();
         var program = CopyOf(released);
         using var authority = new TestCertificateAuthority();
         await using var upstream = await FakeUpstream.StartAsync(authority.IssueServerCertificate());
         upstream.Respond = _ => SystemOne.Noul();
         await using var user = new BrokerSandbox(program);
         var key = await user.SetUpWithEndpointAsync(upstream.Origin, user.FileWith(authority.CertificatePem));
-        Plant(libraries);
+        PlantNextTo(program, libraries);
 
         var daemon = await user.UnlockAsync();
         Assert.Equal(ExitCodes.Success, (await user.AskAsync()).ExitCode);
         Assert.Equal($"Bearer {key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
 
         var all = released == PublishedBinaries.Broker ? [] : LibrariesOf(daemon);
-        return (FindLoaded(), all);
+        return (FindLoaded(program), all);
     }
 
     private static IReadOnlyList<string> LibrariesOf(int processId)
@@ -106,14 +106,14 @@ public sealed class PlantedLibraryTests : IDisposable
         var program = CopyOf(released);
         await using var user = new BrokerSandbox(program, neverUnlocks: true);
         await user.SetUpWithEndpointAsync("http://127.0.0.1:9");
-        Plant(Libraries);
+        PlantNextTo(program, Libraries);
 
         IReadOnlyList<string> loaded = [];
         await user.RunVaultCommandAsync(
             ["key", "compare", BrokerSandbox.Endpoint, "--profile", BrokerSandbox.Profile],
             PtyStep.TypeFromScreen("(not shown while you type): ", _ =>
             {
-                loaded = FindLoaded();
+                loaded = FindLoaded(program);
                 return "sample\n";
             }));
         return loaded;
@@ -122,50 +122,44 @@ public sealed class PlantedLibraryTests : IDisposable
     private async Task<IReadOnlyList<string>> LoadedByClientAsync(string released)
     {
         var program = CopyOf(released);
-        Plant(Libraries);
+        PlantNextTo(program, Libraries);
         await using var user = new BrokerSandbox(neverUnlocks: true);
         await using var server = new PipeServer(BrokerAddress.ForUser(UserEnvironment.Current).Location);
 
         var asking = user.RunAsync(program, "is", "--question", "Is this a sample?");
         await server.FirstBytes.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
-        var loaded = FindLoaded();
+        var loaded = FindLoaded(program);
         server.HangUp();
         await asking;
         return loaded;
     }
 
+    /// <summary>Puts the program into a folder of its own, because Windows keeps files in use for a moment after a program ended.</summary>
     private string CopyOf(string program)
     {
-        var copy = _folder.PathOf(Path.GetFileName(program));
+        var folder = Directory.CreateDirectory(_folder.PathOf(Guid.NewGuid().ToString("N"))).FullName;
+        var copy = Path.Combine(folder, Path.GetFileName(program));
         File.Copy(program, copy);
         return copy;
     }
 
-    private void Empty()
-    {
-        foreach (var file in Directory.GetFiles(_folder.Root))
-        {
-            File.Delete(file);
-        }
-    }
-
-    private void Plant(IReadOnlyList<string> libraries)
+    private static void PlantNextTo(string program, IReadOnlyList<string> libraries)
     {
         foreach (var library in libraries)
         {
             var original = Path.Combine(Environment.SystemDirectory, $"{library}.dll");
             if (File.Exists(original))
             {
-                File.Copy(original, _folder.PathOf($"{library}.dll"));
+                File.Copy(original, Path.Combine(Path.GetDirectoryName(program)!, $"{library}.dll"));
             }
         }
     }
 
     /// <summary>Windows refuses to delete a library that a process uses, so whatever is left after the attempt was loaded.</summary>
-    private IReadOnlyList<string> FindLoaded()
+    private static IReadOnlyList<string> FindLoaded(string program)
     {
         var loaded = new List<string>();
-        var planted = Directory.GetFiles(_folder.Root, "*.dll");
+        var planted = Directory.GetFiles(Path.GetDirectoryName(program)!, "*.dll");
         Assert.NotEmpty(planted);
         foreach (var library in planted)
         {
