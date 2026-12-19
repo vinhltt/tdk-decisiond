@@ -10,7 +10,6 @@ namespace Tdkd.Broker.Hardening.MacOS;
 /// memory directly: on a machine whose system integrity protection is off, such a program reads the keys. Only the broker
 /// service, which runs under an account of its own, prevents that.
 /// </remarks>
-[SupportedOSPlatform("macos")]
 internal static partial class MacProcess
 {
     private const uint ReadStatus = 0; // CS_OPS_STATUS
@@ -21,6 +20,7 @@ internal static partial class MacProcess
     private const uint WasDebugged = 0x10000000; // CS_DEBUGGED, after which the kernel checks no page any more
 
     /// <summary>False as well when the kernel refused to answer.</summary>
+    [SupportedOSPlatform("macos")]
     public static bool HasStrictSignature =>
         csops(Environment.ProcessId, ReadStatus, out var flags, sizeof(uint)) == 0 && IsStrict(flags);
 
@@ -28,6 +28,7 @@ internal static partial class MacProcess
         (flags & (HardenedRuntime | RefusesForeignLibraries | AllowsDebuggers | WasDebugged))
             == (HardenedRuntime | RefusesForeignLibraries);
 
+    [SupportedOSPlatform("macos")]
     [LibraryImport("libc")]
     private static partial int csops(int process, uint operation, out uint result, nuint size);
 }
