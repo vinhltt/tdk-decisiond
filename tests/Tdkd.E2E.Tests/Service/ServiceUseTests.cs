@@ -4,7 +4,7 @@ using Tdkd.E2E.Tests.Support;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Upstream;
 
-namespace Tdkd.E2E.Tests.LinuxService;
+namespace Tdkd.E2E.Tests.Service;
 
 /// <summary>What the service does for the users on its list, and for everybody else.</summary>
 [Collection(ServiceTests.Name)]
@@ -32,7 +32,7 @@ public class ServiceUseTests
     }
 
     [Fact]
-    public async Task The_restrictions_of_the_unit_leave_room_for_a_request_over_TLS()
+    public async Task The_restrictions_of_the_service_leave_room_for_a_request_over_TLS()
     {
         using var authority = new TestCertificateAuthority();
         await using var upstream = await FakeUpstream.StartAsync(authority.IssueServerCertificate());
@@ -44,7 +44,7 @@ public class ServiceUseTests
 
         var answer = await machine.AskAsync();
 
-        Assert.True(answer.ExitCode == ExitCodes.Success, answer.StandardError + await machine.JournalAsync());
+        Assert.True(answer.ExitCode == ExitCodes.Success, answer.StandardError + await machine.LogAsync());
         Assert.Equal(key.Value, Assert.Single(upstream.Requests).Headers["x-api-key"]);
         Assert.Equal(process, await machine.ProcessIdAsync());
     }
@@ -78,7 +78,7 @@ public class ServiceUseTests
 
         var locked = await machine.RunAsAgentAsync([.. CurlCommand("POST", BrokerProtocol.LockPath), "--include"]);
         var killed = await machine.RunAsAgentAsync("kill", $"{process}");
-        var stopped = await machine.RunAsAgentAsync("systemctl", "--no-ask-password", "stop", ServiceMachine.Unit);
+        var stopped = await machine.RunAsAgentAsync(ServiceMachine.Host.StopCommand);
 
         Assert.Contains(BrokerErrorCodes.LockNotAllowed, locked.StandardOutput);
         Assert.NotEqual(0, killed.ExitCode);
@@ -100,7 +100,7 @@ public class ServiceUseTests
         ]);
 
         Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
-        await machine.RequireRootAsync("systemctl", "restart", ServiceMachine.Unit);
+        Assert.True(await ServiceMachine.Host.RestartAsync(machine));
         Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
         Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
 
@@ -109,7 +109,7 @@ public class ServiceUseTests
         await machine.WaitUntilAsync(
             async () => await machine.ProcessIdAsync() is not 0 and var next && next != process
                 && await machine.ExistsAsync(ServiceMachine.Socket),
-            "The restart by systemd");
+            "The restart after a crash");
 
         Assert.Equal(ExitCodes.BudgetExhausted, (await machine.AskAsync()).ExitCode);
         Assert.Equal(3, upstream.Requests.Count);
@@ -121,20 +121,20 @@ public class ServiceUseTests
         await using var upstream = await SystemOne.StartAsync();
         var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
         await using var cleanup = machine;
-        const string budget = $"{ServiceMachine.Data}/budget.json";
+        var budget = $"{ServiceMachine.Host.Data}/budget.json";
 
-        await machine.RequireRootAsync("truncate", "--size=5", budget);
-        var restart = await machine.RunAsRootAsync("systemctl", "restart", ServiceMachine.Unit);
+        await machine.RequireRootAsync("sh", "-c", $"printf '{{\"' > '{budget}'");
+        var restarted = await ServiceMachine.Host.RestartAsync(machine);
         var refused = await machine.AskAsync();
         var status = await machine.RunAsAgentAsync(ServiceMachine.Broker, "service", "status");
-        var journal = await machine.JournalAsync();
+        var log = await machine.LogAsync();
         await machine.RequireRootAsync("rm", budget);
         await machine.RequireBrokerAsync(["service", "install"]);
 
-        Assert.NotEqual(0, restart.ExitCode);
+        Assert.False(restarted);
         Assert.Equal(ExitCodes.BrokerLocked, refused.ExitCode);
         Assert.Matches(@"Running:\s+no, it failed", status.StandardOutput);
-        Assert.Contains($"{budget} is damaged", journal);
+        Assert.Contains($"{budget} is damaged", log);
         Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
     }
 

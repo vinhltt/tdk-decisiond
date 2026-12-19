@@ -30,7 +30,7 @@ dotnet build tests/Tdkd.E2E.Tests -warnaserror
 
 log="$(mktemp)"
 TDKD_SERVICE_TESTS=1 TDKD_REQUIRE_SECURITY_TOOLS=1 dotnet test tests/Tdkd.E2E.Tests --no-build \
-  --filter "FullyQualifiedName~.LinuxService." --logger 'console;verbosity=normal' \
+  --filter "FullyQualifiedName~.Service.&OnlyOn!=macOS" --logger 'console;verbosity=normal' \
   --blame-hang-timeout 5m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true | tee "$log"
 
 # A test that did not run proves nothing, and the run counts as successful all the same.

@@ -1,9 +1,8 @@
-using System.Globalization;
 using Tdkd.E2E.Tests.Support;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Pty;
 
-namespace Tdkd.E2E.Tests.LinuxService;
+namespace Tdkd.E2E.Tests.Service;
 
 /// <summary>The service exists once on a machine, so its tests run one after another.</summary>
 [CollectionDefinition(Name, DisableParallelization = true)]
@@ -24,18 +23,8 @@ internal sealed class ServiceMachine : IAsyncDisposable
 {
     public const string Profile = BrokerSandbox.Profile;
     public const string Endpoint = BrokerSandbox.Endpoint;
-    public const string Unit = "tdkd-broker.service";
-    public const string UnitFile = $"/etc/systemd/system/{Unit}";
-    public const string Account = "_tdkd";
-    public const string Data = "/var/lib/tdkd";
-    public const string Settings = "/etc/tdkd";
-    public const string Runtime = "/run/tdkd";
-    public const string Socket = $"{Runtime}/broker.sock";
-    public const string Credential = $"/run/credentials/{Unit}/identity";
-    public const string Broker = $"{Programs}/tdkd-broker";
-    public const string Client = $"{Programs}/tdkd";
 
-    private const string Programs = "/usr/local/bin";
+    private const string AuthorityFile = "ca.pem";
     private const string ConsentVariable = "TDKD_SERVICE_TESTS";
 
     private readonly TemporaryDirectory _directory = new();
@@ -43,6 +32,16 @@ internal sealed class ServiceMachine : IAsyncDisposable
     private readonly List<string> _sharedFolders = [];
 
     private ServiceMachine(string agent) => Agent = agent;
+
+    public static ServiceHost Host { get; } = OperatingSystem.IsMacOS() ? new LaunchdHost() : new SystemdHost();
+
+    public static string Broker => $"{Host.Programs}/tdkd-broker";
+
+    public static string Client => $"{Host.Programs}/tdkd";
+
+    public static string Socket => $"{Host.Runtime}/broker.sock";
+
+    public static string AllowedUsers => $"{Host.Settings}/allowed-users";
 
     /// <summary>A user without administrator rights, who may use the service.</summary>
     public string Agent { get; }
@@ -60,8 +59,9 @@ internal sealed class ServiceMachine : IAsyncDisposable
         Assert.False(string.IsNullOrEmpty(agent), "TDKD_STANDARD_USER names no user");
         var machine = new ServiceMachine(agent!);
         await machine.RemoveEverythingAsync();
+        await machine.RequireRootAsync("mkdir", "-p", Host.Programs);
         await machine.RequireRootAsync(
-            "install", "--mode=0755", "--owner=root", "--group=root", PublishedBinaries.Broker, PublishedBinaries.Client, Programs);
+            "install", "-m", "0755", "-o", "0", "-g", "0", PublishedBinaries.Broker, PublishedBinaries.Client, Host.Programs);
         return machine;
     }
 
@@ -102,7 +102,7 @@ internal sealed class ServiceMachine : IAsyncDisposable
         string[] trust = [];
         if (certificateAuthority is not null)
         {
-            trust = ["--ca-file", _directory.PathOf("ca.pem")];
+            trust = ["--ca-file", _directory.PathOf(AuthorityFile)];
             await File.WriteAllTextAsync(trust[1], certificateAuthority, TestContext.Current.CancellationToken);
         }
 
@@ -135,7 +135,8 @@ internal sealed class ServiceMachine : IAsyncDisposable
     {
         var result = await RunBrokerAsync(arguments, steps);
         Assert.True(
-            result.ExitCode == 0, $"{string.Join(' ', arguments)}: exit code {result.ExitCode}\n{result.Screen}\n{await JournalAsync()}");
+            result.ExitCode == 0,
+            $"{string.Join(' ', arguments)}: exit code {result.ExitCode}\n{result.Screen}\n{await DescribeAsync()}");
         return result;
     }
 
@@ -167,28 +168,18 @@ internal sealed class ServiceMachine : IAsyncDisposable
         return result.StandardOutput;
     }
 
-    /// <summary>
-    /// Says whether this machine can encrypt a credential, without asking the program under test. Where it can, the service
-    /// has to keep its identity encrypted.
-    /// </summary>
-    public async Task<bool> CanEncryptAsync() =>
-        (await RunAsRootAsync("sh", "-c", "echo sample | systemd-creds encrypt --name=sample - - | systemd-creds decrypt --name=sample - -"))
-            .StandardOutput.Trim() == "sample";
-
     /// <summary>The agent asks one yes or no question through the service.</summary>
     public Task<ProcessResult> AskAsync() => RunAsAgentAsync(
         Client, "is", "--question", "Is this a sample?", "--profile", Profile, "--provider", Endpoint);
 
-    public async Task<int> ProcessIdAsync() => int.Parse(
-        await RequireRootAsync("systemctl", "show", Unit, "--property=MainPID", "--value"), CultureInfo.InvariantCulture);
+    /// <returns>Zero when the service does not serve.</returns>
+    public Task<int> ProcessIdAsync() => Host.ProcessIdAsync(this);
 
-    public async Task<string> JournalAsync() =>
-        (await RunAsRootAsync("journalctl", "--unit", Unit, "--no-pager", "--output=cat")).StandardOutput;
+    /// <summary>What the service printed.</summary>
+    public Task<string> LogAsync() => Host.LogAsync(this);
 
-    /// <summary>Owner, group, mode and path of everything below a folder.</summary>
-    public async Task<IReadOnlyList<string>> FilesBelowAsync(string folder) =>
-        (await RequireRootAsync("find", folder, "-printf", "%u:%g %m %p\\n"))
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    /// <inheritdoc cref="ServiceHost.FilesBelowAsync"/>
+    public Task<IReadOnlyList<string>> FilesBelowAsync(string path) => Host.FilesBelowAsync(this, path);
 
     public async Task<bool> ExistsAsync(string path) => (await RunAsRootAsync("test", "-e", path)).ExitCode == 0;
 
@@ -204,13 +195,13 @@ internal sealed class ServiceMachine : IAsyncDisposable
             await Task.Delay(200, TestContext.Current.CancellationToken);
         }
 
-        Assert.Fail($"{expectation} did not happen in time\n{await JournalAsync()}");
+        Assert.Fail($"{expectation} did not happen in time\n{await DescribeAsync()}");
     }
 
     /// <summary>A folder that every user of the machine may write to.</summary>
     public string SharedFolder()
     {
-        var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"tdkd-shared-{Guid.NewGuid():N}")).FullName;
+        var folder = Directory.CreateDirectory(Path.Combine(CommonTemp, $"tdkd-shared-{Guid.NewGuid():N}")).FullName;
         if (!OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(folder, (UnixFileMode)0b111_111_111);
@@ -243,6 +234,11 @@ internal sealed class ServiceMachine : IAsyncDisposable
         },
     };
 
+    /// <summary>On macOS every user has a folder for temporary files that is closed to the others.</summary>
+    private static string CommonTemp => OperatingSystem.IsMacOS() ? "/private/tmp" : Path.GetTempPath();
+
+    private async Task<string> DescribeAsync() => $"{await LogAsync()}\n{await Host.DescribeAsync(this)}";
+
     private string FileWith(SentinelKey secret) => secret.WriteTo(_directory);
 
     private ProcessResult Remember(ProcessResult result)
@@ -253,13 +249,6 @@ internal sealed class ServiceMachine : IAsyncDisposable
     }
 
     /// <summary>Does not use the program under test, so that one failure does not spoil the tests after it.</summary>
-    private Task RemoveEverythingAsync() => RequireRootAsync(
-        "sh", "-c",
-        $"""
-        systemctl disable --now {Unit} 2>/dev/null
-        rm -rf {UnitFile} {UnitFile}.d {Settings} {Data} {Runtime} {Broker} {Client}
-        systemctl daemon-reload
-        systemctl reset-failed {Unit} 2>/dev/null
-        ! id {Account} >/dev/null 2>&1 || userdel {Account}
-        """);
+    private Task RemoveEverythingAsync() =>
+        RequireRootAsync("sh", "-c", $"rm -f {Broker} {Client}\n{Host.RemovalScript}");
 }
