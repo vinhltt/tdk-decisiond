@@ -30,8 +30,20 @@ public sealed class GitHubReleasesTests : IDisposable
         Assert.Equal([$"{Releases}/latest"], _handler.Asked);
     }
 
+    /// <summary>Before the first release, GitHub redirects to the list of releases, which is then empty.</summary>
+    [Fact]
+    public async Task Without_any_release_it_says_so()
+    {
+        _handler.Redirects[$"{Releases}/latest"] = Releases;
+
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => _source.FindLatestAsync(Token));
+        Assert.Equal(
+            (ExitCodes.InvalidUsage, "There is no release yet, so there is nothing to update to. Nothing was changed."),
+            BrokerFailure.Describe(refusal));
+    }
+
     [Theory]
-    [InlineData(Releases)]
+    [InlineData($"{Releases}?page=2")]
     [InlineData($"{Releases}/tag/v1.2.3-beta")]
     [InlineData($"{Releases}/tag/v1.2.3/../../x")]
     [InlineData("https://sample.example/vinhltt/tdk-decisiond/releases/tag/v1.2.3")]

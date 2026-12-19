@@ -15,6 +15,9 @@ public sealed record ProcessOptions
     public string StandardInput { get; init; } = "";
 
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>For a program that needs the login session, such as podman. Never for one that runs the broker or the client.</summary>
+    public bool KeepsLoginSession { get; init; }
 }
 
 /// <summary>Runs a program with piped standard streams and collects what it printed.</summary>
@@ -32,7 +35,7 @@ public static class ProcessRunner
             RedirectStandardError = true,
             WorkingDirectory = options.WorkingDirectory ?? "",
         };
-        Apply(options.Environment, start);
+        Apply(options.Environment, start, options.KeepsLoginSession);
 
         using var process = Process.Start(start)!;
         using var timeout = new CancellationTokenSource(options.Timeout);
@@ -51,12 +54,14 @@ public static class ProcessRunner
         }
     }
 
-    internal static void Apply(IReadOnlyDictionary<string, string?> variables, ProcessStartInfo start)
+    internal static void Apply(IReadOnlyDictionary<string, string?> variables, ProcessStartInfo start, bool keepsLoginSession)
     {
         foreach (var (name, value) in variables)
         {
             start.Environment[name] = value;
         }
+
+        LoginSession.Guard(start, keepsLoginSession);
     }
 
     private static async Task WriteInputAsync(Process process, string input, CancellationToken cancellationToken)

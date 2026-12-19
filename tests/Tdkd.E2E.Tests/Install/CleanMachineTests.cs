@@ -87,5 +87,5 @@ public sealed class CleanMachineTests : IAsyncLifetime
             "run", "--rm", "--network", "host", "--env", $"TDKD_INSTALL_BASE_URL={_server.BaseUrl}",
             "--volume", $"{_directory.Root}:/script:ro", image, "sh", "-c", commands,
         ],
-        new ProcessOptions { Timeout = TimeSpan.FromMinutes(8) });
+        new ProcessOptions { Timeout = TimeSpan.FromMinutes(8), KeepsLoginSession = true });
 }
