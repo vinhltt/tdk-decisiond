@@ -1,0 +1,13 @@
+tdkd-broker contains the "long" word list of the Electronic Frontier Foundation (EFF) and uses it to generate passphrases.
+
+  Title:    EFF's long word list for random passphrases (eff_large_wordlist.txt)
+  Author:   Electronic Frontier Foundation
+  Source:   https://www.eff.org/files/2016/07/18/eff_large_wordlist.txt
+  Article:  "EFF's New Wordlists for Random Passphrases", Joseph Bonneau, 2016-07-19,
+            https://www.eff.org/deeplinks/2016/07/new-wordlists-random-passphrases
+  License:  Creative Commons Attribution 4.0 International (CC BY 4.0),
+            https://creativecommons.org/licenses/by/4.0/legalcode, as stated at https://www.eff.org/copyright
+  Changes:  none; the programs contain an unchanged copy
+  SHA-256:  addd35536511597a02fa0a9ff1e5284677b8883b83e986e43f15a3db996b903e
+
+The list comes without any warranty; section 5 of the license has the disclaimer. The EFF does not endorse this software.
