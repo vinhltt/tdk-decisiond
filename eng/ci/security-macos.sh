@@ -65,7 +65,7 @@ settings=(
 run_tests() {
   local log="$copy/$1.log" filter="$2"
   shift 2
-  "$@" "${settings[@]}" /bin/sh -c 'ulimit -S -c unlimited && exec "$@"' sh "$copy/dotnet/dotnet" test "$copy/tests/Tdkd.E2E.Tests.dll" --filter "$filter" \
+  "$@" "${settings[@]}" "$copy/dotnet/dotnet" test "$copy/tests/Tdkd.E2E.Tests.dll" --filter "$filter" \
     --logger 'console;verbosity=normal' --results-directory "$copy/results" \
     --blame-hang-timeout 5m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true | tee "$log"
 
@@ -81,7 +81,9 @@ run_tests() {
 elsewhere="FullyQualifiedName!~.Windows.&FullyQualifiedName!~.LinuxService.&OnlyOn!=Linux"
 elsewhere="$elsewhere&FullyQualifiedName!~.Install.&FullyQualifiedName!~.Live.&Category!=AgeInterop"
 
+# "sudo --user" would start the tests with a core limit of 0 that nobody but root can raise, and then no program leaves a dump.
 run_tests standard-user "$elsewhere&Category!=NeedsAdministrator" \
-  sudo --non-interactive --user "$TDKD_STANDARD_USER" env -i \
+  sudo --non-interactive /bin/sh -c 'ulimit -c unlimited && exec "$@"' sh \
+  su "$TDKD_STANDARD_USER" -c 'exec "$0" "$@"' env -i \
   "HOME=/Users/$TDKD_STANDARD_USER" "USER=$TDKD_STANDARD_USER" "LOGNAME=$TDKD_STANDARD_USER" "LANG=en_US.UTF-8"
 run_tests administrator "$elsewhere&Category=NeedsAdministrator" env
