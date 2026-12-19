@@ -34,7 +34,9 @@ You paste the key once. From then on it exists only in the encrypted vault and, 
    ak secrets run --env SAMPLE_OPENAI_KEY=sample-openai -- tdkd-broker unlock --key-env SAMPLE_OPENAI_KEY
    ```
 
-   This example uses AgentKit, where `sample-openai` is the name of the stored secret. AgentKit asks you to approve the release of the secret to this program first. Any other manager that starts a program with a variable works in the same way.
+   This example uses AgentKit, where `sample-openai` is the name of the stored secret. AgentKit asks you to approve the release of the secret to this program first. Another manager that starts a program with a variable works in the same way.
+
+   AgentKit passes only a few variables on, and its help names no option to keep `XDG_RUNTIME_DIR`. On most desktop systems `tdkd` then does not find the broker, so do the next step before you rely on this.
 
 3. Check that the client finds the broker:
 
@@ -42,7 +44,7 @@ You paste the key once. From then on it exists only in the encrypted vault and, 
    tdkd status
    ```
 
-   If it says that the broker is locked, or does not list the new key, although unlock worked, your secret manager probably did not pass `XDG_RUNTIME_DIR` on. The broker then listens in another folder than the client expects. Run `env -u XDG_RUNTIME_DIR tdkd status` to find out. If that finds the broker, lock it with `env -u XDG_RUNTIME_DIR tdkd-broker lock`, because a plain `tdkd-broker lock` does not reach it. Then use an option of your secret manager that keeps the variable, or keep this key in the vault.
+   If it says that the broker is locked, or does not list the new key, although unlock worked, your secret manager probably did not pass `XDG_RUNTIME_DIR` on. The broker then listens in another folder than the client expects. Run `env -u XDG_RUNTIME_DIR tdkd status` to find out. If that finds the broker, lock it with `env -u XDG_RUNTIME_DIR tdkd-broker lock`, because a plain `tdkd-broker lock` does not reach it. Then use an option of your secret manager that keeps the variable. If it has none, keep this key in the vault instead.
 
 Without `--key-env`, unlock stops with exit code 64. The option makes you say each time which variables the broker may read; all others are dropped when it starts. Names that control programs, such as `LD_PRELOAD`, `SSL_CERT_FILE` or `HTTPS_PROXY`, are refused.
 
