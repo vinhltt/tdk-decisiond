@@ -174,18 +174,24 @@ public sealed class KeyExposureTests
     [Fact]
     public async Task A_copy_of_the_identity_opens_for_every_user_of_the_machine()
     {
-        const string decrypt = "Add-Type -AssemblyName System.Security; "
-            + "$text = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($env:TEMP + '\\copy'), $null, 'LocalMachine'); "
-            + "[Text.Encoding]::ASCII.GetString($text).StartsWith('AGE-SECRET-KEY-')";
         await using var upstream = await SystemOne.StartAsync();
         var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
         await using var cleanup = machine;
-        var copy = machine.SharedFile(Path.Combine(machine.Agent.Name, "Temp", "copy"));
+        var stored = Path.Combine(ServiceMachine.Data, "identity.dpapi");
+        var copy = machine.SharedFile("copy");
+        File.WriteAllBytes(copy, File.ReadAllBytes(stored));
 
-        File.WriteAllBytes(copy, File.ReadAllBytes(Path.Combine(ServiceMachine.Data, "identity.dpapi")));
-        var opened = await machine.RunAsAgentAsync("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", decrypt);
+        var refused = await OpenAsync(stored);
+        var opened = await OpenAsync(copy);
 
+        Assert.DoesNotContain("True", refused.StandardOutput);
         Assert.True(opened.StandardOutput.Trim() == "True", opened.StandardOutput + opened.StandardError);
+
+        Task<ProcessResult> OpenAsync(string file) => machine.RunAsAgentAsync(
+            "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+            "Add-Type -AssemblyName System.Security; "
+            + $"$text = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes('{file}'), $null, 'LocalMachine'); "
+            + "[Text.Encoding]::ASCII.GetString($text).StartsWith('AGE-SECRET-KEY-')");
     }
 
     private static string Describe(ProcessAccess access) =>

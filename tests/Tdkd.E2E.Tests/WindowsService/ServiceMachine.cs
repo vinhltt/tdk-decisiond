@@ -172,9 +172,11 @@ internal sealed partial class ServiceMachine : IAsyncDisposable
             throw new TimeoutException($"{exception.Message}\n{await DescribeAsync()}", exception);
         }
 
-        Assert.True(
-            result.ExitCode == ExitCodes.Success,
-            $"{string.Join(' ', arguments)}: exit code {result.ExitCode}\n{result.Screen}\n{await DescribeAsync()}");
+        if (result.ExitCode != ExitCodes.Success)
+        {
+            Assert.Fail($"{string.Join(' ', arguments)}: exit code {result.ExitCode}\n{result.Screen}\n{await DescribeAsync()}");
+        }
+
         return result;
     }
 
@@ -198,8 +200,13 @@ internal sealed partial class ServiceMachine : IAsyncDisposable
     public async Task<Squatter> TakePipeAsync(WindowsUser user, string recordFile)
     {
         var process = ProcessRunner.Start(DotnetHost.FileName, [Helper, "listen", Pipe, recordFile], OptionsFor(user));
-        var line = await process.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken);
-        Assert.True(line == "listening", line + await process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken));
+        var line = await process.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken)
+            .AsTask().WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+        if (line != "listening")
+        {
+            Assert.Fail($"Nobody listens: {line}{await process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken)}");
+        }
+
         return new Squatter(process);
     }
 
@@ -245,9 +252,10 @@ internal sealed partial class ServiceMachine : IAsyncDisposable
     public async Task RequireAnswerAsync()
     {
         var answer = await AskAsync();
-        Assert.True(
-            answer.ExitCode == ExitCodes.Success,
-            $"Exit code {answer.ExitCode}\n{answer.StandardOutput}\n{answer.StandardError}\n{await DescribeAsync()}");
+        if (answer.ExitCode != ExitCodes.Success)
+        {
+            Assert.Fail($"Exit code {answer.ExitCode}\n{answer.StandardOutput}\n{answer.StandardError}\n{await DescribeAsync()}");
+        }
     }
 
     /// <summary>Runs a program of Windows as the administrator of the tests.</summary>
@@ -274,7 +282,11 @@ internal sealed partial class ServiceMachine : IAsyncDisposable
         var waiting = Stopwatch.StartNew();
         while (!await condition())
         {
-            Assert.True(waiting.Elapsed < TimeSpan.FromSeconds(45), $"{expectation} did not happen in time\n{await DescribeAsync()}");
+            if (waiting.Elapsed > TimeSpan.FromSeconds(45))
+            {
+                Assert.Fail($"{expectation} did not happen in time\n{await DescribeAsync()}");
+            }
+
             await Task.Delay(200, TestContext.Current.CancellationToken);
         }
     }
