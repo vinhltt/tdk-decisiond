@@ -6,7 +6,8 @@
 # Options go after "sh -s --":
 #
 #   --version X   install version X instead of the newest release
-#   --system      install into /usr/local/bin for the broker service; must run as root, so pipe into "sudo sh -s -- --system"
+#   --system      install into /usr/local/bin for the broker service, or into /opt/tdkd/bin on macOS; must run as root, so pipe
+#                 into "sudo sh -s -- --system"
 #
 # Nothing is installed before the signature of the checksum list, the checksums and the version of both programs were
 # checked. The list names no version, so an old release could be served again under a new number; the programs themselves
@@ -132,11 +133,35 @@ check_system_folder() {
     fail "$1 can be changed by users other than root, who could replace the broker. Nothing was installed."
 }
 
+# Creates the folder for macOS, whose parts may all be new. An access list there can let others in whatever the mode says. The
+# entries that deny something do no harm.
+prepare_mac_system_folder() {
+  for folder in / /opt /opt/tdkd "$install_folder"; do
+    [ -d "$folder" ] || mkdir -m 755 "$folder" || fail "could not create $folder"
+    check_system_folder "$folder"
+    entries="$(/bin/ls -lde "$folder")" || fail "could not examine $folder"
+    case "$entries" in
+      *' allow '*) fail "$folder has an access list that may let other users change it. Nothing was installed." ;;
+    esac
+  done
+}
+
+# Every new terminal window on macOS looks for programs in the folders that these files name.
+add_to_mac_path() {
+  if ! { echo "$install_folder" >/etc/paths.d/tdkd && chmod 644 /etc/paths.d/tdkd; }; then
+    echo "tdkd: /etc/paths.d/tdkd could not be written, so call the programs with their folder: $install_folder" >&2
+  fi
+}
+
 # The programs are started and renamed from inside the install folder: renaming is one step only within a file system, and
 # the folder for temporary files may not allow programs to run.
 install_programs() {
-  mkdir -p "$install_folder" || fail "could not create $install_folder"
-  if [ "$system_install" = yes ]; then check_system_folder "$install_folder"; fi
+  if [ "$mac_system_install" = yes ]; then
+    prepare_mac_system_folder
+  else
+    mkdir -p "$install_folder" || fail "could not create $install_folder"
+    if [ "$system_install" = yes ]; then check_system_folder "$install_folder"; fi
+  fi
   staging_folder="$(mktemp -d "$install_folder/.tdkd-install.XXXXXX")" || fail "you may not write to $install_folder"
   for program in tdkd tdkd-broker; do
     [ ! -d "$install_folder/$program" ] || fail "$install_folder/$program is a folder"
@@ -171,6 +196,11 @@ restore_client() {
 
 print_next_steps() {
   echo "Installed tdkd and tdkd-broker $version in $install_folder."
+  if [ "$mac_system_install" = yes ]; then
+    echo "A new terminal window finds them there."
+    echo "Next, unless the broker service is installed already, run this yourself in a terminal: sudo $install_folder/tdkd-broker service install"
+    return
+  fi
   case ":${PATH:-}:" in
     *":$install_folder:"*) ;;
     *) echo "Add $install_folder to your PATH, for example in ~/.profile: export PATH=\"$install_folder:\$PATH\"" ;;
@@ -199,8 +229,9 @@ main() {
   done
 
   if [ "$system_install" = yes ]; then
-    [ "$(id -u)" -eq 0 ] || fail "--system installs into /usr/local/bin and must run as root; pipe the script into: sudo sh -s -- --system"
     install_folder='/usr/local/bin'
+    if [ "$(uname -s)" = Darwin ]; then install_folder='/opt/tdkd/bin'; fi
+    [ "$(id -u)" -eq 0 ] || fail "--system installs into $install_folder and must run as root; pipe the script into: sudo sh -s -- --system"
   else
     [ -n "${HOME:-}" ] || fail "HOME is not set, so there is no folder to install into"
     install_folder="$HOME/.local/bin"
@@ -208,6 +239,8 @@ main() {
 
   check_tools
   platform="$(find_platform)" || exit 1
+  mac_system_install=no
+  case "$system_install $platform" in "yes osx-"*) mac_system_install=yes ;; esac
 
   protocols='=https'
   base_url="$releases_page"
@@ -233,6 +266,7 @@ main() {
     check_checksum "$program-$platform"
   done
   install_programs
+  if [ "$mac_system_install" = yes ]; then add_to_mac_path; fi
   print_next_steps
 }
 
