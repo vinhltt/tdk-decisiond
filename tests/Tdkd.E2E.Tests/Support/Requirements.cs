@@ -8,9 +8,10 @@ internal static class Requirements
 {
     private static readonly bool IsStrict = Environment.GetEnvironmentVariable("TDKD_REQUIRE_SECURITY_TOOLS") == "1";
 
-    public static void BrokerForThisSystem() =>
-        Assert.SkipWhen(OperatingSystem.IsMacOS(), "The broker of this version does not run on macOS");
-
+    /// <summary>
+    /// Goes with the trait OnlyOn=Linux, by which the security tests of macOS leave the test out instead of failing because it
+    /// was skipped.
+    /// </summary>
     /// <param name="reason">Why the test makes no sense elsewhere, or what checks the same thing there.</param>
     public static void Linux(string reason) => Assert.SkipUnless(OperatingSystem.IsLinux(), reason);
 

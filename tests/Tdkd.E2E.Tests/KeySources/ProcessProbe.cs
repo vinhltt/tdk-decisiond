@@ -3,12 +3,13 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
+using Tdkd.E2E.Tests.MacOS;
 using Tdkd.TestSupport;
 
 namespace Tdkd.E2E.Tests.KeySources;
 
-/// <summary>What another process of the same user can find out about a process on Linux.</summary>
-[SupportedOSPlatform("linux")]
+/// <summary>What another process of the same user can find out about a process on Linux and macOS.</summary>
+[UnsupportedOSPlatform("windows")]
 internal static class ProcessProbe
 {
     private const int SetChildSubreaper = 36; // PR_SET_CHILD_SUBREAPER
@@ -17,7 +18,9 @@ internal static class ProcessProbe
     private const int ChunkSize = 1024 * 1024;
 
     /// <summary>The processes whose command line contains an argument. The command line is always readable.</summary>
-    public static IReadOnlyList<int> FindByArgument(string program, string argument) =>
+    public static IReadOnlyList<int> FindByArgument(string program, string argument) => OperatingSystem.IsMacOS()
+        ? MacProcesses.FindByArgument(program, argument)
+        :
     [
         .. Directory.EnumerateDirectories("/proc")
             .Select(directory => Path.GetFileName(directory))
@@ -47,13 +50,20 @@ internal static class ProcessProbe
         return found;
     }
 
-    public static int ParentOf(int process) => int.Parse(StatusFields(process)![1], CultureInfo.InvariantCulture);
+    public static int ParentOf(int process) => int.Parse(
+        OperatingSystem.IsMacOS() ? MacProcesses.Field(process, "ppid")! : StatusFields(process)![1], CultureInfo.InvariantCulture);
 
-    public static int GroupOf(int process) => int.Parse(StatusFields(process)![2], CultureInfo.InvariantCulture);
+    public static int GroupOf(int process) => int.Parse(
+        OperatingSystem.IsMacOS() ? MacProcesses.Field(process, "pgid")! : StatusFields(process)![2], CultureInfo.InvariantCulture);
 
     /// <summary>Returns the environment as the kernel shows it, or null when it refuses.</summary>
     public static byte[]? ReadEnvironment(int process)
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            return MacProcesses.ReadArgumentsAndEnvironment(process);
+        }
+
         try
         {
             return File.ReadAllBytes($"/proc/{process}/environ");
@@ -67,8 +77,14 @@ internal static class ProcessProbe
     /// <summary>
     /// Counts the copies of a secret in everything the process can write to, as bytes and as the text of the runtime.
     /// </summary>
-    public static (int Bytes, int Text) CountInMemory(int process, SentinelKey secret)
+    public static async Task<(int Bytes, int Text)> CountInMemoryAsync(int process, SentinelKey secret)
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            using var reader = await MemoryReader.CreateAsync();
+            return await reader.CountAsync(process, secret) ?? throw new UnauthorizedAccessException("The system refuses to show the memory");
+        }
+
         var bytes = secret.Bytes;
         var text = Encoding.Unicode.GetBytes(secret.Value);
         var counts = (Bytes: 0, Text: 0);
@@ -96,7 +112,9 @@ internal static class ProcessProbe
     {
         for (var attempt = 0; attempt < 500; attempt++)
         {
-            if (StatusFields(process) is not { } fields || fields[0] == "Z")
+            if (OperatingSystem.IsMacOS()
+                ? !MacProcesses.IsRunning(process)
+                : StatusFields(process) is not { } fields || fields[0] == "Z")
             {
                 return true;
             }
@@ -111,10 +129,16 @@ internal static class ProcessProbe
     public static void Interrupt(int group) => Assert.Equal(0, kill(-group, InterruptSignal));
 
     /// <summary>
-    /// From now on, a process whose parent ends becomes a child of this one. The kernel lets a process read the memory of
-    /// its descendants only, and the broker leaves its parent behind.
+    /// From now on, a process whose parent ends becomes a child of this one. Linux lets a process read the memory of its
+    /// descendants only, and the broker leaves its parent behind.
     /// </summary>
-    public static void AdoptOrphans() => Assert.Equal(0, prctl(SetChildSubreaper, 1, 0, 0, 0));
+    public static void AdoptOrphans()
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            Assert.Equal(0, prctl(SetChildSubreaper, 1, 0, 0, 0));
+        }
+    }
 
     /// <summary>Removes the rest of an adopted process that has ended. The runtime does that only for those it started.</summary>
     public static void Collect(int process) => _ = waitpid(process, out _, NoWait);

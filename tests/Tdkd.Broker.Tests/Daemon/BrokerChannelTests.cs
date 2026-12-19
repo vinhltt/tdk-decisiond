@@ -17,7 +17,7 @@ public sealed class BrokerChannelTests : IAsyncDisposable
     private readonly BrokerWorld _world = new();
     private readonly TemporaryDirectory _directory = new();
 
-    public BrokerChannelTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "These tests replace a socket; the pipe of Windows has its own");
+    public BrokerChannelTests() => Assert.SkipWhen(OperatingSystem.IsWindows(), "These tests replace a socket; the pipe of Windows has its own");
 
     public async ValueTask DisposeAsync()
     {

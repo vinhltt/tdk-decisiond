@@ -9,7 +9,7 @@ using Tdkd.Vault.Payload;
 namespace Tdkd.Broker.Tests.KeySources;
 
 [SupportedOSPlatform("linux")]
-[Collection(LinuxProgram.EnvironmentCollection)]
+[Collection(NativeEnvironment.Collection)]
 public sealed class ExecKeySourceTests : IDisposable
 {
     private const string PrintFile = "read -r key <\"$0\"; printf '%s\\n' \"$key\"";
@@ -22,7 +22,7 @@ public sealed class ExecKeySourceTests : IDisposable
 
     public ExecKeySourceTests()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "Keys from helper programs are implemented for Linux");
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux takes keys from helpers");
         _directory = new TemporaryDirectory();
     }
 
@@ -176,8 +176,8 @@ public sealed class ExecKeySourceTests : IDisposable
     [Fact]
     public void The_helper_gets_the_declared_variables_and_nothing_else()
     {
-        LinuxProgram.SetVariable("SAMPLE_EXEC_TOKEN", "sample token=1");
-        LinuxProgram.SetVariable("SAMPLE_EXEC_KEY", "sample-other");
+        NativeEnvironment.SetVariable("SAMPLE_EXEC_TOKEN", "sample token=1");
+        NativeEnvironment.SetVariable("SAMPLE_EXEC_KEY", "sample-other");
         var options = new KeySourceOptions(["SAMPLE_EXEC_KEY", "SAMPLE_EXEC_TOKEN"]);
 
         var none = Refusal(LinuxProgram.Helper("/usr/bin/env", []), options);
@@ -192,7 +192,7 @@ public sealed class ExecKeySourceTests : IDisposable
     [Fact]
     public void A_declared_variable_that_is_not_available_is_refused_by_its_name()
     {
-        LinuxProgram.SetVariable("SAMPLE_EXEC_UNNAMED", "sample");
+        NativeEnvironment.SetVariable("SAMPLE_EXEC_UNNAMED", "sample");
 
         var unnamed = Refusal(LinuxProgram.Helper("/usr/bin/env", [], "SAMPLE_EXEC_UNNAMED"));
         var path = Refusal(LinuxProgram.Helper("/usr/bin/env", [], "PATH"));

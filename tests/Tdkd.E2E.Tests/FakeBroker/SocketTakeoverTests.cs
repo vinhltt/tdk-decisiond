@@ -27,7 +27,7 @@ public class SocketTakeoverTests
     [InlineData(null)]
     public async Task A_listener_that_replaced_the_broker_receives_no_secret(string? answer)
     {
-        Requirements.Linux(CannotReplace);
+        Assert.SkipWhen(OperatingSystem.IsWindows(), CannotReplace);
         await using var upstream = await SystemOne.StartAsync();
         await using var user = new BrokerSandbox();
         var key = await user.SetUpWithEndpointAsync(upstream.Origin);
@@ -51,7 +51,7 @@ public class SocketTakeoverTests
     [InlineData("y\n", true)]
     public async Task A_listener_that_claims_more_profiles_gets_them_unlocked_only_if_the_user_agrees(string reply, bool agreed)
     {
-        Requirements.Linux(CannotReplace);
+        Assert.SkipWhen(OperatingSystem.IsWindows(), CannotReplace);
         await using var upstream = await SystemOne.StartAsync();
         await using var user = new BrokerSandbox();
         var key = await user.SetUpWithEndpointAsync(upstream.Origin);
