@@ -30,6 +30,9 @@ public static class BrokerErrorCodes
 
     /// <summary>The upstream's answer contained the key, or could not be checked for it.</summary>
     public const string UpstreamResponseWithheld = "upstream_response_withheld";
+
+    /// <summary>The broker is a service, which only an administrator can stop.</summary>
+    public const string LockNotAllowed = "lock_not_allowed";
     public const string InternalError = "internal_error";
 
     public static IReadOnlyList<BrokerErrorInfo> All { get; } =
@@ -48,6 +51,7 @@ public static class BrokerErrorCodes
         new(UpstreamTimeout, 504, ExitCodes.UpstreamFailed),
         new(UpstreamResponseTooLarge, 502, ExitCodes.UpstreamFailed),
         new(UpstreamResponseWithheld, 502, ExitCodes.UpstreamFailed),
+        new(LockNotAllowed, 403, ExitCodes.NotAllowed),
         new(InternalError, 500, ExitCodes.InternalError),
     ];
 

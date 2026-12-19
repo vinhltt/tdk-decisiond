@@ -28,6 +28,7 @@ internal static class ProfileAddCommand
             """)
         {
             name,
+            new ServiceOption(),
         };
         command.SetAction((parsed, _) =>
         {
@@ -38,7 +39,11 @@ internal static class ProfileAddCommand
             }
 
             var surroundings = environment();
-            return OpenVault.RunAsync(parsed, surroundings, vault => Add(vault, surroundings.Paths.ConfigFile, newName));
+            return OpenVault.RunAsync(
+                parsed,
+                surroundings,
+                ServiceOption.IsSetIn(parsed) ? VaultChoice.NewOrServices : VaultChoice.Users,
+                vault => Add(vault, surroundings.Paths.ConfigFile, newName));
         });
         return command;
     }
@@ -51,11 +56,11 @@ internal static class ProfileAddCommand
         }
 
         // Read before anything is saved, so that a damaged file stops the command while nothing has changed.
-        var config = vault.Payload.Profiles.Count == 0 ? UserConfigFile.Load(configPath) : null;
+        var config = vault.Payload.Profiles.Count == 0 && !vault.IsOfService ? UserConfigFile.Load(configPath) : null;
         vault.Payload.Profiles.Add(new VaultProfile { Name = name });
         vault.Save();
         vault.Output.WriteLine($"Added profile {name}.");
-        vault.NextStep = $"Next:{Environment.NewLine}  tdkd-broker key add --profile {name} --provider <provider>"
+        vault.NextStep = $"Next:{Environment.NewLine}  {vault.Command($"key add --profile {name} --provider <provider>")}"
             + $"{Environment.NewLine}Providers: {string.Join(", ", ProviderNames.All)}";
 
         if (config is { DefaultProfile: null })

@@ -25,7 +25,7 @@ internal static class ClientCommandLine
             ScoreCommand.Create(context),
             new Command("skill", "Install or print the agent skill that matches this version")
             {
-                SkillInstallCommand.Create(),
+                SkillInstallCommand.Create(context),
                 SkillPrintCommand.Create(),
             },
         };

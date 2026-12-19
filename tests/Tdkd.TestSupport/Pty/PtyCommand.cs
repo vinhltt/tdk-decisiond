@@ -29,9 +29,9 @@ public sealed record PtyCommand(string FileName, IReadOnlyList<string> Arguments
 /// </remarks>
 public sealed class PtyStep
 {
-    private readonly Func<byte[]> _read;
+    private readonly Func<string, byte[]> _read;
 
-    private PtyStep(string waitFor, Func<byte[]> read)
+    private PtyStep(string waitFor, Func<string, byte[]> read)
     {
         WaitFor = waitFor;
         _read = read;
@@ -40,12 +40,19 @@ public sealed class PtyStep
     public string WaitFor { get; }
 
     /// <summary>Types the content of a file and Enter. A secret is passed this way, never as an argument.</summary>
-    public static PtyStep TypeFile(string waitFor, string file) => new(waitFor, () => [.. File.ReadAllBytes(file), (byte)'\n']);
+    public static PtyStep TypeFile(string waitFor, string file) => new(waitFor, _ => [.. File.ReadAllBytes(file), (byte)'\n']);
 
     /// <summary>Types text that is not secret, exactly as given. Use <c>\n</c> for Enter and <c>\u0003</c> for Ctrl-C.</summary>
-    public static PtyStep TypeText(string waitFor, string text) => new(waitFor, () => Encoding.UTF8.GetBytes(text));
+    public static PtyStep TypeText(string waitFor, string text) => new(waitFor, _ => Encoding.UTF8.GetBytes(text));
 
-    internal byte[] ReadInput() => _read();
+    /// <summary>
+    /// Types what depends on the text the program showed, such as a generated passphrase that has to be repeated.
+    /// </summary>
+    /// <param name="answer">Gets everything shown so far, <paramref name="waitFor"/> included, and returns what to type.</param>
+    public static PtyStep TypeFromScreen(string waitFor, Func<string, string> answer) =>
+        new(waitFor, screen => Encoding.UTF8.GetBytes(answer(screen)));
+
+    internal byte[] ReadInput(string screen) => _read(screen);
 }
 
 /// <param name="Screen">Everything the terminal showed, with its own line ends (<c>\r\n</c>).</param>

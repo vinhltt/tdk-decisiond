@@ -22,7 +22,9 @@ public class RuntimeDiagnosticsTests
         var deadline = Stopwatch.StartNew();
         while (!process.HasExited && sockets.Count == 0 && deadline.Elapsed < TimeSpan.FromSeconds(10))
         {
-            sockets.AddRange(Directory.EnumerateFileSystemEntries(Path.GetTempPath(), $"dotnet-diagnostic-{process.Id}-*"));
+            sockets.AddRange(OperatingSystem.IsWindows()
+                ? FindPipes(program)
+                : Directory.EnumerateFileSystemEntries(Path.GetTempPath(), $"dotnet-diagnostic-{process.Id}-*"));
             await Task.Delay(1, TestContext.Current.CancellationToken);
         }
 
@@ -35,5 +37,12 @@ public class RuntimeDiagnosticsTests
         Assert.Empty(sockets);
         Assert.True(ended, $"{program} waited for a debugger, so its runtime has a diagnostics port");
         Assert.Equal(0, process.ExitCode);
+    }
+
+    /// <summary>Windows has a pipe instead. Every process of the program counts, because the broker starts a second one.</summary>
+    private static IEnumerable<string> FindPipes(string program)
+    {
+        var names = Process.GetProcessesByName(program).Select(process => $"dotnet-diagnostic-{process.Id}").ToHashSet();
+        return Directory.EnumerateFileSystemEntries(@"\\.\pipe\").Where(pipe => names.Contains(Path.GetFileName(pipe)));
     }
 }

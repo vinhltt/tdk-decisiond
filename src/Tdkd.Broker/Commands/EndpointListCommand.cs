@@ -22,6 +22,7 @@ internal static class EndpointListCommand
             """)
         {
             profile,
+            new ServiceOption(),
         };
         command.SetAction((parsed, _) => OpenVault.RunAsync(
             parsed, environment(), vault => List(vault, parsed.GetValue(profile))));

@@ -30,6 +30,7 @@ internal static class EndpointRemoveCommand
         {
             name,
             profile,
+            new ServiceOption(),
         };
         command.SetAction((parsed, _) => OpenVault.RunAsync(
             parsed, environment(), vault => Remove(vault, parsed.GetRequiredValue(profile), parsed.GetRequiredValue(name))));
@@ -43,7 +44,7 @@ internal static class EndpointRemoveCommand
         if (binding.Endpoint is null)
         {
             throw new CommandException(
-                $"{binding.Name} is a built-in provider, not an endpoint. Remove it with 'tdkd-broker key rm'.");
+                $"{binding.Name} is a built-in provider, not an endpoint. Remove it with '{vault.Command("key rm")}'.");
         }
 
         using var key = binding.Key;
@@ -54,7 +55,7 @@ internal static class EndpointRemoveCommand
 
         vault.Terminal.RequireConsent(
             $"Remove endpoint {binding.Name} ({binding.Endpoint.Origin}) {(key is null ? "" : "and its key ")}from profile {profile.Name}?");
-        var aboutDefault = profile.RemoveBinding(binding);
+        var aboutDefault = vault.RemoveBinding(profile, binding);
         vault.Save();
         vault.Output.WriteLine($"Removed endpoint {binding.Name} from profile {profile.Name}.");
         if (aboutDefault is not null)

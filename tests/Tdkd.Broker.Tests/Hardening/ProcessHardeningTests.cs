@@ -89,8 +89,9 @@ public class ProcessHardeningTests
     [Fact]
     public void The_parsed_options_must_account_for_every_variable()
     {
-        ProcessHardening.CheckKeyVariables(["HOME", "SAMPLE_KEY"], ["SAMPLE_KEY"]);
+        var allowed = OperatingSystem.IsWindows() ? "USERPROFILE" : "HOME";
+        ProcessHardening.CheckKeyVariables([allowed, "SAMPLE_KEY"], ["SAMPLE_KEY"]);
 
-        Assert.Throws<UnsafeEnvironmentException>(() => ProcessHardening.CheckKeyVariables(["HOME", "SAMPLE_KEY"], []));
+        Assert.Throws<UnsafeEnvironmentException>(() => ProcessHardening.CheckKeyVariables([allowed, "SAMPLE_KEY"], []));
     }
 }

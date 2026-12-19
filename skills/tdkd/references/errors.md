@@ -1,3 +1,27 @@
 # Exit codes
 
-Placeholder. This page will list what to do for each exit code.
+`tdkd` prints each error on a line that starts with `tdkd:` on standard error. The exit code says what to do. An exit code is never reused for another meaning.
+
+| Code | Name | Action |
+|---|---|---|
+| 0 | Success | Read the JSON on standard output. A noul that answers `false` and a low score are answers. `tdkd status` also exits with 0 when the broker is locked, so read its text. |
+| 2 | InvalidUsage | The syntax or the request is wrong. The message names the first problem, such as an unknown field, an empty state or the wrong number of options. Fix the request and run it once more; do not loop. |
+| 20 | BrokerLocked | The broker is locked or not running. Stop and ask the user to unlock it, as "When the user has to act" in `SKILL.md` says. |
+| 21 | ProfileNotUnlocked | The selected profile is not unlocked. Stop and ask the user to unlock it, as `SKILL.md` says. A misspelled name gives this code too, so say where the name comes from, as the message does. Do not use another profile instead. |
+| 22 | ProfileInvalid | The profile does not exist, no profile is selected for this directory, or `config.json` or `.agents/.tdkd.json` is invalid. When the message names one of those files as invalid, tell the user and stop; do not open or repair the file. Otherwise ask the user which profile to use or to run `tdkd-broker profile bind <directory> <name>`. Pass `--profile` only with a name the user gave. |
+| 30 | BudgetExhausted | The daily budget of the profile and provider is used up. Stop and tell the user, as `SKILL.md` says. Only the user can raise the limit with `tdkd-broker budget set --profile <name> --provider <name> --requests-per-day <count>` followed by `tdkd-broker unlock`, because a running broker keeps the limits it was unlocked with; the count starts again at the next UTC day. |
+| 31 | NotAllowed | The route, the model or the provider is not allowed for this profile. The message may not name the model: run `tdkd models` and tell the user which model was refused and which are allowed. Only the user can allow one, with `tdkd-broker model allow`. Do not try other models or providers to find one that passes. |
+| 40 | UpstreamFailed | The upstream failed. For a 5xx, a timeout or a rate limit, wait for the pause the message names, or one minute, and try once more; then tell the user. For a certificate, an unusable or too large answer, or a local endpoint that does not run, do not retry; tell the user. **Exception:** `upstream_response_withheld` means the answer repeated the key or could not be checked for it. Do not retry, do not look for the content, and tell the user exactly that. |
+| 41 | UpstreamAuthRejected | The upstream rejected the key or the account: a 401, a 402 (no credit or a spending limit) or a 403. Do not retry. Tell the user, who has to check the key or the account. |
+| 42 | UpstreamRequestRejected | The upstream rejected the request itself, with a 4xx other than those above, and the same request fails again. Read the reason in the message. Change the request once, for example a smaller state. When the model id is the problem, tell the user; do not pick another model. |
+| 43 | ModelRefused | The model refused to answer, so there is no judgment. This is not a no and not a low score; do not record it as one. Tell the user. Do not reword the request to get past a refusal or a content filter. |
+| 50 | ProtocolMismatch | `tdkd` and the broker run different versions. Ask the user to install both in the same version, with `tdkd-broker update`, and to unlock again in their own terminal. |
+| 60 | NoTerminal | Only `tdkd-broker` returns this code. The agent never runs the broker. When the user reports it, they have to run the command in a real terminal. |
+| 61 | SignatureInvalid | Only `tdkd-broker` returns this code, for a signature or checksum that is invalid. Tell the user not to install that file. |
+| 62 | VaultRollback | Only `tdkd-broker` returns this code, when the vault went back to an older generation. This is for the user to resolve. |
+| 63 | WrongUnlockSecret | Only `tdkd-broker` returns this code, for a wrong passphrase or recovery key. This is for the user to resolve. |
+| 64 | KeySourceRejected | Only `tdkd-broker` returns this code, when a key source was rejected. This is for the user to resolve. |
+| 65 | UnsafeEnvironment | Only `tdkd-broker` returns this code, when the environment is unsafe and the broker refuses to run. This is for the user to resolve. |
+| 70 | InternalError | An internal error. Tell the user the message and the command, without the content of the state. Do not loop. |
+
+The codes 60 to 65 are listed so that an agent can read a message that the user pastes. Never run a `tdkd-broker` command to find out more.

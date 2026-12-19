@@ -1,3 +1,5 @@
+using System.Runtime.Versioning;
+using System.Security.Principal;
 using System.Text;
 using Tdkd.Client.Platform;
 using Tdkd.Client.Protection;
@@ -28,18 +30,18 @@ internal sealed class ClientHarness : IDisposable
         Trust = new BrokerTrust(CurrentUser, serviceUser: null);
     }
 
-    public static uint CurrentUser => OperatingSystem.IsWindows() ? 0 : new UnixSystem().UserId;
+    /// <summary>Windows has no such number. Any one that is not the administrator's stands for the user who runs the tests.</summary>
+    public static uint CurrentUser => OperatingSystem.IsWindows() ? 1000 : new UnixSystem().UserId;
 
-    public UserEnvironment User { get; }
+    public UserEnvironment User { get; set; }
 
     public Dictionary<string, string> Variables { get; } = [];
-
     public string WorkingDirectory { get; set; }
 
-    /// <summary>Short names, because the system limits the length of a socket path.</summary>
-    public string UserSocket => _folder.PathOf("u.sock");
+    /// <summary>Path of a socket, or name of a pipe on Windows.</summary>
+    public string UserSocket => LocationOf("u.sock");
 
-    public string ServiceSocket => _folder.PathOf("s.sock");
+    public string ServiceSocket => LocationOf("s.sock");
 
     public IReadOnlyList<BrokerAddress> Addresses { get; set; }
 
@@ -85,7 +87,7 @@ internal sealed class ClientHarness : IDisposable
         CurrentDirectory = () => WorkingDirectory,
         OpenStandardInput = () => new MemoryStream(Encoding.UTF8.GetBytes(input)),
         BrokerAddresses = Addresses,
-        Transport = new UnixSocketTransport(Trust),
+        Transport = OperatingSystem.IsWindows() ? CreatePipeTransport(Trust) : new UnixSocketTransport(Trust),
         Host = new FixedHost(Host),
         Updates = new FixedUpdate(NewerVersion),
         Delay = async (pause, _) =>
@@ -94,6 +96,22 @@ internal sealed class ClientHarness : IDisposable
             await OnPause();
         },
     };
+
+    /// <summary>A short file name, because the system limits the length of a socket path.</summary>
+    private string LocationOf(string name) =>
+        OperatingSystem.IsWindows() ? $"{Path.GetFileName(_folder.Root)}-{name}" : _folder.PathOf(name);
+
+    /// <summary>Trusts the user who runs the tests exactly where <paramref name="trust"/> does.</summary>
+    [SupportedOSPlatform("windows")]
+    private static NamedPipeTransport CreatePipeTransport(BrokerTrust trust)
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        var self = identity.User!;
+        var stranger = new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
+        return new NamedPipeTransport(
+            user: trust.Accepts(ProtectionLevel.L1, CurrentUser, out _) ? self : stranger,
+            service: trust.Accepts(ProtectionLevel.L2, CurrentUser, out _) ? self : stranger);
+    }
 
     private sealed class FixedHost(HostFacts facts) : IHostInspector
     {

@@ -41,12 +41,12 @@ static const int protections_enabled = 1;
 
 static const char key_variable_option[] = "--key-env";
 
-// The only variables the broker reads: where the user's files are, how to talk to the terminal, and the socket a service
-// manager listens on. Keep this list equal to EnvironmentPolicy.AllowedNames.
+// The only variables the broker reads: where the user's files are, how to talk to the terminal, the socket a service
+// manager listens on, and who called sudo. Keep this list equal to EnvironmentPolicy.AllowedNames.
 static const char *const allowed_names[] = {
     "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TERM", "TZ",
     "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
-    "NOTIFY_SOCKET", NULL,
+    "NOTIFY_SOCKET", "SUDO_UID", NULL,
 };
 
 // A key may come from a variable named with --key-env, but never from one of these: each changes what code the process

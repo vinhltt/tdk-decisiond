@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Pty;
@@ -67,6 +68,19 @@ public sealed class UserTerminalTests : IDisposable
         Assert.Contains(DigestOf(System.Text.Encoding.UTF8.GetBytes(expected)), result.Screen);
     }
 
+    [Fact]
+    public async Task A_long_secret_arrives_complete()
+    {
+        // The longest line that the terminal of the system keeps, less some room for its end.
+        var secret = string.Concat(Enumerable.Range(0, 1000).Select(number => (char)('a' + (number % 26))));
+        secret = OperatingSystem.IsMacOS() ? secret : secret + secret + secret + secret;
+
+        var result = await RunHelperAsync([PtyStep.TypeText(Prompt, secret + "\n")]);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains(DigestOf(System.Text.Encoding.UTF8.GetBytes(secret)), result.Screen);
+    }
+
     [Theory]
     [InlineData(4500)] // fits into the kernel's buffer only in part
     [InlineData(9000)]
@@ -95,6 +109,8 @@ public sealed class UserTerminalTests : IDisposable
     [InlineData("\u001asample\n")] // Ctrl-Z, which the prompt ignores
     public async Task Echo_is_back_on_however_the_prompt_ends(string typed)
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The mode of a Windows console is compared in a test of its own");
+
         // The shell ignores the signals itself, so it can show the terminal settings after the helper is gone.
         var script = $"trap : INT QUIT; '{DotnetHost.FileName}' '{Helper}' {ReadSecret}; stty -a";
 
@@ -106,6 +122,35 @@ public sealed class UserTerminalTests : IDisposable
         Assert.Equal(0, result.ExitCode);
         Assert.Matches(@"\secho\s", result.Screen);
         Assert.DoesNotMatch(@"\s-echo\s", result.Screen);
+    }
+
+    [Theory]
+    [InlineData("sample\n")]
+    [InlineData("\u0004")]
+    [InlineData("\u001a")] // Ctrl-Z
+    [InlineData("\u0003")] // Ctrl-C
+    public async Task The_mode_of_the_console_is_restored_however_the_prompt_ends(string typed)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Needs a Windows console");
+
+        var result = await PtyHarness.RunAsync(new PtyCommand(DotnetHost.FileName, [Helper, "compare-console-mode"])
+        {
+            Steps = [PtyStep.TypeText(Prompt, typed)],
+        });
+
+        Assert.Contains("same mode", result.Screen);
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public async Task Without_any_console_the_prompt_is_refused()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Other systems know only one way to be without a terminal");
+
+        var result = await NoControllingTerminal.RunWithoutConsoleAsync(DotnetHost.FileName, [Helper, ReadSecret]);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal("NoTerminalException", result.StandardOutput.Trim());
     }
 
     private static Task<PtyResult> RunHelperAsync(PtyStep[] steps, bool redirectStandardStreams = false) =>

@@ -2,13 +2,17 @@
 using System.Globalization;
 #endif
 using System.Runtime.InteropServices;
+#if !TDKD_NATIVE_HARDENING
+using Tdkd.Broker.Hardening.Windows;
+#endif
 
 namespace Tdkd.Broker.Daemon;
 
 /// <summary>
 /// Lets go of the terminal once the daemon serves requests. In the static Linux program, a small launcher process stands
 /// between the shell and the daemon (see <c>Hardening/Native/early-hardening.c</c>); it ends as soon as it is told that
-/// the daemon is ready, and the shell prompt comes back. A program without that launcher stays in the foreground.
+/// the daemon is ready, and the shell prompt comes back. On Windows, <see cref="WindowsLauncher"/> has that place. A program
+/// without a launcher stays in the foreground.
 /// </summary>
 internal static partial class TerminalRelease
 {
@@ -101,6 +105,10 @@ internal static partial class TerminalRelease
 #else
     public static void Detach()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            LaunchedProcess.LeaveTerminal();
+        }
     }
 #endif
 }

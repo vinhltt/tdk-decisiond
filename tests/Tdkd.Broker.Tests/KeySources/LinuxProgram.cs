@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
@@ -39,10 +40,19 @@ internal static class LinuxProgram
     /// Copies a program of the system to a file that this user owns and may change. The file keeps its name, because some
     /// systems have one program for all their commands, which goes by the name it is started with.
     /// </summary>
+    /// <remarks>
+    /// Another program writes the copy. A descriptor of this process would be inherited for a moment by any program that a
+    /// test running at the same time starts, and the file would count as open for writing until then.
+    /// </remarks>
     public static string CopyOf(string program, TemporaryDirectory directory)
     {
         var copy = directory.PathOf(Path.GetFileName(program));
-        File.Copy(program, copy);
+        using (var writer = Process.Start("/bin/cp", [program, copy]))
+        {
+            writer.WaitForExit();
+            Assert.Equal(0, writer.ExitCode);
+        }
+
         File.SetUnixFileMode(copy, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return copy;
     }

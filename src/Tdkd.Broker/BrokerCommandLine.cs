@@ -26,7 +26,7 @@ internal static class BrokerCommandLine
             LockCommand.Create(),
             RecoverCommand.Create(environment),
             UpdateCommand.Create(),
-            ProvisionCommand.Create(),
+            ProvisionCommand.Create(environment),
             new Command("key", "Manage the keys in the vault")
             {
                 KeyAddCommand.Create(environment),
@@ -66,9 +66,10 @@ internal static class BrokerCommandLine
             },
             new Command("service", "Run the broker as a service under its own account")
             {
-                ServiceInstallCommand.Create(),
-                ServiceUninstallCommand.Create(),
-                ServiceStatusCommand.Create(),
+                ServiceInstallCommand.Create(environment),
+                ServiceUninstallCommand.Create(environment),
+                ServiceStatusCommand.Create(environment),
+                ServiceRunCommand.Create(),
             },
         };
         DocumentedCommand.ShowDetailsInHelp(root);

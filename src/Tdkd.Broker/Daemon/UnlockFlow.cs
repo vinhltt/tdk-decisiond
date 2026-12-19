@@ -1,5 +1,3 @@
-using System.Runtime.Versioning;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Tdkd.Broker.Hardening;
 using Tdkd.Broker.Hardening.Linux;
@@ -34,6 +32,9 @@ internal sealed record UnlockEnvironment
     public required Func<IUserTerminal> OpenTerminal { get; init; }
 
     public required Func<TdkdPaths, IVaultStore> OpenStore { get; init; }
+
+    /// <summary>The address to serve at.</summary>
+    public Func<UserEnvironment, IBrokerChannel> OpenChannel { get; init; } = BrokerChannel.ForUser;
 
     public Func<X509Certificate2Collection> SystemRoots { get; init; } = SystemTrustRoots.Load;
 
@@ -91,19 +92,18 @@ internal static class UnlockFlow
 
         if (OperatingSystem.IsWindows())
         {
-            // The broker listens on a Unix socket; the Windows transport is a named pipe that this build does not have.
+            // Before the user types a passphrase for nothing. See BrokerChannel for what is missing.
             throw new UnlockRefusedException(ExitCodes.InternalError, "This build cannot unlock on Windows yet");
         }
 
         var paths = TdkdPaths.For(environment.User);
-        var socketPath = BrokerAddress.ForUser(environment.User).Location;
         if (environment.OwnsProcess && OperatingSystem.IsLinux())
         {
             // Before any file or socket exists, so none of them is ever open to another user.
             LinuxProcess.CreateFilesForOwnerOnly();
         }
 
-        var (daemon, audit) = await StartAsync(options, environment, paths, socketPath);
+        var (daemon, audit) = await StartAsync(options, environment, paths);
         using (audit)
         {
             if (environment.OwnsProcess)
@@ -118,11 +118,11 @@ internal static class UnlockFlow
         return ExitCodes.Success;
     }
 
-    [UnsupportedOSPlatform("windows")]
     private static async Task<(BrokerDaemon Daemon, FileAuditLog Audit)> StartAsync(
-        UnlockOptions options, UnlockEnvironment environment, TdkdPaths paths, string socketPath)
+        UnlockOptions options, UnlockEnvironment environment, TdkdPaths paths)
     {
         using var terminal = environment.OpenTerminal();
+        var channel = environment.OpenChannel(environment.User);
         var store = environment.OpenStore(paths);
         if (!store.Exists)
         {
@@ -142,7 +142,7 @@ internal static class UnlockFlow
                     + "'tdkd-broker vault accept-rollback'.");
             }
 
-            previous = await RunningBroker.FindAsync(socketPath, environment.HandoverTimeout);
+            previous = await RunningBroker.FindAsync(channel, environment.HandoverTimeout);
             var profiles = ChooseProfiles(session.Payload, options, previous.Status, terminal);
 
             (routes, keys) = LoadKeys(session.Payload, profiles, options, terminal);
@@ -155,20 +155,20 @@ internal static class UnlockFlow
 
         UpstreamClients? clients = null;
         FileAuditLog? audit = null;
-        System.Net.Sockets.Socket? socket = null;
+        IBrokerListener? listener = null;
         try
         {
             clients = CreateClients(routes, environment);
             audit = OpenAudit(paths);
             var ledger = new InMemoryBudgetLedger(environment.Clock);
-            await TakeOverAsync(previous, routes, ledger, socketPath, environment, terminal);
+            await TakeOverAsync(previous, routes, ledger, channel, environment.HandoverTimeout, terminal);
 
-            socket = BrokerSocket.Bind(socketPath);
+            listener = channel.Listen();
             var parts = new DaemonParts(routes, keys, clients, ledger, audit, environment.Limits, environment.Clock);
-            var daemon = await BrokerDaemon.StartAsync(parts, socket, socketPath, environment.Lifetime);
+            var daemon = await BrokerDaemon.StartAsync(parts, listener, DaemonPolicy.ForUser(environment.Lifetime));
             terminal.WriteLine(
                 $"Unlocked {routes.Profiles.Count} profile(s). The keys are wiped at "
-                + $"{daemon.ExpiresAt.ToLocalTime():yyyy-MM-dd HH:mm zzz}, or earlier by 'tdkd-broker lock'.");
+                + $"{daemon.ExpiresAt!.Value.ToLocalTime():yyyy-MM-dd HH:mm zzz}, or earlier by 'tdkd-broker lock'.");
             return (daemon, audit);
         }
         catch (Exception exception)
@@ -176,8 +176,8 @@ internal static class UnlockFlow
             keys.Dispose();
             clients?.Dispose();
             audit?.Dispose();
-            socket?.Dispose();
-            if (exception is BrokerSocketException or TrustRootsException)
+            listener?.Dispose();
+            if (exception is BrokerChannelException or TrustRootsException)
             {
                 throw new UnlockRefusedException(ExitCodes.InternalError, exception.Message);
             }
@@ -239,54 +239,17 @@ internal static class UnlockFlow
         terminal.ReadLine(question).Trim().ToUpperInvariant() is "Y" or "YES";
 
     /// <summary>
-    /// Freezes the routes, shows them, and then loads the key of every binding. A profile loads completely or unlock stops,
-    /// also for the profiles that the user agreed to keep: leaving one out would lock it without a decision of the user.
+    /// Freezes the routes, shows them, and then loads the key of every binding, also for the profiles that the user agreed to
+    /// keep.
     /// </summary>
     private static (RouteTable Routes, KeyStore Keys) LoadKeys(
         VaultPayload payload, IReadOnlyList<string> profiles, UnlockOptions options, IUserTerminal terminal)
     {
-        var sources = new KeySourceOptions(options.KeyVariables);
         var routes = RouteTable.Freeze(payload, profiles);
 
         // Before the first key is loaded, so the user sees where the keys may go while nothing holds one yet.
         Describe(routes, terminal);
-
-        var keys = new KeyStore();
-        try
-        {
-            foreach (var profile in routes.Profiles)
-            {
-                LoadProfile(payload.FindProfile(profile.Name)!, profile, sources, keys);
-            }
-
-            return (routes, keys);
-        }
-        catch
-        {
-            keys.Dispose();
-            throw;
-        }
-    }
-
-    private static void LoadProfile(VaultProfile stored, UnlockedRoutes profile, KeySourceOptions sources, KeyStore keys)
-    {
-        foreach (var binding in profile.Bindings.Where(binding => binding.KeySource is not null))
-        {
-            var key = KeySourceFactory.Create(binding.KeySource!.Value, sources).Resolve(stored.FindBinding(binding.Name)!);
-            try
-            {
-                keys.Add(binding.Id, AuthHeaderText.Create(binding.Auth, key));
-            }
-            catch (FormatException exception)
-            {
-                throw new KeySourceException(
-                    $"The key of {binding.Name} in profile {profile.Name} cannot be sent: {exception.Message}");
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(key);
-            }
-        }
+        return (routes, ProfileKeys.Load(payload, routes, new KeySourceOptions(options.KeyVariables)));
     }
 
     private static UpstreamClients CreateClients(RouteTable routes, UnlockEnvironment environment) =>
@@ -307,19 +270,26 @@ internal static class UnlockFlow
     }
 
     /// <summary>
-    /// Makes the socket path free. A broker hands over its budget numbers and is told to stop. Anything else that listens
-    /// there is simply replaced; nothing was sent to it besides the question for its status.
+    /// Makes the address free. A broker hands over its budget numbers and is told to stop. Anything else that listens there
+    /// is replaced where the system allows that; nothing was sent to it besides the question for its status.
     /// </summary>
+    /// <exception cref="UnlockRefusedException">Something keeps the address, and it cannot be taken away.</exception>
     private static async Task TakeOverAsync(
         Listener previous,
         RouteTable routes,
         InMemoryBudgetLedger ledger,
-        string socketPath,
-        UnlockEnvironment environment,
+        IBrokerChannel channel,
+        TimeSpan timeout,
         IUserTerminal terminal)
     {
         switch (previous.Kind)
         {
+            case ListenerKind.Stranger when !channel.CanReplaceListener:
+                throw new UnlockRefusedException(
+                    ExitCodes.InternalError,
+                    "Something that is not tdkd-broker listens at the address of the broker, and only its own end frees the "
+                    + "address. No passphrase and no key was sent to it. End that program, then unlock again.");
+
             case ListenerKind.Stranger:
                 terminal.WriteLine(
                     "Something that is not tdkd-broker listens on the broker socket. It is replaced. No passphrase and no "
@@ -328,10 +298,18 @@ internal static class UnlockFlow
 
             case ListenerKind.Broker:
                 // Asked again right before the stop, so that requests it served while this process loaded keys count.
-                var latest = await RunningBroker.FindAsync(socketPath, environment.HandoverTimeout);
+                var latest = await RunningBroker.FindAsync(channel, timeout);
                 RestoreBudgets((latest.Kind == ListenerKind.Broker ? latest : previous).Status!, routes, ledger);
-                var stopped = await RunningBroker.LockAsync(socketPath, environment.HandoverTimeout)
-                    && await RunningBroker.WaitUntilFreeAsync(socketPath, environment.HandoverTimeout);
+                var stopped = await RunningBroker.LockAsync(channel, timeout)
+                    && await RunningBroker.WaitUntilFreeAsync(channel, timeout);
+                if (!stopped && !channel.CanReplaceListener)
+                {
+                    throw new UnlockRefusedException(
+                        ExitCodes.InternalError,
+                        "The broker that is running did not stop when asked, and only its end frees its address. End its "
+                        + "process, then unlock again.");
+                }
+
                 if (!stopped)
                 {
                     terminal.WriteLine(

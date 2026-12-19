@@ -12,7 +12,7 @@ public class BrokerCommandLineTests
         string[] expected =
         [
             "setup", "unlock", "lock", "provision", "recover", "update",
-            "service install", "service uninstall", "service status",
+            "service install", "service uninstall", "service status", "service run",
             "key add", "key rm", "key list", "key compare",
             "endpoint add", "endpoint rm", "endpoint list",
             "model allow", "model rm", "model list",
@@ -24,19 +24,14 @@ public class BrokerCommandLineTests
         Assert.Equal(expected.Order(), LeafCommands(BrokerCommandLine.CreateRoot()).Order());
     }
 
-    [Theory]
-    [InlineData("provision")]
-    [InlineData("update --version 1.0.0 --force")]
-    [InlineData("service install")]
-    [InlineData("service uninstall")]
-    [InlineData("service status")]
-    public void A_command_without_behavior_says_so(string commandLine)
+    [Fact]
+    public void The_command_of_the_service_manager_is_in_no_list_of_commands()
     {
-        var (exitCode, output, error) = Run(commandLine.Split(' '));
+        var (exitCode, output, _) = Run("service", "--help");
 
-        Assert.Equal(ExitCodes.InternalError, exitCode);
-        Assert.Empty(output);
-        Assert.Matches("^tdkd-broker [a-z -]+: not implemented yet$", error.Trim());
+        Assert.Equal(ExitCodes.Success, exitCode);
+        Assert.Contains("uninstall", output);
+        Assert.DoesNotContain("service manager", output);
     }
 
     [Theory]

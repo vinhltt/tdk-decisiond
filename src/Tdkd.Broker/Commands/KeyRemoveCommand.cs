@@ -32,6 +32,7 @@ internal static class KeyRemoveCommand
         {
             name,
             profile,
+            new ServiceOption(),
         };
         command.SetAction((parsed, _) => OpenVault.RunAsync(
             parsed, environment(), vault => Remove(vault, parsed.GetRequiredValue(profile), parsed.GetRequiredValue(name))));
@@ -51,7 +52,7 @@ internal static class KeyRemoveCommand
         binding.Key = null;
         if (binding.Endpoint is null)
         {
-            aboutDefault = profile.RemoveBinding(binding);
+            aboutDefault = vault.RemoveBinding(profile, binding);
         }
 
         vault.Save();
