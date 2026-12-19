@@ -1,5 +1,3 @@
-using System.Net.Sockets;
-using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
 using Tdkd.Broker.Daemon;
@@ -9,6 +7,7 @@ using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
 using Tdkd.Contracts.Upstream;
 using Tdkd.TestSupport;
+using Tdkd.TestSupport.Sockets;
 using Tdkd.Vault;
 using Tdkd.Vault.Payload;
 
@@ -151,7 +150,6 @@ internal sealed record BrokerAnswer(int Status, IReadOnlyDictionary<string, stri
 }
 
 /// <summary>One user's files in a temporary directory, and brokers unlocked there inside the test process.</summary>
-[UnsupportedOSPlatform("windows")]
 internal sealed class BrokerWorld : IAsyncDisposable
 {
     public const string Profile = "sample-dev";
@@ -165,9 +163,18 @@ internal sealed class BrokerWorld : IAsyncDisposable
     {
         var home = _directory.PathOf("home");
         var runtime = _directory.PathOf("run");
-        User = new UserEnvironment(
-            OsFamily.Linux, home, "sample", name => name == "XDG_RUNTIME_DIR" ? runtime : null);
+
+        // The name of a pipe is the same for the whole computer, so every world needs its own.
+        User = OperatingSystem.IsWindows()
+            ? new UserEnvironment(
+                OsFamily.Windows, home, $"sample-{Guid.NewGuid():N}", name => name == "LOCALAPPDATA" ? home : null)
+            : new UserEnvironment(
+                OsFamily.Linux, home, "sample", name => name == "XDG_RUNTIME_DIR" ? runtime : null);
     }
+
+    /// <summary>Skips a test on a system where the broker cannot serve.</summary>
+    public static void RequireSystem() =>
+        Assert.SkipWhen(OperatingSystem.IsMacOS(), "The broker does not serve on macOS yet");
 
     public UserEnvironment User { get; }
 
@@ -175,11 +182,27 @@ internal sealed class BrokerWorld : IAsyncDisposable
 
     public SentinelKey Key { get; } = SentinelKey.Create();
 
-    public string SocketPath => BrokerAddress.ForUser(User).Location;
+    /// <summary>The path of the socket, or the name of the pipe on Windows.</summary>
+    public string Address => BrokerAddress.ForUser(User).Location;
+
+    /// <summary>Whether a broker, or anything else, has the address.</summary>
+    public bool IsAddressTaken => LocalAddress.IsTaken(Address);
+
+    /// <summary>Puts a program at the address that is not the broker.</summary>
+    /// <param name="answer">See <see cref="RecordingListener.Start"/>.</param>
+    public RecordingListener Occupy(Func<string, string?> answer)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Address)!);
+        }
+
+        return RecordingListener.Start(Address, answer);
+    }
 
     public string AuditFile => System.IO.Path.Combine(TdkdPaths.For(User).StateDirectory, FileAuditLog.FileName);
 
-    public string AuditText => File.Exists(AuditFile) ? ReadShared(AuditFile) : "";
+    public string AuditText => File.Exists(AuditFile) ? SharedFile.ReadAllText(AuditFile) : "";
 
     public IReadOnlyList<JsonElement> AuditEntries =>
         [.. AuditText.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonDocument.Parse(line).RootElement)];
@@ -225,7 +248,7 @@ internal sealed class BrokerWorld : IAsyncDisposable
         User = User,
         OpenTerminal = () => terminal,
         OpenStore = _ => vault,
-        VariableNames = () => ["HOME", "XDG_RUNTIME_DIR"],
+        VariableNames = () => OperatingSystem.IsWindows() ? ["LOCALAPPDATA", "SystemRoot"] : ["HOME", "XDG_RUNTIME_DIR"],
         SystemRoots = () => throw new TrustRootsException("No test uses the system's authorities"),
         Limits = new ForwardLimits(64 * 1024, 64 * 1024, TimeSpan.FromSeconds(10)),
         HandoverTimeout = TimeSpan.FromSeconds(10),
@@ -250,7 +273,7 @@ internal sealed class BrokerWorld : IAsyncDisposable
             throw new InvalidOperationException("Unlock ended without serving");
         }
 
-        var broker = new RunningTestBroker(await serving.Task, run, terminal, SocketPath);
+        var broker = new RunningTestBroker(await serving.Task, run, terminal, Address);
         _brokers.Add(broker);
         return broker;
     }
@@ -264,21 +287,13 @@ internal sealed class BrokerWorld : IAsyncDisposable
 
         _directory.Dispose();
     }
-
-    private static string ReadShared(string file)
-    {
-        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
-    }
 }
 
-/// <summary>A broker that serves inside the test process, and a client that talks to its socket.</summary>
-[UnsupportedOSPlatform("windows")]
-internal sealed class RunningTestBroker(BrokerDaemon daemon, Task<int> run, ScriptedTerminal terminal, string socketPath)
+/// <summary>A broker that serves inside the test process, and a client that talks to it like any other.</summary>
+internal sealed class RunningTestBroker(BrokerDaemon daemon, Task<int> run, ScriptedTerminal terminal, string address)
     : IAsyncDisposable
 {
-    private readonly HttpClient _client = BrokerSocketClient.Create(socketPath);
+    private readonly HttpClient _client = LocalAddress.CreateClient(address);
 
     public BrokerDaemon Daemon { get; } = daemon;
 
@@ -344,21 +359,4 @@ internal sealed class RunningTestBroker(BrokerDaemon daemon, Task<int> run, Scri
         await Run;
         _client.Dispose();
     }
-}
-
-internal static class BrokerSocketClient
-{
-    public static HttpClient Create(string socketPath) => new(new SocketsHttpHandler
-    {
-        UseProxy = false,
-        ConnectCallback = async (_, cancellationToken) =>
-        {
-            var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-            await socket.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), cancellationToken);
-            return new NetworkStream(socket, ownsSocket: true);
-        },
-    })
-    {
-        BaseAddress = new Uri("http://tdkd-broker"),
-    };
 }

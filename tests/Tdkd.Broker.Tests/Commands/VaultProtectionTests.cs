@@ -14,7 +14,10 @@ public sealed class VaultProtectionTests : IDisposable
     public static TheoryData<string> CommandsThatOpenTheVault { get; } =
     [
         "key add --profile sample-dev --provider openrouter",
-        "key add --profile sample-dev --provider openrouter --source env --key-env SAMPLE_KEY",
+        // Windows refuses these options before anything else.
+        .. (string[])(OperatingSystem.IsWindows()
+            ? []
+            : ["key add --profile sample-dev --provider openrouter --source env --key-env SAMPLE_KEY"]),
         "key rm openrouter --profile sample-dev",
         "key list",
         "key compare openrouter --profile sample-dev",

@@ -23,6 +23,7 @@ internal static class UnlockCommand
         {
             Description = "Environment variable a binding may read its key from; repeat for several",
             HelpName = "variable",
+            Hidden = OperatingSystem.IsWindows(),
         };
 
         var command = new Command("unlock", "Ask for the passphrase, load the keys and keep serving requests until lock")

@@ -1,9 +1,12 @@
+using System.Diagnostics;
 using System.Runtime.Versioning;
+using Tdkd.Contracts;
 using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
 using Tdkd.E2E.Tests.Support;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Pty;
+using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.E2E.Tests.Windows;
 
@@ -15,11 +18,14 @@ namespace Tdkd.E2E.Tests.Windows;
 [SupportedOSPlatform("windows")]
 public sealed class PlantedLibraryTests : IDisposable
 {
-    /// <summary>What .NET and the C runtime use for cryptography, certificates, accounts, names and the network.</summary>
+    /// <summary>
+    /// What .NET and the C runtime use for cryptography, certificates, accounts, names and the network. A process has the
+    /// first three from its start, and would still load a second copy that it finds by its path.
+    /// </summary>
     private static readonly string[] Libraries =
     [
-        "advapi32", "bcrypt", "bcryptprimitives", "crypt32", "cryptbase", "cryptsp", "dbghelp", "dnsapi", "gpapi", "iphlpapi",
-        "kernel.appcore", "msasn1", "msvcrt", "mswsock", "ncrypt", "ncryptsslp", "normaliz", "nsi", "ntasn1", "ole32", "oleaut32",
+        "kernel32", "ntdll", "ucrtbase", "advapi32", "bcrypt", "bcryptprimitives", "crypt32", "cryptbase", "cryptsp", "dbghelp", "dnsapi",
+        "gpapi", "iphlpapi", "kernel.appcore", "msasn1", "msvcrt", "mswsock", "ncrypt", "ncryptsslp", "normaliz", "nsi", "ntasn1", "ole32", "oleaut32",
         "powrprof", "profapi", "rsaenh", "schannel", "secur32", "shell32", "sspicli", "umpdc", "user32", "userenv", "version",
         "winhttp", "winmm", "wintrust", "winnsi", "wldp", "ws2_32",
     ];
@@ -47,12 +53,60 @@ public sealed class PlantedLibraryTests : IDisposable
     public async Task A_client_without_protection_loads_them() =>
         Assert.NotEmpty(await LoadedByClientAsync(PublishedBinaries.UnprotectedClient));
 
+    /// <summary>
+    /// A broker that serves has loaded more than one that only opens the vault: what the pipe, the network and TLS need. The
+    /// other build tells what that is, so nothing has to be guessed, and it shows that each of these could be planted.
+    /// </summary>
+    [Fact]
+    public async Task The_unlocked_broker_loads_nothing_that_lies_next_to_it()
+    {
+        var unprotected = await LoadedByDaemonAsync(PublishedBinaries.UnprotectedBroker, Libraries);
+        Assert.Contains("bcrypt", unprotected.Planted);
+        Assert.Contains("schannel", unprotected.All);
+
+        var released = await LoadedByDaemonAsync(PublishedBinaries.Broker, [.. Libraries.Union(unprotected.All)]);
+
+        Assert.Empty(released.Planted);
+    }
+
+    /// <returns>The planted libraries that the daemon loaded, and every library that it has, where it lets others see that.</returns>
+    private async Task<(IReadOnlyList<string> Planted, IReadOnlyList<string> All)> LoadedByDaemonAsync(
+        string released, IReadOnlyList<string> libraries)
+    {
+        Empty();
+        var program = CopyOf(released);
+        using var authority = new TestCertificateAuthority();
+        await using var upstream = await FakeUpstream.StartAsync(authority.IssueServerCertificate());
+        upstream.Respond = _ => SystemOne.Noul();
+        await using var user = new BrokerSandbox(program);
+        var key = await user.SetUpWithEndpointAsync(upstream.Origin, user.FileWith(authority.CertificatePem));
+        Plant(libraries);
+
+        var daemon = await user.UnlockAsync();
+        Assert.Equal(ExitCodes.Success, (await user.AskAsync()).ExitCode);
+        Assert.Equal($"Bearer {key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
+
+        var all = released == PublishedBinaries.Broker ? [] : LibrariesOf(daemon);
+        return (FindLoaded(), all);
+    }
+
+    private static IReadOnlyList<string> LibrariesOf(int processId)
+    {
+        using var process = Process.GetProcessById(processId);
+        return
+        [
+            .. process.Modules.Cast<ProcessModule>()
+                .Where(module => module.ModuleName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                .Select(module => Path.GetFileNameWithoutExtension(module.ModuleName).ToLowerInvariant()),
+        ];
+    }
+
     private async Task<IReadOnlyList<string>> LoadedByBrokerAsync(string released)
     {
         var program = CopyOf(released);
         await using var user = new BrokerSandbox(program, neverUnlocks: true);
         await user.SetUpWithEndpointAsync("http://127.0.0.1:9");
-        Plant();
+        Plant(Libraries);
 
         IReadOnlyList<string> loaded = [];
         await user.RunVaultCommandAsync(
@@ -68,7 +122,7 @@ public sealed class PlantedLibraryTests : IDisposable
     private async Task<IReadOnlyList<string>> LoadedByClientAsync(string released)
     {
         var program = CopyOf(released);
-        Plant();
+        Plant(Libraries);
         await using var user = new BrokerSandbox(neverUnlocks: true);
         await using var server = new PipeServer(BrokerAddress.ForUser(UserEnvironment.Current).Location);
 
@@ -87,9 +141,17 @@ public sealed class PlantedLibraryTests : IDisposable
         return copy;
     }
 
-    private void Plant()
+    private void Empty()
     {
-        foreach (var library in Libraries)
+        foreach (var file in Directory.GetFiles(_folder.Root))
+        {
+            File.Delete(file);
+        }
+    }
+
+    private void Plant(IReadOnlyList<string> libraries)
+    {
+        foreach (var library in libraries)
         {
             var original = Path.Combine(Environment.SystemDirectory, $"{library}.dll");
             if (File.Exists(original))

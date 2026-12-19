@@ -7,6 +7,7 @@ using Tdkd.Contracts.Protocol;
 using Tdkd.Contracts.Upstream;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Pty;
+using Tdkd.TestSupport.Sockets;
 using Tdkd.Vault;
 using Tdkd.Vault.Payload;
 
@@ -124,7 +125,10 @@ internal sealed class CommandWorld : IDisposable
 
     public string IdentityFile => Path.Combine(Paths.DataDirectory, "identity.age");
 
-    public string SocketPath => BrokerAddress.ForUser(User).Location;
+    /// <summary>Where the broker of the programs listens. On Windows all worlds have the same one; see <see cref="UsesOwnPipe"/>.</summary>
+    public string Address => BrokerAddress.ForUser(User).Location;
+
+    public bool IsAddressTaken => LocalAddress.IsTaken(Address);
 
     public SentinelKey Passphrase { get; }
 
@@ -280,4 +284,14 @@ internal static class BrokerProgram
             ? (DotnetHost.FileName, [Path.Combine(AppContext.BaseDirectory, "tdkd-broker.dll"), .. args])
             : (Path.Combine(Path.GetFullPath(folder, RepositoryRoot.PathOf()), "tdkd-broker"), args);
     }
+}
+
+/// <summary>
+/// On Windows the broker of a user has one name on the whole computer, so tests that unlock with the program itself run one
+/// after the other.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class UsesOwnPipe
+{
+    public const string Name = "Uses the pipe of this user";
 }

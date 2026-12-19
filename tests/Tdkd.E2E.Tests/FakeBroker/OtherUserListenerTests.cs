@@ -7,6 +7,9 @@ namespace Tdkd.E2E.Tests.FakeBroker;
 [Trait("Category", "NeedsAdministrator")]
 public class OtherUserListenerTests
 {
+    public OtherUserListenerTests() => Requirements.Linux(
+        "The other user gets a folder for a socket here. On Windows, the owner of a pipe has its own tests");
+
     [Fact]
     public async Task The_client_sends_nothing_to_a_listener_of_another_user()
     {

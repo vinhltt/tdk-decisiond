@@ -17,12 +17,13 @@ using Tdkd.Vault.Payload;
 
 namespace Tdkd.Broker.Tests.Daemon;
 
-[UnsupportedOSPlatform("windows")]
 public sealed class UnlockTests
 {
+    private const string SocketsOnly = "This is about the file of a socket, which a pipe does not have";
+
     private static readonly UnlockOptions NoOptions = new([], false, []);
 
-    public UnlockTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
+    public UnlockTests() => BrokerWorld.RequireSystem();
 
     [Fact]
     public async Task The_user_sees_where_each_key_may_go_before_the_broker_serves()
@@ -73,7 +74,7 @@ public sealed class UnlockTests
         Assert.Equal(200, (await second.ForwardAsync(profile: "sample-work")).Status);
         Assert.Equal(200, (await second.ForwardAsync()).Status);
         Assert.Equal(BrokerErrorCodes.BudgetExhausted, (await second.ForwardAsync()).Error);
-        Assert.True(File.Exists(world.SocketPath), "The first broker removed the socket of the second");
+        Assert.True(world.IsAddressTaken, "The first broker removed the socket of the second");
         Assert.Equal(
             ["forward", "forward", "forward", "forward", "forward", "started", "started", "stopped"],
             world.AuditEntries.Select(entry => entry.GetProperty("event").GetString()).Order());
@@ -94,7 +95,7 @@ public sealed class UnlockTests
 
         Assert.Equal(ExitCodes.InternalError, exception.ExitCode);
         Assert.Equal("sample\n", File.ReadAllText(target));
-        Assert.False(File.Exists(world.SocketPath));
+        Assert.False(world.IsAddressTaken);
     }
 
     [Fact]
@@ -166,10 +167,11 @@ public sealed class UnlockTests
     [InlineData("")]
     public async Task Something_else_on_the_socket_is_replaced_and_learns_no_secret(string reply)
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Nobody can take a pipe away from its server, which has its own test");
         await using var world = new BrokerWorld();
-        Directory.CreateDirectory(Path.GetDirectoryName(world.SocketPath)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(world.Address)!);
         using var stranger = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        stranger.Bind(new UnixDomainSocketEndPoint(world.SocketPath));
+        stranger.Bind(new UnixDomainSocketEndPoint(world.Address));
         stranger.Listen();
         var heard = new MemoryStream();
         var listening = Task.Run(async () =>
@@ -248,7 +250,7 @@ public sealed class UnlockTests
         var exception = await Assert.ThrowsAsync<UnlockRefusedException>(() => world.UnlockAsync(vault, options));
 
         Assert.Equal(ExitCodes.InvalidUsage, exception.ExitCode);
-        Assert.False(File.Exists(world.SocketPath));
+        Assert.False(world.IsAddressTaken);
     }
 
     [Fact]
@@ -270,7 +272,7 @@ public sealed class UnlockTests
             (await Assert.ThrowsAsync<VaultException>(
                 () => world.UnlockAsync(other, new UnlockOptions(["sample-work"], false, [])))).Error);
         Assert.Equal(0, missing.TimesOpened);
-        Assert.False(File.Exists(world.SocketPath));
+        Assert.False(world.IsAddressTaken);
     }
 
     [Fact]
@@ -324,7 +326,7 @@ public sealed class UnlockTests
         var exception = await Assert.ThrowsAsync<KeySourceException>(() => world.UnlockAsync(vault));
 
         Assert.DoesNotContain("Injected", exception.Message);
-        Assert.False(File.Exists(world.SocketPath));
+        Assert.False(world.IsAddressTaken);
     }
 
     [Fact]
@@ -339,14 +341,15 @@ public sealed class UnlockTests
         Assert.Equal(ExitCodes.InternalError, exception.ExitCode);
         Assert.Contains("ca-certificates", exception.Message);
         Assert.Contains("/nonexistent/sample.pem", exception.Message);
-        Assert.False(File.Exists(world.SocketPath));
+        Assert.False(world.IsAddressTaken);
     }
 
     [Fact]
     public async Task A_socket_directory_that_is_a_link_is_not_used()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), SocketsOnly);
         await using var world = new BrokerWorld();
-        var directory = Path.GetDirectoryName(world.SocketPath)!;
+        var directory = Path.GetDirectoryName(world.Address)!;
         var elsewhere = Directory.CreateTempSubdirectory("tdkd-test-").FullName;
         try
         {
@@ -366,8 +369,10 @@ public sealed class UnlockTests
     }
 
     [Fact]
+    [UnsupportedOSPlatform("windows")]
     public void A_socket_path_the_system_cannot_hold_is_refused_with_its_reason()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), SocketsOnly);
         using var directory = new TemporaryDirectory();
         var path = directory.PathOf(new string('s', 120), "broker.sock");
 
@@ -444,18 +449,10 @@ public sealed class UnlockTests
     }
 
     [Fact]
-    public async Task Lock_says_so_when_something_else_holds_the_socket()
+    public async Task Lock_says_so_when_something_else_holds_the_address()
     {
         await using var world = new BrokerWorld();
-        Directory.CreateDirectory(Path.GetDirectoryName(world.SocketPath)!);
-        using var stranger = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        stranger.Bind(new UnixDomainSocketEndPoint(world.SocketPath));
-        stranger.Listen();
-        _ = Task.Run(async () =>
-        {
-            using var connection = await stranger.AcceptAsync();
-            await connection.SendAsync("sample"u8.ToArray());
-        }, TestContext.Current.CancellationToken);
+        using var stranger = world.Occupy(_ => "sample");
 
         var result = await RunLockAsync(world);
 

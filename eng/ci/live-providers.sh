@@ -102,7 +102,13 @@ run_tests() {
   mkdir -p "$work/results" "$work/tmp"
 
   # The folder for temporary files is below the one that is scanned, so the scan sees what a stopped test leaves behind.
-  TDKD_BIN_DIR="artifacts/$platform" TDKD_LIVE_KEYS="$keys" TDKD_LIVE_RESULTS="$work/results" TMPDIR="$work/tmp" \
+  # Windows calls it TEMP and TMP, and has its own way to write a path.
+  local temporary="$work/tmp"
+  if [ "$platform" = "win-x64" ]; then
+    temporary="$(cygpath -w "$temporary")"
+    export TEMP="$temporary" TMP="$temporary"
+  fi
+  TDKD_BIN_DIR="artifacts/$platform" TDKD_LIVE_KEYS="$keys" TDKD_LIVE_RESULTS="$work/results" TMPDIR="$temporary" \
     dotnet test tests/Tdkd.E2E.Tests --no-build --filter 'FullyQualifiedName~.Live.' \
     --logger 'console;verbosity=detailed' --results-directory "$work/test-results" \
     --blame-hang-timeout 5m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true >"$log" 2>&1 || code=$?

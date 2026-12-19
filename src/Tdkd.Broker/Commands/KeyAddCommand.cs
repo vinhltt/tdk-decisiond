@@ -32,6 +32,7 @@ internal static class KeyAddCommand
         var source = new Option<string>("--source")
         {
             Description = "Where the key comes from at unlock",
+            Hidden = OperatingSystem.IsWindows(),
             DefaultValueFactory = _ => KeyText.LocalVaultSource,
         };
         source.AcceptOnlyFromAmong(KeyText.LocalVaultSource, KeyText.EnvironmentSource, KeyText.HelperSource);
@@ -39,11 +40,13 @@ internal static class KeyAddCommand
         {
             Description = "With --source env: the environment variable that holds the key at unlock",
             HelpName = "variable",
+            Hidden = OperatingSystem.IsWindows(),
         };
         var passedVariables = new Option<string[]>("--pass-env")
         {
             Description = "With --source exec: environment variable the helper may see; repeat for several",
             HelpName = "variable",
+            Hidden = OperatingSystem.IsWindows(),
         };
         var accountId = new Option<string>("--account-id")
         {
@@ -54,34 +57,13 @@ internal static class KeyAddCommand
         {
             Description = "With --source exec: absolute path of the helper and its arguments, after --",
             Arity = ArgumentArity.ZeroOrMore,
+            Hidden = OperatingSystem.IsWindows(),
         };
 
         var command = new DocumentedCommand(
             "add",
             "Bind a key to a provider; the key is typed at a prompt, never passed as an argument",
-            $"""
-            Built-in providers: {string.Join(", ", ProviderNames.All)}.
-            For any other address, use 'tdkd-broker endpoint add'.
-
-            Sources:
-              local-vault  You paste the key now, and the encrypted vault keeps it.
-              env          The vault keeps only the name of a variable. Set it when you
-                           unlock, and name it there:
-                           tdkd-broker unlock --key-env SAMPLE_KEY
-              exec         The vault keeps the path, checksum and arguments of a
-                           program. Every unlock runs it and takes the key from its
-                           output. You see all of it and confirm it here. It gets
-                           only the variables you name with --pass-env.
-
-            If the provider already has a key in this profile, you are asked before it is replaced. Its models and
-            limits stay.
-
-              tdkd-broker key add --profile sample-dev --provider openrouter
-              tdkd-broker key add --profile sample-dev --provider openai \
-                --source env --key-env SAMPLE_KEY
-              tdkd-broker key add --profile sample-dev --provider gemini \
-                --source exec --pass-env HOME -- /usr/local/bin/sample-vault read gemini
-            """)
+            OperatingSystem.IsWindows() ? DetailsForWindows : Details)
         {
             profile,
             provider,
@@ -124,10 +106,58 @@ internal static class KeyAddCommand
         return command;
     }
 
+    private static string Details =>
+        $"""
+        Built-in providers: {string.Join(", ", ProviderNames.All)}.
+        For any other address, use 'tdkd-broker endpoint add'.
+
+        Sources:
+          local-vault  You paste the key now, and the encrypted vault keeps it.
+          env          The vault keeps only the name of a variable. Set it when you
+                       unlock, and name it there:
+                       tdkd-broker unlock --key-env SAMPLE_KEY
+          exec         The vault keeps the path, checksum and arguments of a
+                       program. Every unlock runs it and takes the key from its
+                       output. You see all of it and confirm it here. It gets
+                       only the variables you name with --pass-env.
+
+        If the provider already has a key in this profile, you are asked before it is replaced. Its models and
+        limits stay.
+
+          tdkd-broker key add --profile sample-dev --provider openrouter
+          tdkd-broker key add --profile sample-dev --provider openai \
+            --source env --key-env SAMPLE_KEY
+          tdkd-broker key add --profile sample-dev --provider gemini \
+            --source exec --pass-env HOME -- /usr/local/bin/sample-vault read gemini
+        """;
+
+    /// <summary>The same without the sources that Windows does not have; see <see cref="PrepareKey"/>.</summary>
+    private static string DetailsForWindows =>
+        $"""
+        Built-in providers: {string.Join(", ", ProviderNames.All)}.
+        For any other address, use 'tdkd-broker endpoint add'.
+
+        You paste the key at the prompt, and the encrypted vault keeps it.
+
+        If the provider already has a key in this profile, you are asked before it is replaced. Its models and
+        limits stay.
+
+          tdkd-broker key add --profile sample-dev --provider openrouter
+        """;
+
     /// <summary>Checks everything that can be checked before the user types a passphrase.</summary>
     private static KeyMaker PrepareKey(
         string source, string? keyVariable, string[] passedVariables, string[] helper)
     {
+        if (OperatingSystem.IsWindows()
+            && (source != KeyText.LocalVaultSource || keyVariable is not null || passedVariables.Length + helper.Length > 0))
+        {
+            throw new CommandException(
+                "On Windows, the broker takes keys only from its encrypted vault, because every program of this user can read "
+                + "what a variable or a helper program hands over. Leave out the options for them, and paste the key at the "
+                + "prompt.");
+        }
+
         if (source != KeyText.EnvironmentSource && keyVariable is not null)
         {
             throw new CommandException("--key-env is only for --source env.");

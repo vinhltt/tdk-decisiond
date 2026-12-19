@@ -25,7 +25,9 @@ internal sealed class EnvKeySource(KeySourceOptions options) : IKeySource
 
         if (!OperatingSystem.IsLinux())
         {
-            throw new KeySourceException($"{binding.Name}: keys from environment variables are not supported on this system yet");
+            throw new KeySourceException(
+                $"{binding.Name}: keys from environment variables are not supported on this system. Replace it with "
+                + "'tdkd-broker key add'.");
         }
 
         var variable = VariableName.Describe(key.Variable);

@@ -22,6 +22,8 @@ public class RuntimeVariableTests
     [InlineData("OPENSSL_CONF")]
     public async Task A_variable_that_stops_an_unprotected_broker_has_no_effect(string variable)
     {
+        Requirements.Linux(
+            "On Windows, such a variable can stop the launcher, which holds no key. That none reaches the broker has its own test");
         Assert.False(await ServesAsync(PublishedBinaries.UnprotectedBroker, variable), "The variable does nothing at all");
 
         Assert.True(await ServesAsync(PublishedBinaries.Broker, variable));
@@ -43,6 +45,7 @@ public class RuntimeVariableTests
     [InlineData("XDG_RUNTIME_DIR")]
     public async Task No_key_is_taken_from_a_variable_that_the_broker_would_have_to_keep(string variable)
     {
+        Requirements.Linux("On Windows, no key comes from a variable, which has its own test");
         await using var user = new BrokerSandbox();
         var key = SentinelKey.Create();
 

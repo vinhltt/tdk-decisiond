@@ -1,0 +1,217 @@
+using System.IO.Pipes;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using Tdkd.Broker.Daemon;
+using Tdkd.Contracts;
+using Tdkd.Contracts.Protocol;
+using Tdkd.TestSupport.Sockets;
+using Tdkd.TestSupport.Upstream;
+
+namespace Tdkd.Broker.Tests.Daemon.Windows;
+
+/// <summary>The pipe of a broker: who gets its name, who is let in, and what happens when somebody else has it.</summary>
+[SupportedOSPlatform("windows")]
+public sealed class PipeBrokerChannelTests : IAsyncDisposable
+{
+    private static readonly SecurityIdentifier SomebodyElse = new("S-1-5-21-1-2-3-1001");
+
+    private readonly BrokerWorld _world = new();
+
+    public PipeBrokerChannelTests() => Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
+
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    private static SecurityIdentifier Administrators => new(WellKnownSidType.BuiltinAdministratorsSid, null);
+
+    public ValueTask DisposeAsync() => _world.DisposeAsync();
+
+    [Fact]
+    public async Task Nothing_listens_at_a_free_name_and_the_next_broker_is_reached()
+    {
+        var channel = BrokerChannel.ForUser(_world.User);
+        Assert.Null(await channel.ConnectAsync(Cancellation));
+        Assert.Equal(ListenerKind.None, (await RunningBroker.FindAsync(channel, TimeSpan.FromSeconds(5))).Kind);
+
+        await UnlockAsync();
+
+        await using var connection = await channel.ConnectAsync(Cancellation);
+        Assert.NotNull(connection);
+        Assert.False(channel.CanReplaceListener);
+        Assert.Equal(ListenerKind.Broker, (await RunningBroker.FindAsync(channel, TimeSpan.FromSeconds(5))).Kind);
+    }
+
+    /// <summary>The right to create an instance would let a client answer others on a pipe that shows the broker as its owner.</summary>
+    [Fact]
+    public async Task The_pipe_belongs_to_the_broker_and_gives_a_client_no_more_than_read_and_write()
+    {
+        using var listener = PipeListener.Claim(_world.Address, [SomebodyElse]);
+        await using var client = BrokerPipe.TryOpen(_world.Address, out _);
+
+        var security = client!.GetAccessControl();
+        var rules = security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier))
+            .Cast<PipeAccessRule>()
+            .ToDictionary(rule => (SecurityIdentifier)rule.IdentityReference);
+
+        Assert.Equal(BrokerPipe.OwnAccount, security.GetOwner(typeof(SecurityIdentifier)));
+        Assert.Equal(new HashSet<SecurityIdentifier> { BrokerPipe.OwnAccount, SomebodyElse }, rules.Keys.ToHashSet());
+        Assert.All(rules.Values, rule => Assert.Equal(AccessControlType.Allow, rule.AccessControlType));
+        Assert.Equal(PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize, rules[SomebodyElse].PipeAccessRights);
+        Assert.False(rules[SomebodyElse].PipeAccessRights.HasFlag(PipeAccessRights.CreateNewInstance));
+    }
+
+    [Fact]
+    public async Task A_client_on_another_computer_cannot_connect()
+    {
+        var other = $"{_world.Address}-open";
+        await using var open = new NamedPipeServerStream(other, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var listener = PipeListener.Claim(_world.Address, [BrokerPipe.OwnAccount]);
+
+        // The name of this computer instead of a dot takes the way over the network, which a pipe without the refusal allows.
+        await using var throughNetwork = Open(other);
+        Assert.True(throughNetwork.IsConnected, "Nothing was shown: this computer does not serve pipes to the network");
+        Assert.ThrowsAny<Exception>(() => Open(_world.Address));
+        await using var local = BrokerPipe.TryOpen(_world.Address, out _);
+        Assert.NotNull(local);
+
+        static NamedPipeClientStream Open(string name)
+        {
+            var client = new NamedPipeClientStream(
+                "127.0.0.1", name, PipeDirection.InOut, PipeOptions.None, TokenImpersonationLevel.Identification);
+            try
+            {
+                client.Connect(TimeSpan.FromSeconds(5));
+                return client;
+            }
+            catch
+            {
+                client.Dispose();
+                throw;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Somebody_who_hides_who_they_are_gets_no_answer()
+    {
+        var broker = await UnlockAsync();
+
+        Assert.Equal(0, await AskAsync(TokenImpersonationLevel.Anonymous));
+        Assert.NotEqual(0, await AskAsync(TokenImpersonationLevel.Identification));
+        Assert.Single((await broker.StatusAsync()).Profiles);
+
+        async Task<int> AskAsync(TokenImpersonationLevel level)
+        {
+            await using var client = new NamedPipeClientStream(
+                ".", _world.Address, PipeDirection.InOut, PipeOptions.Asynchronous, level);
+            await client.ConnectAsync(TimeSpan.FromSeconds(5), Cancellation);
+            try
+            {
+                await client.WriteAsync("GET /status HTTP/1.1\r\nHost: sample\r\n\r\n"u8.ToArray(), Cancellation);
+                return await client.ReadAsync(new byte[1024], Cancellation);
+            }
+            catch (IOException)
+            {
+                return 0;
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("sample")]
+    [InlineData(null)]
+    public async Task Another_program_at_the_name_stops_unlock_and_learns_no_secret(string? answer)
+    {
+        using var stranger = _world.Occupy(_ => answer);
+
+        var refused = await Assert.ThrowsAsync<UnlockRefusedException>(UnlockAsync);
+
+        Assert.Equal(ExitCodes.InternalError, refused.ExitCode);
+        Assert.Contains("End that program, then unlock again", refused.Message);
+        await stranger.StopAsync();
+        Assert.StartsWith("GET /status HTTP/1.1", stranger.ReceivedText);
+        Assert.DoesNotContain("POST", stranger.ReceivedText);
+        Assert.False(_world.Passphrase.IsIn(stranger.Received) || _world.Key.IsIn(stranger.Received), "A secret was sent");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_pipe_that_is_not_for_this_user_stops_unlock_and_is_asked_nothing(bool hasOtherOwner)
+    {
+        Assert.SkipWhen(
+            hasOtherOwner && !Environment.IsPrivilegedProcess, "Only an administrator can give a pipe to another account");
+        var security = new PipeSecurity();
+        security.SetOwner(hasOtherOwner ? Administrators : BrokerPipe.OwnAccount);
+        security.AddAccessRule(new PipeAccessRule(
+            hasOtherOwner ? BrokerPipe.OwnAccount : SomebodyElse, PipeAccessRights.FullControl, AccessControlType.Allow));
+        await using var stranger = NamedPipeServerStreamAcl.Create(
+            _world.Address, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, security);
+        var received = hasOtherOwner ? ReadOnceAsync(stranger) : Task.FromResult(0);
+
+        var refused = await Assert.ThrowsAsync<UnlockRefusedException>(UnlockAsync);
+
+        Assert.Contains("End that program, then unlock again", refused.Message);
+        Assert.Equal(0, await received);
+
+        static async Task<int> ReadOnceAsync(NamedPipeServerStream pipe)
+        {
+            await pipe.WaitForConnectionAsync(Cancellation);
+            return await pipe.ReadAsync(new byte[1024], Cancellation);
+        }
+    }
+
+    /// <summary>Between the question who listens and the moment the broker starts, somebody else can be faster.</summary>
+    [Fact]
+    public void A_name_that_was_taken_in_the_last_moment_is_explained()
+    {
+        using var stranger = _world.Occupy(_ => null);
+
+        var refused = Assert.Throws<BrokerChannelException>(BrokerChannel.ForUser(_world.User).Listen);
+
+        Assert.Contains($"Another program already serves the pipe {_world.Address}", refused.Message);
+    }
+
+    [Fact]
+    public async Task A_second_unlock_waits_for_the_request_that_still_runs()
+    {
+        await using var upstream = await FakeUpstream.StartAsync();
+        upstream.Respond = _ => new FakeResponse(200, "{}") { Delay = TimeSpan.FromSeconds(3) };
+        var vault = _world.Vault(() => [_world.ProfileFor(upstream.Origin)]);
+        var first = await _world.UnlockAsync(vault);
+        var running = first.ForwardAsync();
+        while (upstream.Requests.Count == 0)
+        {
+            await Task.Delay(10, Cancellation);
+        }
+
+        var second = await _world.UnlockAsync(
+            vault, adjust: environment => environment with { HandoverTimeout = TimeSpan.FromSeconds(2) });
+
+        Assert.Equal(200, (await running).Status);
+        Assert.Equal(ExitCodes.Success, await first.Run);
+        Assert.Single((await second.StatusAsync()).Profiles);
+    }
+
+    [Fact]
+    public async Task Many_clients_at_once_are_all_answered()
+    {
+        var broker = await UnlockAsync();
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 64).Select(async _ =>
+        {
+            using var client = LocalAddress.CreateClient(_world.Address);
+            using var request = new HttpRequestMessage(HttpMethod.Get, BrokerProtocol.StatusPath);
+            request.Headers.Add(BrokerProtocol.VersionHeader, BrokerProtocol.Version);
+            using var response = await client.SendAsync(request, Cancellation);
+            return (int)response.StatusCode;
+        }));
+
+        Assert.All(answers, status => Assert.Equal(200, status));
+        Assert.False(broker.Run.IsCompleted);
+    }
+
+    private Task<RunningTestBroker> UnlockAsync() => _world.UnlockAsync(
+        _world.Vault(_world.ProfileFor("http://127.0.0.1:9")),
+        adjust: environment => environment with { HandoverTimeout = TimeSpan.FromSeconds(1) });
+}
