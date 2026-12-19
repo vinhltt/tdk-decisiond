@@ -4,14 +4,14 @@ using System.Text;
 namespace Tdkd.TestSupport.Sockets;
 
 /// <summary>
-/// A program that took over the path of a Unix socket. It keeps every byte it is sent, so a test can tell what a program
+/// A program that took over the address of a broker, a Unix socket or a pipe on Windows. It keeps every byte it is sent, so a test can tell what a program
 /// gives away to whoever listens there.
 /// </summary>
 public sealed class RecordingListener : IDisposable
 {
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(10);
 
-    private readonly Socket _socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+    private readonly LocalListener _listener;
     private readonly MemoryStream _received = new();
     private readonly Lock _gate = new();
     private readonly Func<string, string?> _answer;
@@ -19,12 +19,10 @@ public sealed class RecordingListener : IDisposable
     private readonly Task _serving;
     private int _connections;
 
-    private RecordingListener(string socketPath, Func<string, string?> answer)
+    private RecordingListener(string address, Func<string, string?> answer)
     {
         _answer = answer;
-        File.Delete(socketPath);
-        _socket.Bind(new UnixDomainSocketEndPoint(socketPath));
-        _socket.Listen();
+        _listener = LocalListener.Start(address);
         _serving = ServeAsync();
     }
 
@@ -47,7 +45,7 @@ public sealed class RecordingListener : IDisposable
     /// Gets the head of a request and returns the complete HTTP response. Null leaves the caller without an answer until it
     /// gives up.
     /// </param>
-    public static RecordingListener Start(string socketPath, Func<string, string?> answer) => new(socketPath, answer);
+    public static RecordingListener Start(string address, Func<string, string?> answer) => new(address, answer);
 
     /// <summary>Formats a response the way a broker sends it.</summary>
     /// <param name="headers">Complete header lines, for example <c>X-Sample: 1</c>.</param>
@@ -68,7 +66,7 @@ public sealed class RecordingListener : IDisposable
 
     public void Dispose()
     {
-        _socket.Dispose();
+        _listener.Dispose();
         _stop.Dispose();
     }
 
@@ -99,43 +97,43 @@ public sealed class RecordingListener : IDisposable
         {
             while (!stopped.IsCancellationRequested)
             {
-                answered.Add(CountAndAnswerAsync(await _socket.AcceptAsync(stopped)));
+                answered.Add(CountAndAnswerAsync(await _listener.AcceptAsync(stopped)));
             }
         }
         catch (OperationCanceledException)
         {
             // Told to stop while nobody was connecting.
         }
-        catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
+        catch (Exception exception) when (exception is SocketException or IOException or ObjectDisposedException)
         {
             return;
         }
 
         // Whoever connected just before the stop still waits to be accepted.
-        while (_socket.Poll(0, SelectMode.SelectRead))
+        while (_listener.TryAccept() is { } late)
         {
-            answered.Add(CountAndAnswerAsync(_socket.Accept()));
+            answered.Add(CountAndAnswerAsync(late));
         }
 
         await Task.WhenAll(answered);
     }
 
-    private Task CountAndAnswerAsync(Socket connection)
+    private Task CountAndAnswerAsync(Stream connection)
     {
         Interlocked.Increment(ref _connections);
         return AnswerAsync(connection);
     }
 
-    private async Task AnswerAsync(Socket connection)
+    private async Task AnswerAsync(Stream connection)
     {
-        using (connection)
+        await using (connection)
         {
             var head = new StringBuilder();
             var buffer = new byte[4096];
             try
             {
                 int count;
-                while ((count = await connection.ReceiveAsync(buffer)) > 0)
+                while ((count = await connection.ReadAsync(buffer)) > 0)
                 {
                     lock (_gate)
                     {
@@ -145,13 +143,13 @@ public sealed class RecordingListener : IDisposable
                     head.Append(Encoding.Latin1.GetString(buffer, 0, count));
                     if (head.ToString().Contains("\r\n\r\n", StringComparison.Ordinal) && _answer(head.ToString()) is { } answer)
                     {
-                        await connection.SendAsync(Encoding.UTF8.GetBytes(answer));
-                        connection.Shutdown(SocketShutdown.Send);
+                        await connection.WriteAsync(Encoding.UTF8.GetBytes(answer));
+                        (connection as NetworkStream)?.Socket.Shutdown(SocketShutdown.Send);
                         head.Clear();
                     }
                 }
             }
-            catch (SocketException)
+            catch (IOException)
             {
                 // The other side went away in the middle.
             }

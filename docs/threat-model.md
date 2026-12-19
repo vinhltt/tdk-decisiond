@@ -25,11 +25,11 @@ The short version:
 | Linux | Works | Works with systemd |
 | WSL 2 | Stops only accidental leaks while Windows interop is on | Not supported while Windows interop is on |
 | macOS | Not usable yet. The broker refuses every connection, and its process has no memory protection yet | Not available yet |
-| Windows | Not usable yet. The broker cannot be unlocked | Not available yet |
+| Windows | Works, [with more ways around it](#windows) | Not available yet |
 
 <!-- pending: macos -->
 <!-- pending: windows -->
-Everything below describes Linux. This page will say what holds on macOS and Windows when the broker works there.
+Everything below describes Linux, and the section about [Windows](#windows) says what is different there. This page will say what holds on macOS, and for the service on Windows, when the broker works there.
 
 ## What the broker does at both levels
 
@@ -79,6 +79,16 @@ enabled=false
 Then run `wsl.exe --shutdown` in Windows and start the distribution again. You can then no longer start Windows programs from inside WSL.
 
 We tried this with one version of WSL 2: with interop on, a user without any rights became root, and with interop off, the same attempt was refused. `tdkd status` goes on showing its warning about interop after you turned it off, because WSL still reports it as on. L2 inside WSL has not been tested.
+
+## Windows
+
+Another program under your account cannot open the memory of the unlocked broker, its threads or its access token, and cannot write a dump of it. A library that lies next to `tdkd-broker.exe` or `tdkd.exe` is not loaded. This is tested with the published programs on Windows Server 2025, each time next to a broker without the protection, where the same attempts succeed.
+
+That is still no boundary against a program that targets the broker, and `tdkd status` always says so. All the ways that L1 leaves open on Linux are open here too, and these come on top:
+
+- **It can listen together with the broker.** Windows sees no difference between the broker and another program under your account, so that program can add itself to the pipe of the broker. It then gets some of the questions and can invent answers. It does not get a key. We tested this.
+- **It can attack the start.** For a moment, `unlock` runs in an ordinary process that starts the protected one. Whoever controls that process can start something else in its place. We have not tried this.
+- **An administrator can read everything.** If you work with an administrator account, a program that gets you to confirm a prompt of Windows, or finds a way around that prompt, has the keys.
 
 ## Known limits
 
@@ -130,7 +140,7 @@ It is not rotated and grows until you move it away. At L1 it belongs to you, so 
 
 ## How these statements are checked
 
-The tests below run on every change, on Linux x64 and arm64. The end-to-end tests attack the published programs.
+The tests below run on every change, on Linux x64 and arm64, and those for Windows on Windows Server 2025. The end-to-end tests attack the published programs.
 
 | Statement | Tests |
 |---|---|
@@ -140,6 +150,9 @@ The tests below run on every change, on Linux x64 and arm64. The end-to-end test
 | Fixed addresses and paths | [RouteTests](../tests/Tdkd.E2E.Tests/Routes/RouteTests.cs), [FixedBindingTests](../tests/Tdkd.E2E.Tests/Routes/FixedBindingTests.cs) |
 | Answers that repeat the key | [RepeatedKeyTests](../tests/Tdkd.E2E.Tests/CustomEndpoint/RepeatedKeyTests.cs) |
 | False brokers | [OtherUserListenerTests](../tests/Tdkd.E2E.Tests/FakeBroker/OtherUserListenerTests.cs), [SocketTakeoverTests](../tests/Tdkd.E2E.Tests/FakeBroker/SocketTakeoverTests.cs) |
+| Windows: memory, threads, access token and dump | [UnlockedBrokerTests](../tests/Tdkd.E2E.Tests/Windows/UnlockedBrokerTests.cs), [ProcessProbeTests](../tests/Tdkd.E2E.Tests/Windows/ProcessProbeTests.cs) |
+| Windows: libraries next to the programs | [PlantedLibraryTests](../tests/Tdkd.E2E.Tests/Windows/PlantedLibraryTests.cs) |
+| Windows: false brokers, and programs that join the pipe | [PipeTakeoverTests](../tests/Tdkd.E2E.Tests/Windows/PipeTakeoverTests.cs), [PipeOwnerTests](../tests/Tdkd.E2E.Tests/Windows/PipeOwnerTests.cs) |
 | Commands refuse to run without a terminal | [NoTerminalTests](../tests/Tdkd.E2E.Tests/Unlock/NoTerminalTests.cs), [VaultProtectionTests](../tests/Tdkd.Broker.Tests/Commands/VaultProtectionTests.cs) |
 | Keys from variables and helpers | [EnvironmentKeyTests](../tests/Tdkd.E2E.Tests/KeySources/EnvironmentKeyTests.cs), [HelperKeyTests](../tests/Tdkd.E2E.Tests/KeySources/HelperKeyTests.cs) |
 | The service, attacked by an ordinary user | [KeyExposureTests](../tests/Tdkd.E2E.Tests/LinuxService/KeyExposureTests.cs), [ServiceUseTests](../tests/Tdkd.E2E.Tests/LinuxService/ServiceUseTests.cs), [InstallationTests](../tests/Tdkd.E2E.Tests/LinuxService/InstallationTests.cs) |

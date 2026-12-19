@@ -1,4 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- On Windows the broker of a user has one pipe name on the whole computer, whatever the variables of a test say. -->
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+    <AssemblyAttribute Include="Xunit.v3.ParallelizationAttribute">
+      <Mode>Xunit.Sdk.ParallelMode.None</Mode>
+      <Mode_IsLiteral>true</Mode_IsLiteral>
+    </AssemblyAttribute>
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../../src/Tdkd.Contracts/Tdkd.Contracts.csproj" />
     <!-- Tests that need a vault write one directly; the programs under test still come from TDKD_BIN_DIR. -->

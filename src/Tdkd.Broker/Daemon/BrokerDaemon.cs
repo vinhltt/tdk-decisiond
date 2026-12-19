@@ -29,7 +29,8 @@ internal sealed class BrokerDaemon
     public const string StoppedBySignal = "signal";
     public const string StoppedByLostAddress = "unreachable";
 
-    private static readonly TimeSpan DrainTime = TimeSpan.FromSeconds(5);
+    /// <summary>How long requests that are running get to end after the keys are wiped.</summary>
+    public static readonly TimeSpan DrainTime = TimeSpan.FromSeconds(5);
 
     private readonly DaemonParts _parts;
     private readonly WebApplication _server;

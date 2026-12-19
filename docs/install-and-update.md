@@ -34,9 +34,6 @@ irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps
 
 Both programs go into `%LOCALAPPDATA%\tdkd\bin`, and the script adds that folder to your `PATH`. Open a new terminal afterwards.
 
-<!-- pending: windows -->
-You can create and edit a vault on Windows, but the broker cannot be unlocked yet, so `tdkd` has nothing to ask.
-
 ## Install a fixed version
 
 Add the version when you do not want the newest release, for example to keep several machines the same.

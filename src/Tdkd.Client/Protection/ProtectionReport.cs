@@ -49,7 +49,9 @@ internal static class ProtectionReport
 
         if (os == OsFamily.Windows && level == ProtectionLevel.L1)
         {
-            warnings.Add("on Windows every program of this user can read the memory of an L1 broker; the service (L2) prevents that");
+            warnings.Add(
+                "programs of this user cannot simply read the broker's memory, but L1 is no boundary against a program that "
+                + "targets the broker");
         }
 
         if (facts.IsWindowsAdministrator == true)

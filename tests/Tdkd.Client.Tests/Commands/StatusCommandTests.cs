@@ -37,7 +37,8 @@ public sealed class StatusCommandTests : IDisposable
         Assert.Equal((ExitCodes.Success, ""), (result.ExitCode, result.Error));
         var projectFile = Path.Combine(_client.WorkingDirectory, ".agents", ".tdkd.json");
         var ofWindows = OperatingSystem.IsWindows()
-            ? "\n  warning: on Windows every program of this user can read the memory of an L1 broker; the service (L2) prevents that"
+            ? "\n  warning: programs of this user cannot simply read the broker's memory, but L1 is no boundary against a program that "
+                + "targets the broker"
             : "";
         Assert.Equal(
             $"""

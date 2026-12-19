@@ -11,6 +11,9 @@ namespace Tdkd.E2E.Tests.EnvHijack;
 /// </summary>
 public class LibraryVariableTests
 {
+    public LibraryVariableTests() => Requirements.Linux(
+        "No variable of Windows puts a library into a program. Libraries next to the program have their own tests");
+
     /// <summary>Leaves a line with the program that loaded it.</summary>
     private const string PassiveLibrary = """
         #define _GNU_SOURCE
@@ -103,7 +106,7 @@ public class LibraryVariableTests
         Assert.Equal(ExitCodes.Success, answer.ExitCode);
         Assert.Equal($"Bearer {key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
         Assert.Equal(noted, await File.ReadAllTextAsync(marker, TestContext.Current.CancellationToken));
-        var daemon = UnixSocketPeer.ProcessIdOf(user.SocketPath);
+        var daemon = LocalAddress.ServerProcessOf(user.Address);
         Assert.Throws<UnauthorizedAccessException>(() => File.ReadAllBytes($"/proc/{daemon}/environ"));
     }
 
