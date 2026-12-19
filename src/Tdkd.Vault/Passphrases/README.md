@@ -11,4 +11,4 @@ words, one for every roll of five dice.
   stated at <https://www.eff.org/copyright>
 
 The list is embedded in `tdkd-broker`, so every release has to carry this attribution next to its other third-party
-notices.
+notices. `eng/ci/third-party-licenses.sh` takes it from `eng/licenses/eff-large-wordlist.txt`.

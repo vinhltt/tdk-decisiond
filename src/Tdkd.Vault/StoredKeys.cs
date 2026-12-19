@@ -9,8 +9,11 @@ public static class StoredKeys
 {
     private const int HintSuffixLength = 4;
 
-    /// <summary>A shorter secret part is not shown at all, because four characters would be too much of it.</summary>
-    private const int MinimumLengthForSuffix = 16;
+    /// <summary>
+    /// With a shorter secret part nothing is shown. Four characters would be too much of it, and what looks like a public
+    /// prefix can be most of a key that a person made up.
+    /// </summary>
+    private const int MinimumSecretLength = 16;
 
     private const int MaxPrefixParts = 3;
     private const int MaxPrefixPartLength = 8;
@@ -31,14 +34,15 @@ public static class StoredKeys
 
     /// <summary>
     /// Returns the public prefix and the last four characters, such as <c>sk-sample-…a1b2</c>, to find the key in the
-    /// dashboard of its provider.
+    /// dashboard of its provider. A short key has only <c>…</c>.
     /// </summary>
     internal static string HintFor(ReadOnlySpan<byte> key)
     {
         var prefix = key[..PublicPrefixLength(key)];
         var secret = key[prefix.Length..];
-        var suffix = secret.Length >= MinimumLengthForSuffix ? secret[^HintSuffixLength..] : [];
-        return $"{Encoding.ASCII.GetString(prefix)}…{Encoding.ASCII.GetString(suffix)}";
+        return secret.Length < MinimumSecretLength
+            ? "…"
+            : $"{Encoding.ASCII.GetString(prefix)}…{Encoding.ASCII.GetString(secret[^HintSuffixLength..])}";
     }
 
     internal static void RequirePrintable(ReadOnlySpan<byte> key)

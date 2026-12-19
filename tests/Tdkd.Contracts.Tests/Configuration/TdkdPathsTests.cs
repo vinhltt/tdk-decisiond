@@ -44,6 +44,23 @@ public class TdkdPathsTests
         })));
     }
 
+    [Theory]
+    [InlineData(null, "/run/user/1000/tdkd")]
+    [InlineData("", "/run/user/1000/tdkd")]
+    [InlineData("relative/dir", "/run/user/1000/tdkd")]
+    [InlineData("/run/user/1000", "/run/user/1000/tdkd")]
+    [InlineData("/r", "/r/tdkd")]
+    public void The_folder_of_the_session_counts_when_the_variable_names_none(string? variable, string runtime)
+    {
+        var user = new UserEnvironment(
+            OsFamily.Linux, "/home/sample", "sample", name => name == "XDG_RUNTIME_DIR" ? variable : null)
+        {
+            SessionDirectory = "/run/user/1000",
+        };
+
+        Assert.Equal(TdkdPaths.For(Linux([])) with { RuntimeDirectory = runtime }, TdkdPaths.For(user));
+    }
+
     [Fact]
     public void Mac_uses_application_support()
     {

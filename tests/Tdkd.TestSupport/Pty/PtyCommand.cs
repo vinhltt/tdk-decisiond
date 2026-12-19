@@ -20,6 +20,9 @@ public sealed record PtyCommand(string FileName, IReadOnlyList<string> Arguments
     public bool RedirectStandardStreams { get; init; }
 
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <inheritdoc cref="ProcessOptions.KeepsLoginSession"/>
+    public bool KeepsLoginSession { get; init; }
 }
 
 /// <summary>Waits until the terminal shows a text, then types.</summary>

@@ -26,8 +26,8 @@ public sealed record TdkdPaths(string ConfigFile, string DataDirectory, string S
         var data = AbsoluteOrDefault(user, "XDG_DATA_HOME", $"{user.Home}/.local/share");
         var state = AbsoluteOrDefault(user, "XDG_STATE_HOME", $"{user.Home}/.local/state");
 
-        // Without a session runtime directory, a folder only this user can write beats a predictable name in /tmp.
-        var runtime = AbsoluteOrDefault(user, "XDG_RUNTIME_DIR", null) is { } session
+        // Without the folder of a login session, a folder only this user can write beats a predictable name in /tmp.
+        var runtime = AbsoluteOrDefault(user, "XDG_RUNTIME_DIR", user.SessionDirectory) is { } session
             ? $"{session}/{AppName}"
             : $"{state}/{AppName}/run";
 

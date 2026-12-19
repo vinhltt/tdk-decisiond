@@ -25,7 +25,7 @@ internal static class ScriptRunner
             RedirectStandardOutput = true,
             WorkingDirectory = command.WorkingDirectory ?? "",
         };
-        ProcessRunner.Apply(command.Environment, start);
+        ProcessRunner.Apply(command.Environment, start, command.KeepsLoginSession);
         start.Environment["SHELL"] = "/bin/sh"; // util-linux runs the command with this shell
 
         using var process = Process.Start(start)!;
