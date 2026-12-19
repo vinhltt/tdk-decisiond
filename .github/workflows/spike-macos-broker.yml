@@ -13,8 +13,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  intel:
-    uses: ./.github/workflows/ci-macos.yml
-    with:
-      platform: osx-x64
-      runner: macos-26-intel
+  limits:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Where the core limit and the folder for dumps stand
+        shell: bash
+        run: |
+          eng/ci/create-standard-user.sh
+          sudo chmod 1777 /cores
+          ls -lde /cores
+          look='ulimit -S -c; ulimit -H -c; test -w /cores; echo "writable=$?"; id -un'
+          echo "--- runner"; sh -c "$look"
+          echo "--- runner raised"; sh -c "ulimit -S -c unlimited && $look"
+          echo "--- other user"; sudo -n -u tdkd-agent env -i /bin/sh -c "ulimit -S -c unlimited && $look"
+          mkdir /private/tmp/try && cd /private/tmp/try && chmod 755 .
+          cp -R "$DOTNET_ROOT" dotnet
+          cat >app.cs <<'E'
+          using System.Diagnostics;
+          var start = new ProcessStartInfo("/bin/sh", ["-c", args[0]]) { RedirectStandardOutput = true };
+          using var child = Process.Start(start)!;
+          Console.Write(child.StandardOutput.ReadToEnd());
+          E
+          dotnet publish app.cs -p:PublishAot=false -o out >/dev/null && chmod -R a+rX .
+          echo "--- from .NET"; sudo -n -u tdkd-agent env -i HOME=/Users/tdkd-agent DOTNET_ROOT=$PWD/dotnet /bin/sh -c 'ulimit -S -c unlimited && exec "$@"' sh "$PWD/dotnet/dotnet" out/app.dll "$look"
