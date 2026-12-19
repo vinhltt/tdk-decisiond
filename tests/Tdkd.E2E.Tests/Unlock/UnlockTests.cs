@@ -22,8 +22,28 @@ public class UnlockTests
         BrokerSandbox.AssertSuccess(unlocked, "unlock");
         Assert.Contains($"{BrokerSandbox.Endpoint}  {upstream.Origin}  key from the vault  no daily budget", unlocked.Screen);
         Assert.Contains("Unlocked 1 profile(s)", unlocked.Screen);
+        var status = (await user.RunClientAsync("status")).StandardOutput;
+        Assert.Contains("L1", status);
+        Assert.Equal(OperatingSystem.IsWindows(), status.Contains("L1 is no boundary", StringComparison.Ordinal));
         Assert.Equal(ExitCodes.Success, (await user.AskAsync()).ExitCode);
         Assert.Equal($"Bearer {key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
+    }
+
+    /// <summary>Every client is a program of its own, as when several agents ask at the same moment.</summary>
+    [Fact]
+    public async Task Many_clients_at_once_are_all_answered()
+    {
+        const int clients = 32;
+        await using var upstream = await SystemOne.StartAsync();
+        await using var user = new BrokerSandbox();
+        await user.SetUpWithEndpointAsync(upstream.Origin);
+        var daemon = await user.UnlockAsync();
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, clients).Select(_ => user.AskAsync()));
+
+        Assert.All(answers, answer => Assert.Equal((ExitCodes.Success, ""), (answer.ExitCode, answer.StandardError)));
+        Assert.Equal(clients, upstream.Requests.Count);
+        Assert.True(BrokerSandbox.IsRunning(daemon));
     }
 
     /// <summary>A shell pipeline or a secret manager takes the streams, but the user is still at the terminal.</summary>
