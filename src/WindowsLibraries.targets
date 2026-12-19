@@ -6,10 +6,15 @@
   </ItemGroup>
 
   <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('win-')) and '$(Configuration)' != 'SecurityControl'">
-    <!-- The runtime looks for a library next to the program first, unless the linker resolves it. These are the libraries of
-         .NET that it does not resolve by itself; the name has to be spelled as in .NET, with or without its extension. -->
-    <DirectPInvoke Include="advapi32;advapi32.dll;bcrypt;BCrypt.dll;crypt32;crypt32.dll" />
-    <DirectPInvoke Include="iphlpapi;iphlpapi.dll;ncrypt;ncrypt.dll;shell32;shell32.dll;sspicli;sspicli.dll" />
+    <!-- The runtime looks for a library next to the program first, unless the linker resolves it. That holds for kernel32 and
+         ntdll too: the copy that every process has already does not stop the runtime from loading another one by its path.
+         The linker knows most functions of these libraries by itself, but not all that .NET uses. Every library of .NET that
+         an import library exists for is listed; the name has to be spelled as in .NET, with or without its extension. -->
+    <DirectPInvoke Include="kernel32;kernel32.dll;ntdll;ntdll.dll;ucrtbase;ucrtbase.dll;user32;user32.dll" />
+    <DirectPInvoke Include="advapi32;advapi32.dll;bcrypt;bcrypt.dll;BCrypt.dll;crypt32;crypt32.dll;ncrypt;ncrypt.dll" />
+    <DirectPInvoke Include="ole32;ole32.dll;oleaut32;oleaut32.dll;version;version.dll;Normaliz;Normaliz.dll" />
+    <DirectPInvoke Include="iphlpapi;iphlpapi.dll;mswsock;mswsock.dll;ws2_32;ws2_32.dll" />
+    <DirectPInvoke Include="secur32;secur32.dll;shell32;shell32.dll;sspicli;sspicli.dll" />
     <NativeLibrary Include="shell32.lib" />
 
     <!-- The loader of Windows itself would look there too, for what the program is linked to. 0x800 is

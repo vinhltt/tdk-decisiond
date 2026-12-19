@@ -18,11 +18,14 @@ namespace Tdkd.E2E.Tests.Windows;
 [SupportedOSPlatform("windows")]
 public sealed class PlantedLibraryTests : IDisposable
 {
-    /// <summary>What .NET and the C runtime use for cryptography, certificates, accounts, names and the network.</summary>
+    /// <summary>
+    /// What .NET and the C runtime use for cryptography, certificates, accounts, names and the network. A process has the
+    /// first three from its start, and would still load a second copy that it finds by its path.
+    /// </summary>
     private static readonly string[] Libraries =
     [
-        "advapi32", "bcrypt", "bcryptprimitives", "crypt32", "cryptbase", "cryptsp", "dbghelp", "dnsapi", "gpapi", "iphlpapi",
-        "kernel.appcore", "msasn1", "msvcrt", "mswsock", "ncrypt", "ncryptsslp", "normaliz", "nsi", "ntasn1", "ole32", "oleaut32",
+        "kernel32", "ntdll", "ucrtbase", "advapi32", "bcrypt", "bcryptprimitives", "crypt32", "cryptbase", "cryptsp", "dbghelp", "dnsapi",
+        "gpapi", "iphlpapi", "kernel.appcore", "msasn1", "msvcrt", "mswsock", "ncrypt", "ncryptsslp", "normaliz", "nsi", "ntasn1", "ole32", "oleaut32",
         "powrprof", "profapi", "rsaenh", "schannel", "secur32", "shell32", "sspicli", "umpdc", "user32", "userenv", "version",
         "winhttp", "winmm", "wintrust", "winnsi", "wldp", "ws2_32",
     ];
