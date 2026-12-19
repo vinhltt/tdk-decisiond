@@ -191,7 +191,7 @@ internal static class UpdateFlow
     {
         try
         {
-            WriteAccess.RequireExclusive(target.Folder);
+            WriteAccess.RequireExclusiveChain(target.Folder);
             foreach (var program in target.Programs.Select(program => Path.Combine(target.Folder, program.FileName)))
             {
                 if (File.Exists(program))

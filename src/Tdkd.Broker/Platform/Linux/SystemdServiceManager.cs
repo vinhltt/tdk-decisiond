@@ -290,10 +290,7 @@ internal sealed class SystemdServiceManager : IServiceManager
                 + $"run 'sudo {ProgramFolder}/tdkd-broker service install'.");
         }
 
-        for (var path = program; path is not null; path = Path.GetDirectoryName(path))
-        {
-            WriteAccess.RequireExclusive(path);
-        }
+        WriteAccess.RequireExclusiveChain(program);
     }
 
     private List<(string Account, string Name)> ChooseUsers(IReadOnlyList<string> names)
