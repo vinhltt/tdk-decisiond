@@ -52,20 +52,24 @@ public class MacAccessListTests
             directory.PathOf("bin"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
 
         WriteAccess.RequireExclusive(folder);
-        await AddAsync("everyone deny delete");
-        await AddAsync("everyone allow list,search");
-        await AddAsync($"{Environment.UserName} allow add_file,delete");
+        await ChangeAsync("+a", "everyone deny delete");
+        await ChangeAsync("+a", "everyone allow list,search");
+        await ChangeAsync("+a", $"{Environment.UserName} allow add_file,delete");
         WriteAccess.RequireExclusive(folder);
-        await AddAsync("everyone allow add_file");
+        await ChangeAsync("+a", "everyone allow add_file");
 
         var refusal = Assert.Throws<CommandException>(() => WriteAccess.RequireExclusive(folder));
         Assert.Equal(ExitCodes.UnsafeEnvironment, refusal.ExitCode);
         Assert.Contains("chmod -N", refusal.Message);
 
-        async Task AddAsync(string entry)
+        // What the message says. Otherwise nobody could delete the folder either.
+        await ChangeAsync("-N");
+        WriteAccess.RequireExclusive(folder);
+
+        async Task ChangeAsync(params string[] change)
         {
-            var added = await ProcessRunner.RunAsync("/bin/chmod", ["+a", entry, folder]);
-            Assert.True(added.ExitCode == 0, added.StandardError);
+            var changed = await ProcessRunner.RunAsync("/bin/chmod", [.. change, folder]);
+            Assert.True(changed.ExitCode == 0, changed.StandardError);
         }
     }
 
