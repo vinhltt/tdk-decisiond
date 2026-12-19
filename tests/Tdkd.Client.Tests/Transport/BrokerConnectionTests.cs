@@ -111,8 +111,6 @@ public sealed class BrokerConnectionTests : IDisposable
     [Fact]
     public void A_missing_broker_is_looked_for_twice()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix sockets only");
-
         var result = _client.Run(Ask);
 
         Assert.Equal(ExitCodes.BrokerLocked, result.ExitCode);
@@ -139,6 +137,7 @@ public sealed class BrokerConnectionTests : IDisposable
     [Fact]
     public async Task A_service_that_excludes_this_user_is_named_when_there_is_no_other_broker()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix sockets only");
         Assert.SkipWhen(ClientHarness.CurrentUser == 0, "Root may open every socket");
         await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
         UseBothSockets();
@@ -154,6 +153,7 @@ public sealed class BrokerConnectionTests : IDisposable
     [Fact]
     public async Task A_service_that_excludes_this_user_does_not_block_the_broker_of_the_user()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix sockets only");
         Assert.SkipWhen(ClientHarness.CurrentUser == 0, "Root may open every socket");
         await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
         await using var user = await FakeBroker.StartAsync(_client.UserSocket);
@@ -168,6 +168,7 @@ public sealed class BrokerConnectionTests : IDisposable
     [Fact]
     public void A_socket_path_that_is_too_long_is_reported_and_not_a_crash()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix sockets only");
         _client.Addresses =
             [new BrokerAddress(ProtectionLevel.L1, BrokerTransport.UnixSocket, _client.PathOf(new string('a', 200)))];
 

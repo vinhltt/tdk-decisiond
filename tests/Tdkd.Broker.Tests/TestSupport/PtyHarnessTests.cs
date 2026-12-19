@@ -9,7 +9,7 @@ public sealed class PtyHarnessTests
     // Opening /dev/tty is what decides whether a process has a controlling terminal.
     private const string OpenTerminal = "if (: </dev/tty) 2>/dev/null; then echo terminal; else echo none; fi";
 
-    public PtyHarnessTests() => Assert.SkipUnless(PtyHarness.IsSupported, "No terminal harness on this system");
+    public PtyHarnessTests() => Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no shell to run these commands");
 
     [Fact]
     public async Task The_harness_gives_a_controlling_terminal()

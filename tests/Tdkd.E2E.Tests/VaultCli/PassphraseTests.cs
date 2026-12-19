@@ -13,7 +13,7 @@ public class PassphraseTests
     [Fact]
     public async Task Generated_secrets_open_the_vault_and_are_shown_only_on_the_terminal()
     {
-        await using var user = new BrokerSandbox();
+        await using var user = new BrokerSandbox(neverUnlocks: true);
         var secrets = await user.SetUpWithGeneratedSecretsAsync();
 
         var opened = await OpenAsync(user, user.FileWith(secrets.Passphrase));
@@ -30,7 +30,7 @@ public class PassphraseTests
     [Fact]
     public async Task The_recovery_key_replaces_a_forgotten_passphrase()
     {
-        await using var user = new BrokerSandbox();
+        await using var user = new BrokerSandbox(neverUnlocks: true);
         var secrets = await user.SetUpWithGeneratedSecretsAsync();
         var recoveryKey = user.FileWith(secrets.RecoveryKey);
         var added = await user.RunBrokerAsync(
@@ -54,8 +54,8 @@ public class PassphraseTests
     [Fact]
     public async Task A_wrong_recovery_key_changes_nothing()
     {
-        await using var user = new BrokerSandbox();
-        await using var stranger = new BrokerSandbox();
+        await using var user = new BrokerSandbox(neverUnlocks: true);
+        await using var stranger = new BrokerSandbox(neverUnlocks: true);
         var secrets = await user.SetUpWithGeneratedSecretsAsync();
         var ofStranger = await stranger.SetUpWithGeneratedSecretsAsync();
         var before = await File.ReadAllBytesAsync(user.IdentityFile, TestContext.Current.CancellationToken);

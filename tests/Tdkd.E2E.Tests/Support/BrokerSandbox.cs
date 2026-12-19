@@ -34,9 +34,14 @@ internal sealed class BrokerSandbox : IAsyncDisposable
     private readonly HashSet<int> _daemons = [];
 
     /// <param name="broker">The released broker when null.</param>
-    public BrokerSandbox(string? broker = null)
+    /// <param name="neverUnlocks">The test only creates and edits the vault, which works on Windows as well.</param>
+    public BrokerSandbox(string? broker = null, bool neverUnlocks = false)
     {
-        Requirements.Linux();
+        if (!neverUnlocks || !OperatingSystem.IsWindows())
+        {
+            Requirements.Linux();
+        }
+
         Broker = broker ?? PublishedBinaries.Broker;
         Client = PublishedBinaries.Client;
         PassphraseFile = FileWith(Passphrase);
@@ -45,7 +50,7 @@ internal sealed class BrokerSandbox : IAsyncDisposable
         foreach (var (name, folder) in new[]
         {
             ("HOME", "home"), ("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"), ("XDG_STATE_HOME", "state"),
-            ("XDG_RUNTIME_DIR", "run"),
+            ("XDG_RUNTIME_DIR", "run"), ("USERPROFILE", "profile"), ("LOCALAPPDATA", "local"),
         })
         {
             environment[name] = Directory.CreateDirectory(_user.PathOf(folder)).FullName;
@@ -67,11 +72,11 @@ internal sealed class BrokerSandbox : IAsyncDisposable
     /// <summary>Everything the programs stored for this user.</summary>
     public string UserDirectory => _user.Root;
 
-    public string ConfigFile => _user.PathOf("config", "tdkd", "config.json");
+    public string ConfigFile => FileOf("config", "config.json");
 
-    public string VaultFile => _user.PathOf("data", "tdkd", "vault.age");
+    public string VaultFile => FileOf("data", "vault.age");
 
-    public string IdentityFile => _user.PathOf("data", "tdkd", "identity.age");
+    public string IdentityFile => FileOf("data", "identity.age");
 
     public string AuditLog => _user.PathOf("state", "tdkd", "audit.log");
 
@@ -91,12 +96,14 @@ internal sealed class BrokerSandbox : IAsyncDisposable
     public async Task<PtyResult> RunBrokerAsync(
         IReadOnlyList<string> arguments, IReadOnlyList<PtyStep> steps, IReadOnlyDictionary<string, string?>? more = null)
     {
-        // The extra variables go only to the broker, not to the programs that make up the terminal.
-        var settings = (more ?? new Dictionary<string, string?>()).Select(variable => $"{variable.Key}={variable.Value}").ToList();
+        // The extra variables go only to the broker, not to the programs that make up the terminal. On Windows there are none.
+        var settings = OperatingSystem.IsWindows()
+            ? []
+            : (more ?? new Dictionary<string, string?>()).Select(variable => $"{variable.Key}={variable.Value}").ToList();
         var result = await PtyHarness.RunAsync(new PtyCommand(
             settings.Count == 0 ? Broker : "/usr/bin/env", settings.Count == 0 ? arguments : [.. settings, Broker, .. arguments])
         {
-            Environment = Environment,
+            Environment = OperatingSystem.IsWindows() ? Merge(Environment, more) : Environment,
             Steps = steps,
             RedirectStandardStreams = true,
         });
@@ -331,6 +338,10 @@ internal sealed class BrokerSandbox : IAsyncDisposable
         _user.Dispose();
         _secrets.Dispose();
     }
+
+    /// <summary>Windows keeps everything of the broker in one folder.</summary>
+    private string FileOf(string folder, string name) =>
+        OperatingSystem.IsWindows() ? _user.PathOf("local", "tdkd", name) : _user.PathOf(folder, "tdkd", name);
 
     private static IReadOnlyDictionary<string, string?> Merge(
         IReadOnlyDictionary<string, string?> variables, IReadOnlyDictionary<string, string?>? more)

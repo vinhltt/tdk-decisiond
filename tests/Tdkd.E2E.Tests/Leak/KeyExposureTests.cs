@@ -86,7 +86,7 @@ public class KeyExposureTests
     [InlineData("[env:SAMPLE=1]")]
     public async Task No_switch_makes_the_programs_talk_about_their_input(string option)
     {
-        await using var user = new BrokerSandbox();
+        await using var user = new BrokerSandbox(neverUnlocks: true);
         var pasted = SentinelKey.Create();
 
         var client = await user.RunClientAsync(option, "status");

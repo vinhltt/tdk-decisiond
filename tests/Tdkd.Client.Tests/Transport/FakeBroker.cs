@@ -1,4 +1,8 @@
 using System.Collections.Concurrent;
+using System.IO.Pipes;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -11,7 +15,7 @@ using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.Client.Tests.Transport;
 
-/// <summary>A broker on a Unix socket that speaks the protocol, records every request and holds no key.</summary>
+/// <summary>A broker that speaks the protocol, records every request and holds no key.</summary>
 internal sealed class FakeBroker : IAsyncDisposable
 {
     private readonly WebApplication _server;
@@ -32,14 +36,21 @@ internal sealed class FakeBroker : IAsyncDisposable
     public IReadOnlyList<RecordedRequest> Forwarded =>
         [.. _requests.Where(request => request.Target == BrokerProtocol.ForwardPath)];
 
-    public static async Task<FakeBroker> StartAsync(string socketPath)
+    /// <param name="location">Path of the socket, or name of the pipe on Windows.</param>
+    public static async Task<FakeBroker> StartAsync(string location)
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "The client reaches a broker only over a Unix socket");
-
-        File.Delete(socketPath);
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(options => options.ListenUnixSocket(socketPath));
+        if (OperatingSystem.IsWindows())
+        {
+            ListenOnPipe(builder, location);
+        }
+        else
+        {
+            File.Delete(location);
+            builder.WebHost.ConfigureKestrel(options => options.ListenUnixSocket(location));
+        }
+
         var broker = new FakeBroker(builder.Build());
         broker._server.Run(broker.HandleAsync);
         await broker._server.StartAsync();
@@ -87,6 +98,23 @@ internal sealed class FakeBroker : IAsyncDisposable
     };
 
     public async ValueTask DisposeAsync() => await _server.DisposeAsync();
+
+    [SupportedOSPlatform("windows")]
+    private static void ListenOnPipe(WebApplicationBuilder builder, string name)
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        var security = new PipeSecurity();
+
+        // Without this, the pipe of an administrator belongs to the group of all administrators.
+        security.SetOwner(identity.User!);
+        security.AddAccessRule(new PipeAccessRule(identity.User!, PipeAccessRights.FullControl, AccessControlType.Allow));
+        builder.WebHost.UseNamedPipes(options =>
+        {
+            options.CurrentUserOnly = false;
+            options.PipeSecurity = security;
+        });
+        builder.WebHost.ConfigureKestrel(options => options.ListenNamedPipe(name));
+    }
 
     private async Task HandleAsync(HttpContext context)
     {
