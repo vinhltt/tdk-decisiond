@@ -317,7 +317,7 @@ public sealed class ForwardingTests
         Assert.Single(upstream.Requests);
     }
 
-    /// <summary>Windows has an authority only after somebody needed it, so the user learns how to make it fetch one.</summary>
+    /// <summary>Windows has an authority only after somebody needed it, so the user learns how to get one.</summary>
     [Fact]
     public async Task Only_where_Windows_chooses_the_authorities_the_error_says_how_to_get_a_missing_one()
     {
@@ -343,6 +343,7 @@ public sealed class ForwardingTests
         Assert.Equal(
             OperatingSystem.IsWindows(),
             ofSystem.Body.Contains($"Invoke-WebRequest -UseBasicParsing {upstream.Origin}", StringComparison.Ordinal));
+        Assert.Equal(OperatingSystem.IsWindows(), ofSystem.Body.Contains("'tdkd-broker unlock' again", StringComparison.Ordinal));
         Assert.DoesNotContain("Invoke-WebRequest", ofEndpoint.Body);
     }
 

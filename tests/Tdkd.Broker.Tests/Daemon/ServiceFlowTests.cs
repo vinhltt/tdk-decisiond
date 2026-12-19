@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using System.Security.Cryptography.X509Certificates;
 using System.Security.Principal;
 using System.Text.Json;
 using Tdkd.Broker.Commands;
@@ -78,6 +79,25 @@ public sealed class ServiceFlowTests : IAsyncDisposable
         var service = await _world.StartAsync();
 
         await Assert.ThrowsAsync<HttpRequestException>(service.StatusAsync);
+    }
+
+    /// <summary>Nobody unlocks a service, so the advice for the broker of a user would lead nowhere.</summary>
+    [Fact]
+    public async Task On_Windows_a_missing_authority_takes_an_administrator_who_starts_the_service_again()
+    {
+        using var authority = new TestCertificateAuthority();
+        using var otherAuthority = new TestCertificateAuthority();
+        await using var upstream = await FakeUpstream.StartAsync(authority.IssueServerCertificate());
+        _world.CreateVault(_world.ProfileFor(upstream.Origin));
+        _world.SystemRoots = () => [X509Certificate2.CreateFromPem(otherAuthority.CertificatePem)];
+        var service = await _world.StartAsync();
+
+        var refused = await service.ForwardAsync();
+
+        Assert.Equal(BrokerErrorCodes.UpstreamTlsFailed, refused.Error);
+        Assert.Equal(
+            OperatingSystem.IsWindows(), refused.Body.Contains("'Restart-Service tdkd-broker'", StringComparison.Ordinal));
+        Assert.DoesNotContain("unlock", refused.Body);
     }
 
     [Fact]
@@ -254,6 +274,9 @@ public sealed class ServiceFlowTests : IAsyncDisposable
 
         public FakeServiceRuntime Runtime { get; }
 
+        public Func<X509Certificate2Collection> SystemRoots { get; set; } =
+            () => throw new TrustRootsException("No test uses the system's authorities");
+
         public SentinelKey Key => _samples.Key;
 
         public VaultProfile ProfileFor(string origin, string name = BrokerWorld.Profile, BudgetLimit? budget = null) =>
@@ -281,7 +304,7 @@ public sealed class ServiceFlowTests : IAsyncDisposable
             {
                 Runtime = Runtime,
                 OpenStore = () => LocalVault.ForService(Runtime.Paths),
-                SystemRoots = () => throw new TrustRootsException("No test uses the system's authorities"),
+                SystemRoots = SystemRoots,
                 Limits = new ForwardLimits(64 * 1024, 64 * 1024, TimeSpan.FromSeconds(10)),
                 Serving = serving.SetResult,
             };

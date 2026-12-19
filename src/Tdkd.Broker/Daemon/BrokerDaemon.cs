@@ -59,7 +59,7 @@ internal sealed class BrokerDaemon
         BrokerDaemon? daemon = null;
         var forwarder = new Forwarder(
             parts.Routes, parts.Keys, parts.Clients, parts.Ledger, parts.Audit, parts.Limits, parts.Clock,
-            RequestHandler.ProgramVersion);
+            RequestHandler.ProgramVersion, policy);
         var handler = new RequestHandler(
             parts.Routes, forwarder, parts.Ledger, policy, expiresAt,
             wipeKeys: parts.Keys.Dispose,
