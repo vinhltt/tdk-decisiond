@@ -1,7 +1,7 @@
 name: spike-windows-parts
 
 # Runs the Windows jobs of another branch before its pull request is opened. This file stays on its branch.
-# fourth run
+# broker of the user on a pipe, first run
 on:
   push:
     branches: [feat/windows-broker]
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 72247e0733a4a23cec176d0f7cf3a1b9d83fa2fb
+          ref: dd51392123a700d53fd1cd7a1fffbbf9617d59a1
           path: parts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 72247e0733a4a23cec176d0f7cf3a1b9d83fa2fb
+          ref: dd51392123a700d53fd1cd7a1fffbbf9617d59a1
           path: parts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -66,7 +66,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 72247e0733a4a23cec176d0f7cf3a1b9d83fa2fb
+          ref: dd51392123a700d53fd1cd7a1fffbbf9617d59a1
           path: parts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -79,3 +79,27 @@ jobs:
       - if: always() && steps.publish.outcome == 'success'
         shell: pwsh
         run: eng/ci/security-windows.ps1
+
+  live:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults: { run: { shell: bash, working-directory: parts } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: dd51392123a700d53fd1cd7a1fffbbf9617d59a1
+          path: parts
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: parts/global.json
+      - run: eng/ci/live-providers.sh prepare win-x64
+      - name: Store a made-up key that no provider gets, so that the scan has something to look for
+        env:
+          TDKD_TEST_CLOUDFLARE: sk-sample-0000000000000000000000000000000000000000
+        run: eng/ci/live-providers.sh store-keys
+      - run: eng/ci/live-providers.sh test win-x64
+      - if: always()
+        run: eng/ci/live-providers.sh scan
+      - if: always()
+        run: eng/ci/live-providers.sh delete-keys
