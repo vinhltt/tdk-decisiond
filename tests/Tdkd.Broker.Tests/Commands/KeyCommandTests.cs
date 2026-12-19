@@ -147,14 +147,12 @@ public sealed class KeyCommandTests : IDisposable
     [InlineData("openrouter --account-id 0123abcd", ExitCodes.InvalidUsage, "only for a provider whose address contains one")]
     [InlineData("cloudflare --account-id a/b", ExitCodes.InvalidUsage, "not valid")]
     [InlineData("openrouter --key-env SAMPLE_KEY", ExitCodes.InvalidUsage, "only for --source env")]
-    [InlineData("openrouter --pass-env HOME", ExitCodes.InvalidUsage, "only for --source exec")]
     [InlineData("openrouter --source env", ExitCodes.InvalidUsage, "needs --key-env")]
     [InlineData("openrouter --source env --key-env LD_PRELOAD", ExitCodes.UnsafeEnvironment, "refused")]
     [InlineData("openrouter --source env --key-env https_proxy", ExitCodes.UnsafeEnvironment, "refused")]
     [InlineData("openrouter --source env --key-env HOME", ExitCodes.UnsafeEnvironment, "the broker reads that variable itself")]
     [InlineData("openrouter --source env --key-env 1SAMPLE", ExitCodes.InvalidUsage, "letters, digits and underscores")]
     [InlineData("openrouter --source env --key-env SAMPLE-KEY", ExitCodes.InvalidUsage, "letters, digits and underscores")]
-    [InlineData("openrouter --source env --key-env SAMPLE --pass-env HOME", ExitCodes.InvalidUsage, "only for --source exec")]
     public async Task What_cannot_work_is_refused_before_the_passphrase(string options, int exitCode, string reason)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), OnlyFromTheVault);
@@ -163,6 +161,8 @@ public sealed class KeyCommandTests : IDisposable
     }
 
     [Theory]
+    [InlineData("openrouter --pass-env HOME", ExitCodes.InvalidUsage, "only for --source exec")]
+    [InlineData("openrouter --source env --key-env SAMPLE --pass-env HOME", ExitCodes.InvalidUsage, "only for --source exec")]
     [InlineData("openrouter --source exec", ExitCodes.InvalidUsage, "needs the helper after --")]
     [InlineData("openrouter --source exec --pass-env DOTNET_ROOT -- /bin/sh", ExitCodes.UnsafeEnvironment, "refused")]
     [InlineData("openrouter --source exec -- sh", ExitCodes.InvalidUsage, "absolute path")]

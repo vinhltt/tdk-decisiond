@@ -24,9 +24,6 @@ sudo security authorizationdb write system.privilege.taskport allow
 sudo security authorizationdb write system.privilege.taskport.debug allow
 csrutil status
 
-# The same for a test that adds an authority to the keychain of the system.
-sudo security authorizationdb write com.apple.trust-settings.admin allow
-
 # Every user may leave a core dump.
 sudo chmod 1777 /cores
 

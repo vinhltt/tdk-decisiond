@@ -54,7 +54,8 @@ public class NetworkVariableTests
     public async Task No_variable_adds_an_authority_the_broker_trusts(string variable)
     {
         Requirements.Linux(
-            "These variables belong to OpenSSL. An authority that was added to the system has its own test on Windows and macOS");
+            "These variables belong to OpenSSL. An authority that only the user trusts has its own test on Windows. macOS asks on "
+            + "the screen before it trusts one, so no test can add it there");
         await using var user = new BrokerSandbox();
         using var authority = new TestCertificateAuthority();
         await using var upstream = await StartAsync(authority);
