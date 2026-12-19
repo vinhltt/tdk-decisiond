@@ -13,9 +13,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  accounts:
+  launchd:
     runs-on: macos-26-intel
-    timeout-minutes: 20
+    timeout-minutes: 8
     defaults:
       run:
         shell: bash
@@ -28,17 +28,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
       - name: Create a user without administrator rights
         run: eng/ci/create-standard-user.sh
-      - name: Publish the experiment program
-        timeout-minutes: 12
-        run: spike/probes/compile.sh program osx-x64 "$TARGETS"
-      - name: Accounts
+      - name: Sudo and launchd
         timeout-minutes: 4
-        run: spike/probes/accounts.sh
+        run: spike/probes/launchd.sh
       - name: All results
         if: always()
-        run: spike/probes/verdict.sh accounts
+        run: spike/probes/verdict.sh launchd
