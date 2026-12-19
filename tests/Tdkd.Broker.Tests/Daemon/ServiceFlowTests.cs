@@ -63,12 +63,13 @@ public sealed class ServiceFlowTests : IAsyncDisposable
     [Fact]
     public async Task The_service_goes_on_without_its_socket()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "A pipe stays with the program that created it, so it cannot get lost");
         _world.CreateVault(_world.ProfileFor("http://127.0.0.1:9"));
         var clock = new ManualClock(new DateTimeOffset(2026, 12, 17, 8, 0, 0, TimeSpan.Zero));
         _world.Clock = clock;
         var service = await _world.StartAsync();
 
-        File.Delete(_world.Runtime.SocketPath);
+        File.Delete(_world.Runtime.Address);
         for (var check = 0; check < 10; check++)
         {
             clock.Advance(DaemonPolicy.UserReachabilityCheck);
