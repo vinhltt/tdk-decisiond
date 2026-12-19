@@ -25,11 +25,10 @@ The short version:
 | Linux | Works | Works with systemd |
 | WSL 2 | Stops only accidental leaks while Windows interop is on | Not supported while Windows interop is on |
 | macOS | Not usable yet. The broker refuses every connection, and its process has no memory protection yet | Not available yet |
-| Windows | Works, [with more ways around it](#windows) | Not available yet |
+| Windows | Works, [with more ways around it](#windows) | Works, and is a boundary [only for a standard account](#the-service-on-windows) |
 
 <!-- pending: macos -->
-<!-- pending: windows -->
-Everything below describes Linux, and the section about [Windows](#windows) says what is different there. This page will say what holds on macOS, and for the service on Windows, when the broker works there.
+Everything below describes Linux, and the section about [Windows](#windows) says what is different there. This page will say what holds on macOS when the broker works there.
 
 ## What the broker does at both levels
 
@@ -89,6 +88,15 @@ That is still no boundary against a program that targets the broker, and `tdkd s
 - **It can listen together with the broker.** Windows sees no difference between the broker and another program under your account, so that program can add itself to the pipe of the broker. It then gets some of the questions and can invent answers. It does not get a key. We tested this.
 - **It can attack the start.** For a moment, `unlock` runs in an ordinary process that starts the protected one. Whoever controls that process can start something else in its place. We have not tried this.
 - **An administrator can read everything.** If you work with an administrator account, a program that gets you to confirm a prompt of Windows, or finds a way around that prompt, has the keys.
+
+### The service on Windows
+
+The service runs under an account that exists only for it and has no right to gain. From a standard account, and from an administrator account whose program was not started with "Run as administrator", every one of these attempts was refused: opening the process, its threads or its access token, reading its files, stopping or changing the service, replacing its program, changing the list of users, and joining its pipe. This is tested with the installed service on Windows Server 2025. An administrator who uses the right to debug other programs does the same each time and finds the key, so the attempts do work when nothing is in their way.
+
+- **With a standard account it is a boundary**, like the service on Linux.
+- **With an administrator account it only raises the effort.** A program of yours asks for administrator rights, you click on "Yes", and it can read the memory of the service. Microsoft does not treat that prompt as a security boundary, and ways around it are known. `tdkd status` says so whenever your account is an administrator.
+- **The encryption does not help against other users of the computer.** Windows encrypts what opens the vault with a key that every program on the computer may use. Only the access list of the folder keeps others out, so a copy of the folder in another place gives the keys away. We tested this with a copy.
+- **Somebody can take the name of the pipe while the service is stopped.** The service then does not start, and `tdkd` refuses to talk to the other program, because another account serves the pipe. We tested this.
 
 ## Known limits
 
@@ -155,6 +163,7 @@ The tests below run on every change, on Linux x64 and arm64, and those for Windo
 | Windows: false brokers, and programs that join the pipe | [PipeTakeoverTests](../tests/Tdkd.E2E.Tests/Windows/PipeTakeoverTests.cs), [PipeOwnerTests](../tests/Tdkd.E2E.Tests/Windows/PipeOwnerTests.cs) |
 | Commands refuse to run without a terminal | [NoTerminalTests](../tests/Tdkd.E2E.Tests/Unlock/NoTerminalTests.cs), [VaultProtectionTests](../tests/Tdkd.Broker.Tests/Commands/VaultProtectionTests.cs) |
 | Keys from variables and helpers | [EnvironmentKeyTests](../tests/Tdkd.E2E.Tests/KeySources/EnvironmentKeyTests.cs), [HelperKeyTests](../tests/Tdkd.E2E.Tests/KeySources/HelperKeyTests.cs) |
-| The service, attacked by an ordinary user | [KeyExposureTests](../tests/Tdkd.E2E.Tests/LinuxService/KeyExposureTests.cs), [ServiceUseTests](../tests/Tdkd.E2E.Tests/LinuxService/ServiceUseTests.cs), [InstallationTests](../tests/Tdkd.E2E.Tests/LinuxService/InstallationTests.cs) |
+| The service on Linux, attacked by an ordinary user | [KeyExposureTests](../tests/Tdkd.E2E.Tests/LinuxService/KeyExposureTests.cs), [ServiceUseTests](../tests/Tdkd.E2E.Tests/LinuxService/ServiceUseTests.cs), [InstallationTests](../tests/Tdkd.E2E.Tests/LinuxService/InstallationTests.cs) |
+| The service on Windows, attacked by a standard user and an administrator | [KeyExposureTests](../tests/Tdkd.E2E.Tests/WindowsService/KeyExposureTests.cs), [ServiceUseTests](../tests/Tdkd.E2E.Tests/WindowsService/ServiceUseTests.cs), [InstallationTests](../tests/Tdkd.E2E.Tests/WindowsService/InstallationTests.cs), [ServiceFilesTests](../tests/Tdkd.Broker.Tests/Platform/Windows/ServiceFilesTests.cs) |
 
 Where this page says that something was not tried or not tested, no test covers it.
