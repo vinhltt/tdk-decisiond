@@ -101,7 +101,7 @@ internal sealed class RequestHandler(
         }
         else if (outcome.Error is not null)
         {
-            await WriteErrorAsync(context, outcome.Error);
+            await WriteErrorAsync(context, outcome.Error, outcome.Advice);
         }
         else
         {
@@ -168,13 +168,14 @@ internal sealed class RequestHandler(
         };
     }
 
-    private static Task WriteErrorAsync(HttpContext context, string code)
+    private static Task WriteErrorAsync(HttpContext context, string code, string? advice = null)
     {
         var info = BrokerErrorCodes.Find(code)!;
         context.Response.StatusCode = info.HttpStatus;
         context.Response.ContentType = "application/json";
         context.Response.Headers[BrokerProtocol.ErrorHeader] = code;
-        var error = new BrokerError { Code = code, Message = Messages[code] };
+        var message = advice is null ? Messages[code] : $"{Messages[code]}. {advice}";
+        var error = new BrokerError { Code = code, Message = message };
         return WriteBodyAsync(context, JsonSerializer.SerializeToUtf8Bytes(error, ContractsJsonContext.Default.BrokerError));
     }
 

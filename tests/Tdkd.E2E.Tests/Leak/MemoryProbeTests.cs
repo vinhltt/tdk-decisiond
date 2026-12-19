@@ -7,6 +7,8 @@ namespace Tdkd.E2E.Tests.Leak;
 /// <summary>Another program of the same user tries to take the key out of the running broker.</summary>
 public class MemoryProbeTests
 {
+    public MemoryProbeTests() => Requirements.Linux("These are the ways of Linux. Those of Windows have their own tests");
+
     [Fact]
     public async Task Every_way_to_read_the_memory_or_the_environment_is_refused()
     {

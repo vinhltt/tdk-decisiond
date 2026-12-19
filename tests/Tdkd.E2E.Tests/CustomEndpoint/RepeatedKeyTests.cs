@@ -1,10 +1,10 @@
 using System.IO.Compression;
-using System.Net.Sockets;
 using System.Text;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Protocol;
 using Tdkd.E2E.Tests.Support;
 using Tdkd.TestSupport;
+using Tdkd.TestSupport.Sockets;
 using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.E2E.Tests.CustomEndpoint;
@@ -73,7 +73,7 @@ public class RepeatedKeyTests
             Headers = new Dictionary<string, string> { [name] = value.Replace("{key}", KeyIn(request), StringComparison.Ordinal) },
         };
 
-        var (status, headers, body) = await ForwardWithHeadersAsync(user.SocketPath);
+        var (status, headers, body) = await ForwardWithHeadersAsync(user.Address);
 
         Assert.False(LeakScan.IsIn(key, Encoding.UTF8.GetBytes(headers)), "The caller received the key in a header");
         Assert.Equal((upstreamStatus, "{}"), (status, Encoding.UTF8.GetString(body)));
@@ -96,7 +96,7 @@ public class RepeatedKeyTests
             BinaryBody = Encode(ErrorBody($"You sent {KeyIn(request)}"), form),
         };
 
-        var (status, _, body) = await ForwardWithHeadersAsync(user.SocketPath);
+        var (status, _, body) = await ForwardWithHeadersAsync(user.Address);
         var answer = await user.AskAsync();
 
         Assert.False(LeakScan.IsIn(key, body), "The caller received the key in the body");
@@ -117,18 +117,10 @@ public class RepeatedKeyTests
     };
 
     /// <summary>Forwards one request as any program of the user can, and returns the body decompressed if that is possible.</summary>
-    private static async Task<(int Status, string Headers, byte[] Body)> ForwardWithHeadersAsync(string socketPath)
+    private static async Task<(int Status, string Headers, byte[] Body)> ForwardWithHeadersAsync(string address)
     {
-        using var http = new HttpClient(new SocketsHttpHandler
-        {
-            ConnectCallback = async (_, cancellationToken) =>
-            {
-                var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-                await socket.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), cancellationToken);
-                return new NetworkStream(socket, ownsSocket: true);
-            },
-        });
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"http://tdkd-broker{BrokerProtocol.ForwardPath}")
+        using var http = LocalAddress.CreateClient(address);
+        using var request = new HttpRequestMessage(HttpMethod.Post, BrokerProtocol.ForwardPath)
         {
             Headers =
             {

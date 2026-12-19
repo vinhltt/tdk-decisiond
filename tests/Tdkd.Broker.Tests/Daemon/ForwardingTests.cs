@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Tdkd.Broker.Daemon;
 using Tdkd.Contracts.Protocol;
@@ -12,10 +13,9 @@ using Tdkd.Vault.Payload;
 
 namespace Tdkd.Broker.Tests.Daemon;
 
-[UnsupportedOSPlatform("windows")]
 public sealed class ForwardingTests
 {
-    public ForwardingTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
+    public ForwardingTests() => BrokerWorld.RequireSystem();
 
     [Fact]
     public async Task The_upstream_request_carries_the_body_and_the_real_key_and_nothing_else_of_the_client()
@@ -317,6 +317,35 @@ public sealed class ForwardingTests
         Assert.Single(upstream.Requests);
     }
 
+    /// <summary>Windows has an authority only after somebody needed it, so the user learns how to make it fetch one.</summary>
+    [Fact]
+    public async Task Only_where_Windows_chooses_the_authorities_the_error_says_how_to_get_a_missing_one()
+    {
+        using var authority = new TestCertificateAuthority();
+        using var otherAuthority = new TestCertificateAuthority();
+        await using var upstream = await FakeUpstream.StartAsync(authority.IssueServerCertificate());
+        await using var world = new BrokerWorld();
+        var vault = world.Vault(
+            world.ProfileFor(upstream.Origin),
+            world.ProfileFor(upstream.Origin, name: "sample-work", caPem: otherAuthority.CertificatePem));
+        var broker = await world.UnlockAsync(
+            vault,
+            new UnlockOptions([], true, []),
+            adjust: environment => environment with
+            {
+                SystemRoots = () => [X509Certificate2.CreateFromPem(otherAuthority.CertificatePem)],
+            });
+
+        var ofSystem = await broker.ForwardAsync();
+        var ofEndpoint = await broker.ForwardAsync(profile: "sample-work");
+
+        Assert.All([ofSystem, ofEndpoint], answer => Assert.Equal(BrokerErrorCodes.UpstreamTlsFailed, answer.Error));
+        Assert.Equal(
+            OperatingSystem.IsWindows(),
+            ofSystem.Body.Contains($"Invoke-WebRequest -UseBasicParsing {upstream.Origin}", StringComparison.Ordinal));
+        Assert.DoesNotContain("Invoke-WebRequest", ofEndpoint.Body);
+    }
+
     /// <summary>
     /// Every way a forward can end badly, with a key that would be recognized anywhere: in what the client gets back, in
     /// the audit log, and on the terminal.
@@ -391,7 +420,7 @@ public sealed class ForwardingTests
             (Text("event")(entry), Text("profile")(entry), Text("binding")(entry), Text("method")(entry), Text("path")(entry)));
         Assert.Equal(error, Text("error")(entry));
         Assert.Equal(Environment.ProcessId, entry.GetProperty("caller_pid").GetInt32());
-        Assert.Equal(Environment.CurrentDirectory, Text("caller_cwd")(entry));
+        Assert.Equal(OperatingSystem.IsWindows() ? null : Environment.CurrentDirectory, Text("caller_cwd")(entry));
         string[] fields =
             ["binding", "caller_cwd", "caller_pid", "error", "event", "input_tokens", "method", "path", "profile", "time", "upstream_status", "usage"];
         Assert.Empty(entry.EnumerateObject().Select(property => property.Name).Except(fields));
@@ -517,6 +546,7 @@ public sealed class ForwardingTests
     [SupportedOSPlatform("linux")]
     public void Only_the_user_who_runs_the_broker_is_admitted()
     {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Windows names the account of a caller, which has its own test");
         var own = Tdkd.Broker.Hardening.LinuxProcess.EffectiveUserId;
 
         Assert.True(new SocketPeer(Environment.ProcessId, own).IsThisUser);

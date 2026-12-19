@@ -51,7 +51,7 @@ public class ProviderRouteTests
             var answer = await user.AskAsync("--provider", provider);
             Assert.Equal((provider, ExitCodes.BudgetExhausted), (provider, answer.ExitCode));
 
-            var entry = JsonDocument.Parse(File.ReadLines(user.AuditLog).Last()).RootElement;
+            var entry = JsonDocument.Parse(SharedFile.ReadLines(user.AuditLog).Last()).RootElement;
             Assert.Equal(
                 (provider, "POST", Paths[provider], BrokerErrorCodes.BudgetExhausted),
                 (TextOf(entry, "binding"), TextOf(entry, "method"), TextOf(entry, "path"), TextOf(entry, "error")));
@@ -66,7 +66,7 @@ public class ProviderRouteTests
         Assert.Equal(
             BrokerErrorCodes.RouteNotAllowed,
             (await connection.ForwardAsync(resolved, binding: ProviderNames.Cloudflare)).Error);
-        Assert.DoesNotContain("sample-account", await File.ReadAllTextAsync(user.AuditLog, TestContext.Current.CancellationToken));
+        Assert.DoesNotContain("sample-account", SharedFile.ReadAllText(user.AuditLog));
         Assert.DoesNotContain("sample-account", JsonSerializer.Serialize(await connection.GetStatusAsync()));
     }
 

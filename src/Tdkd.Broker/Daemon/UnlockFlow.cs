@@ -90,10 +90,11 @@ internal static class UnlockFlow
             throw new UnlockRefusedException(ExitCodes.InvalidUsage, "Use either --profile or --all, not both");
         }
 
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() && options.KeyVariables.Count > 0)
         {
-            // Before the user types a passphrase for nothing. See BrokerChannel for what is missing.
-            throw new UnlockRefusedException(ExitCodes.InternalError, "This build cannot unlock on Windows yet");
+            // The launcher passes no such variable on, so the user would only learn later that nothing arrived.
+            throw new UnlockRefusedException(
+                ExitCodes.InvalidUsage, "On Windows, keys come only from the vault, so --key-env has no use here");
         }
 
         var paths = TdkdPaths.For(environment.User);

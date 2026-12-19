@@ -11,7 +11,7 @@ namespace Tdkd.Broker.Tests.KeySources;
 [SupportedOSPlatform("linux")]
 public sealed class UnlockTests
 {
-    public UnlockTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
+    public UnlockTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux takes keys from outside the vault");
 
     [Fact]
     public async Task A_profile_the_user_agreed_to_keep_is_never_left_out_because_its_variable_is_missing()

@@ -46,13 +46,18 @@ public class ProfileTests
         Assert.Equal(
             [$"Bearer {key.Value}", $"Bearer {otherKey.Value}"],
             upstream.Requests.Select(request => request.Headers["Authorization"]));
-        var entries = File.ReadLines(user.AuditLog).Select(line => JsonDocument.Parse(line).RootElement)
+        var entries = SharedFile.ReadLines(user.AuditLog).Select(line => JsonDocument.Parse(line).RootElement)
             .Where(entry => entry.GetProperty("event").GetString() == "forward").ToList();
         Assert.Equal([BrokerSandbox.Profile, OtherProfile], entries.Select(entry => entry.GetProperty("profile").GetString()));
-        Assert.All(entries, entry => Assert.Equal(user.UserDirectory, entry.GetProperty("caller_cwd").GetString()));
+
+        // Windows does not tell in which folder another program works.
+        string? expected = OperatingSystem.IsWindows() ? null : user.UserDirectory;
+        Assert.All(
+            entries,
+            entry => Assert.Equal(expected, entry.TryGetProperty("caller_cwd", out var folder) ? folder.GetString() : null));
 
         // The log says that a question was asked and never what it was.
-        Assert.DoesNotContain("Is this a sample?", await File.ReadAllTextAsync(user.AuditLog, TestContext.Current.CancellationToken));
+        Assert.DoesNotContain("Is this a sample?", SharedFile.ReadAllText(user.AuditLog));
     }
 
     [Fact]

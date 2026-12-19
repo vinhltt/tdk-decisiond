@@ -1,30 +1,23 @@
-using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Protocol;
+using Tdkd.TestSupport.Sockets;
 
 namespace Tdkd.E2E.Tests.Support;
 
 /// <summary>Speaks to the broker without <c>tdkd</c>, as a program that wants more than the client offers would.</summary>
-internal sealed class BrokerConnection(string socketPath) : IDisposable
+internal sealed class BrokerConnection : IDisposable
 {
     public const string SystemOnePath = "/v1/systemone";
 
-    private readonly HttpClient _http = new(new SocketsHttpHandler
+    private readonly HttpClient _http;
+
+    public BrokerConnection(string address)
     {
-        UseProxy = false,
-        ConnectCallback = async (_, cancellationToken) =>
-        {
-            var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-            await socket.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), cancellationToken);
-            return new NetworkStream(socket, ownsSocket: true);
-        },
-    })
-    {
-        BaseAddress = new Uri("http://tdkd-broker"),
-        DefaultRequestHeaders = { { BrokerProtocol.VersionHeader, BrokerProtocol.Version } },
-    };
+        _http = LocalAddress.CreateClient(address);
+        _http.DefaultRequestHeaders.Add(BrokerProtocol.VersionHeader, BrokerProtocol.Version);
+    }
 
     /// <param name="more">Further headers, such as ones that try to override what the broker decides.</param>
     public async Task<(int Status, string? Error, string Body)> ForwardAsync(
