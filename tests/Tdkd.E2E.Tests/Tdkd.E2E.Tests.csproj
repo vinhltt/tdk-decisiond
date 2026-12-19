@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- On Windows the broker of a user has one pipe name on the whole computer, whatever the variables of a test say. -->
   <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
-    <AssemblyAttribute Include="Xunit.CollectionBehaviorAttribute">
-      <DisableTestParallelization>true</DisableTestParallelization>
-      <DisableTestParallelization_IsLiteral>true</DisableTestParallelization_IsLiteral>
+    <AssemblyAttribute Include="Xunit.v3.ParallelizationAttribute">
+      <Mode>Xunit.Sdk.ParallelMode.None</Mode>
+      <Mode_IsLiteral>true</Mode_IsLiteral>
     </AssemblyAttribute>
   </ItemGroup>
 
