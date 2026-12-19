@@ -10,13 +10,14 @@ using Tdkd.TestSupport;
 namespace Tdkd.Broker.Tests.Daemon;
 
 /// <summary>Taking the address over from whatever listens there, also on a system that does not let go of an address.</summary>
+/// <remarks>The second kind is only imitated here. The real one is checked on Windows, with the pipe itself.</remarks>
 [UnsupportedOSPlatform("windows")]
 public sealed class BrokerChannelTests : IAsyncDisposable
 {
     private readonly BrokerWorld _world = new();
     private readonly TemporaryDirectory _directory = new();
 
-    public BrokerChannelTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
+    public BrokerChannelTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "These tests replace a socket; the pipe of Windows has its own");
 
     public async ValueTask DisposeAsync()
     {
@@ -75,8 +76,8 @@ public sealed class BrokerChannelTests : IAsyncDisposable
     [Fact]
     public async Task A_broker_that_does_not_stop_is_replaced_where_the_system_allows_it()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_world.SocketPath)!);
-        using var old = new Responder(_world.SocketPath, AnswerStatusOnly);
+        Directory.CreateDirectory(Path.GetDirectoryName(_world.Address)!);
+        using var old = new Responder(_world.Address, AnswerStatusOnly);
 
         var broker = await _world.UnlockAsync(
             _world.Vault(_world.ProfileFor("http://127.0.0.1:9")),
@@ -89,7 +90,7 @@ public sealed class BrokerChannelTests : IAsyncDisposable
     [Fact]
     public async Task A_broker_that_stops_when_asked_frees_the_address_for_the_next_one()
     {
-        var channel = new HeldChannel(_world.SocketPath);
+        var channel = new HeldChannel(_world.Address);
         var first = await _world.UnlockAsync(_world.Vault(_world.ProfileFor("http://127.0.0.1:9")));
 
         var second = await _world.UnlockAsync(

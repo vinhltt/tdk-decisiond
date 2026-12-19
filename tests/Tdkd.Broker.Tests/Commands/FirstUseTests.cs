@@ -1,5 +1,5 @@
-using System.Runtime.Versioning;
 using System.Text;
+using Tdkd.Broker.Tests.Daemon;
 using Tdkd.Contracts;
 using Tdkd.TestSupport.Pty;
 using Tdkd.TestSupport.Upstream;
@@ -7,15 +7,16 @@ using Tdkd.TestSupport.Upstream;
 namespace Tdkd.Broker.Tests.Commands;
 
 /// <summary>What a new user does, from an empty home directory to the first answered request, with the program itself.</summary>
-[UnsupportedOSPlatform("windows")]
+[Collection(UsesOwnPipe.Name)]
 public sealed class FirstUseTests
 {
     private const string Endpoint = "sample-gw";
 
+    public FirstUseTests() => BrokerWorld.RequireSystem();
+
     [Fact]
     public async Task From_setup_to_lock_the_upstream_gets_the_key_and_nothing_else_shows_it()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker serves only on Linux yet");
         await using var upstream = await FakeUpstream.StartAsync();
         upstream.Respond = _ => new FakeResponse(200, """{"answers":{},"usage":{"input_tokens":7}}""");
         using var world = new CommandWorld();
@@ -54,7 +55,6 @@ public sealed class FirstUseTests
     [Fact]
     public async Task A_change_while_the_broker_runs_counts_only_after_the_next_unlock()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker serves only on Linux yet");
         await using var upstream = await FakeUpstream.StartAsync();
         using var world = new CommandWorld();
         var (first, second) = (world.NewSecret(), world.NewSecret());

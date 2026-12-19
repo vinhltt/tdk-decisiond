@@ -81,9 +81,13 @@ internal static class RunningBroker
     /// Waits until nothing accepts connections at the address any more. A broker gives its address up before it stops
     /// listening, so from then on the address is free for another broker. Returns false when the timeout passes first.
     /// </summary>
+    /// <remarks>
+    /// Where the address stays with its listener, a broker has it until its last request has ended, so it gets that long on top.
+    /// </remarks>
     public static async Task<bool> WaitUntilFreeAsync(IBrokerChannel channel, TimeSpan timeout)
     {
-        using var deadline = new CancellationTokenSource(timeout);
+        using var deadline = new CancellationTokenSource(
+            channel.CanReplaceListener ? timeout : timeout + BrokerDaemon.DrainTime);
         try
         {
             while (await AcceptsAsync(channel, deadline.Token))

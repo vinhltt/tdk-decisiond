@@ -12,10 +12,9 @@ using Tdkd.Vault.Payload;
 
 namespace Tdkd.Broker.Tests.Daemon;
 
-[UnsupportedOSPlatform("windows")]
 public sealed class ForwardingTests
 {
-    public ForwardingTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
+    public ForwardingTests() => BrokerWorld.RequireSystem();
 
     [Fact]
     public async Task The_upstream_request_carries_the_body_and_the_real_key_and_nothing_else_of_the_client()
@@ -391,7 +390,7 @@ public sealed class ForwardingTests
             (Text("event")(entry), Text("profile")(entry), Text("binding")(entry), Text("method")(entry), Text("path")(entry)));
         Assert.Equal(error, Text("error")(entry));
         Assert.Equal(Environment.ProcessId, entry.GetProperty("caller_pid").GetInt32());
-        Assert.Equal(Environment.CurrentDirectory, Text("caller_cwd")(entry));
+        Assert.Equal(OperatingSystem.IsWindows() ? null : Environment.CurrentDirectory, Text("caller_cwd")(entry));
         string[] fields =
             ["binding", "caller_cwd", "caller_pid", "error", "event", "input_tokens", "method", "path", "profile", "time", "upstream_status", "usage"];
         Assert.Empty(entry.EnumerateObject().Select(property => property.Name).Except(fields));
@@ -517,6 +516,7 @@ public sealed class ForwardingTests
     [SupportedOSPlatform("linux")]
     public void Only_the_user_who_runs_the_broker_is_admitted()
     {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Windows names the account of a caller, which has its own test");
         var own = Tdkd.Broker.Hardening.LinuxProcess.EffectiveUserId;
 
         Assert.True(new SocketPeer(Environment.ProcessId, own).IsThisUser);

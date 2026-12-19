@@ -20,7 +20,7 @@ public sealed class ServiceFlowTests : IAsyncDisposable
 {
     private readonly ServiceWorld _world = new();
 
-    public ServiceFlowTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "The broker socket is checked on Linux");
+    public ServiceFlowTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "The service exists only on Linux yet");
 
     public ValueTask DisposeAsync() => _world.DisposeAsync();
 

@@ -138,7 +138,7 @@ public sealed class NamedPipeTransportTests
         var shown = await ProcessRunner.RunAsync("sc.exe", ["showsid", BrokerAddress.WindowsServiceName]);
 
         Assert.Contains(
-            NamedPipeTransport.AccountOfService(BrokerAddress.WindowsServiceName).Value, shown.StandardOutput);
+            BrokerPipe.AccountOfService(BrokerAddress.WindowsServiceName).Value, shown.StandardOutput);
     }
 
     private Task<ConnectResult> ConnectAsync(ProtectionLevel level) =>

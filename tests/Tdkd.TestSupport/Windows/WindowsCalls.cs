@@ -66,6 +66,9 @@ internal static unsafe partial class WindowsCalls
     [LibraryImport("kernel32", SetLastError = true)]
     public static partial int CreatePipe(out SafeFileHandle read, out SafeFileHandle write, nint attributes, uint size);
 
+    [LibraryImport("kernel32", SetLastError = true)]
+    public static partial int GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint process);
+
     [LibraryImport("kernel32")]
     public static partial int CreatePseudoConsole(uint size, SafeFileHandle input, SafeFileHandle output, uint flags, out nint console);
 
