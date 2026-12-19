@@ -24,6 +24,9 @@ sudo security authorizationdb write system.privilege.taskport allow
 sudo security authorizationdb write system.privilege.taskport.debug allow
 csrutil status
 
+# The same for a test that adds an authority to the keychain of the system.
+sudo security authorizationdb write com.apple.trust-settings.admin allow
+
 # Every user may leave a core dump.
 sudo chmod 1777 /cores
 
@@ -65,7 +68,7 @@ settings=(
 run_tests() {
   local log="$copy/$1.log" filter="$2"
   shift 2
-  "$@" "${settings[@]}" "$copy/dotnet/dotnet" test "$copy/tests/Tdkd.E2E.Tests.dll" --filter "$filter" \
+  "$@" "${settings[@]}" /bin/sh -c 'ulimit -S -c unlimited && exec "$@"' sh "$copy/dotnet/dotnet" test "$copy/tests/Tdkd.E2E.Tests.dll" --filter "$filter" \
     --logger 'console;verbosity=normal' --results-directory "$copy/results" \
     --blame-hang-timeout 5m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true | tee "$log"
 
@@ -81,7 +84,6 @@ run_tests() {
 elsewhere="FullyQualifiedName!~.Windows.&FullyQualifiedName!~.LinuxService.&OnlyOn!=Linux"
 elsewhere="$elsewhere&FullyQualifiedName!~.Install.&FullyQualifiedName!~.Live.&Category!=AgeInterop"
 
-ulimit -S -c unlimited
 run_tests standard-user "$elsewhere&Category!=NeedsAdministrator" \
   sudo --non-interactive --user "$TDKD_STANDARD_USER" env -i \
   "HOME=/Users/$TDKD_STANDARD_USER" "USER=$TDKD_STANDARD_USER" "LOGNAME=$TDKD_STANDARD_USER" "LANG=en_US.UTF-8"
