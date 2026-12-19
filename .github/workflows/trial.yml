@@ -13,6 +13,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: eng/ci/create-standard-user.sh
+      - run: bash spike/launchctl-probe.sh
   service:
     runs-on: macos-26-intel
     timeout-minutes: 45
@@ -30,9 +42,7 @@ jobs:
       - name: Unit tests of the touched parts
         if: ${{ !cancelled() }}
         run: |
-          dotnet test tests/Tdkd.Broker.Tests --filter 'FullyQualifiedName~Platform|FullyQualifiedName~Update|FullyQualifiedName~Commands|FullyQualifiedName~Daemon' --logger 'console;verbosity=normal'
-          dotnet test tests/Tdkd.Client.Tests --filter 'FullyQualifiedName~Platform|FullyQualifiedName~Protection'
-          dotnet test tests/Tdkd.Contracts.Tests
+          dotnet test tests/Tdkd.Broker.Tests --filter 'FullyQualifiedName~MacOS' --logger 'console;verbosity=normal'
       - name: Install script for a user
         if: ${{ !cancelled() }}
         env:

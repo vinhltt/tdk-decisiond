@@ -106,10 +106,13 @@ public class LaunchdServiceTests
         ];
         foreach (var attempt in attempts)
         {
-            await machine.RunAsAgentAsync(attempt);
+            var result = await machine.RunAsAgentAsync(attempt);
 
             // Some of these report success although launchd refused, so only the process counts.
-            Assert.Equal(process, await machine.ProcessIdAsync());
+            var now = await machine.ProcessIdAsync();
+            Assert.True(
+                now == process,
+                $"{string.Join(' ', attempt)}: exit code {result.ExitCode}, {result.StandardError}. Process {process} became {now}");
         }
 
         // Nothing of it waits for the next start of the job either.
