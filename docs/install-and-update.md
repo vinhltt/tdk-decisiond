@@ -35,7 +35,7 @@ irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps
 Both programs go into `%LOCALAPPDATA%\tdkd\bin`, and the script adds that folder to your `PATH`. Open a new terminal afterwards.
 
 <!-- pending: windows -->
-The broker does not work on Windows yet. The programs install, but every `tdkd-broker` command that needs a terminal, such as `setup`, `unlock` and `update`, refuses to run.
+You can create and edit a vault on Windows, but the broker cannot be unlocked yet, so `tdkd` has nothing to ask.
 
 ## Install a fixed version
 
@@ -58,6 +58,13 @@ curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/ins
 ```
 
 The script refuses a folder that another account could change, because whoever can replace the broker can take its keys.
+
+<!-- pending: windows -->
+On Windows, `-System` installs into `%ProgramFiles%\tdkd`, where only administrators can change the programs. Run it in a PowerShell that you started with "Run as administrator". The service itself does not exist on Windows yet, so there is no reason to do this today.
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps1))) -System
+```
 
 ## What the install script checks
 

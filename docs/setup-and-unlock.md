@@ -2,7 +2,7 @@
 
 Create the vault once. After that, unlock it whenever you want agents to be able to ask, and lock it when you are done.
 
-Run every `tdkd-broker` command yourself, in your own terminal. Commands that ask for a secret refuse to run without one and end with exit code 60, so that an agent cannot type for you.
+Run every `tdkd-broker` command yourself, in your own terminal. Without a terminal, all but `lock` and `service status` refuse to run and end with exit code 60. That stops an agent that tries one by mistake. What really keeps a program out is your passphrase, so never give it to an agent.
 
 ## Create the vault
 
@@ -88,4 +88,4 @@ To back up the vault, copy `vault.age` and `identity.age` together. [Key rotatio
 - **macOS:** `setup` and the commands that edit the vault work. The broker cannot tell yet which program calls it, so it refuses every connection, and `tdkd` cannot use it.
 
 <!-- pending: windows -->
-- **Windows:** `tdkd-broker` cannot ask for a passphrase or a key yet, so `setup`, `unlock` and every other command that needs a terminal refuse to run.
+- **Windows:** `setup` and the commands that edit the vault work. `unlock` refuses to run and says that this build cannot unlock on Windows yet.

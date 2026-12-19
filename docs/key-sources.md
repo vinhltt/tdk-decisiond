@@ -42,7 +42,7 @@ You paste the key once. From then on it exists only in the encrypted vault and, 
    tdkd status
    ```
 
-   If it says that the broker is locked although unlock worked, your secret manager probably did not pass `XDG_RUNTIME_DIR` on, and the broker listens in another folder than the client expects. Run `env -u XDG_RUNTIME_DIR tdkd status` to find out. If that finds the broker, use an option of your secret manager that keeps the variable, or start the agent without it as well.
+   If it says that the broker is locked, or does not list the new key, although unlock worked, your secret manager probably did not pass `XDG_RUNTIME_DIR` on. The broker then listens in another folder than the client expects. Run `env -u XDG_RUNTIME_DIR tdkd status` to find out. If that finds the broker, lock it with `env -u XDG_RUNTIME_DIR tdkd-broker lock`, because a plain `tdkd-broker lock` does not reach it. Then use an option of your secret manager that keeps the variable, or keep this key in the vault.
 
 Without `--key-env`, unlock stops with exit code 64. The option makes you say each time which variables the broker may read; all others are dropped when it starts. Names that control programs, such as `LD_PRELOAD`, `SSL_CERT_FILE` or `HTTPS_PROXY`, are refused.
 

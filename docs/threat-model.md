@@ -38,7 +38,7 @@ Everything below describes Linux. This page will say what holds on macOS and Win
 - **An answer that repeats the key is withheld.** The broker searches each answer for the key before it passes the answer on, also in the escaped form JSON allows. An answer it cannot search, because it is compressed or not plain text, is withheld too.
 - **Variables do not steer it.** Settings for preloaded libraries, proxies, certificates and the .NET runtime have no effect on the broker, because it drops every variable it does not need before anything else runs. The Linux programs are static, so there is no loader that would load a library into them.
 - **It follows no redirect and uses no proxy.**
-- **It needs your terminal.** An agent without your terminal cannot unlock, add a key or change a limit. The only thing such a program can do with `tdkd-broker` is look at it and lock it.
+- **It asks you.** Unlocking, adding a key and changing a limit need your passphrase, typed in a terminal. There is no option and no variable for it. Without a terminal these commands refuse to run, which stops an agent that tries them by mistake. A program can create a terminal for itself, but it still does not know the passphrase. Any program of yours can lock the broker.
 - **Limits are enforced in the broker**, not in the client: the [daily budget and the list of models](budget-and-audit.md).
 - **The client checks whom it talks to.** It sends a request only to a broker that runs under your account or under the account of the service.
 
@@ -60,7 +60,7 @@ We have not tried these attacks; they follow from how accounts work. If they mat
 The service runs under its own account, so the system refuses your programs access to its memory, files and process. This holds only if a program that runs as you cannot become root:
 
 - **No `docker` and no `lxd` group.** Their members can start a container that has the whole disk of the machine.
-- **`sudo` asks for a password.** With a `NOPASSWD` rule, every program of yours is root. `tdkd status` warns when your account may use `sudo` at all, because it cannot see whether a password is needed. After you typed your password, do not run an agent in that terminal until `sudo` would ask again.
+- **`sudo` asks for a password.** With a `NOPASSWD` rule, every program of yours can be root. `tdkd status` warns when your account is in a group that usually may use `sudo`. It cannot read the rules, so it sees neither a rule for your account alone nor whether a password is asked for. Run `sudo -l` to see them. After you typed your password, do not run an agent in that terminal until `sudo` would ask again.
 - **In WSL, interop is off**, as the next section explains.
 
 Root can read the memory of every process. No level protects a key from root.

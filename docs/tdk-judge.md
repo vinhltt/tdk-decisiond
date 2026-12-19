@@ -34,7 +34,7 @@
 
 One question is one request, and a review asks many. A red-team review asks three questions about each finding: whether the evidence holds, whether it matters, and what to do about it. In our test, 6 findings took 18 requests. A full review with 27 to 37 findings therefore needs 81 to 111.
 
-When the budget runs out in the middle, `tdk-judge` treats the whole consultation as unavailable, although the requests before that are spent. So set the limit for whole reviews: 111 for each one you expect in a day, and some more for other questions. This is enough for three:
+When one answer is missing, `tdk-judge` treats the whole consultation as unavailable, although the other requests are spent. The skill therefore tells the agent to compare the number of questions with what is left of today's budget, and not to start when it is too small. So set the limit for whole reviews: 111 for each one you expect in a day, and some more for other questions. This is enough for three:
 
 ```sh
 tdkd-broker budget set --profile sample-dev --provider openrouter --requests-per-day 400
@@ -65,6 +65,6 @@ The review goes on without the judge and uses its own fallback. At the end, the 
 
 ## What was tested
 
-We ran red-team reviews with TDK 1.146.0, Claude Code and OpenRouter, with the line above written into the conversation and with `--judge`. The agent accepted `tdkd` as the judge in every run. The run with an unlocked broker showed the complete table, and the two runs with a locked broker and the current skill went on and asked for the unlock.
+We ran red-team reviews with TDK 1.146.0, Claude Code and OpenRouter, with the line above written into the conversation and with `--judge`. The agent accepted `tdkd` as the judge in every run. The run with an unlocked broker showed the complete table. The two runs with a locked broker went on with the fallback and asked for the unlock at the end.
 
-Not tested: a review with more than 6 findings, the other review steps of TDK, the judge without `--judge`, and a budget that runs out in the middle.
+Not tested: a review with more than 6 findings, the other review steps of TDK, `/tdk-judge` on its own, the line in your personal instructions and the judge without `--judge`, the skill installed with `--global`, and a budget that runs out in the middle.

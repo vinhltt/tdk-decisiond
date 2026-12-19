@@ -15,7 +15,7 @@ tdkd status
 Solve what its `warning:` lines say, or stay with L1 and know its limits:
 
 - Your account must not be in the group `docker` or `lxd`. Their members can become root without a password.
-- `sudo` must ask for a password. If your account is in the group `sudo`, `wheel` or `admin`, check that no rule with `NOPASSWD` applies to it. `tdkd status` cannot see such rules.
+- `sudo` must ask for a password. Run `sudo -l` and make sure that no rule says `NOPASSWD`. `tdkd status` cannot see such rules, so it stays silent about them.
 - In WSL, turn off Windows interop. [The threat model](threat-model.md#wsl) explains why and how.
 
 After you typed your password for `sudo`, it stays valid in that terminal for a while. Do not run an agent in the same terminal during that time.
@@ -42,7 +42,13 @@ After you typed your password for `sudo`, it stays valid in that terminal for a 
    sudo tdkd-broker provision --profile sample-dev --provider openrouter
    ```
 
-4. Check the result as your own user. The `protection:` line must say L2, without a warning below it.
+4. Choose the profile that `tdkd` uses when nothing else names one. Each user of the service does this once, without `sudo`, because the setting is in their own `config.json`.
+
+   ```sh
+   tdkd-broker profile set-default sample-dev
+   ```
+
+5. Check the result as your own user. The `protection:` line must say L2, without a warning below it, and `selected profile:` must name your profile.
 
    ```sh
    tdkd-broker service status
@@ -77,16 +83,16 @@ Each saved change restarts the service, so it takes effect at once. The daily co
 
 The service takes keys only from its own vault. The sources `env` and `exec` are refused, because nobody is there to set a variable for it.
 
-The default profile and the profiles of your projects stay in your own `config.json`. Set them with `tdkd-broker profile set-default sample-dev` or `tdkd-broker profile bind . sample-dev`, without `sudo`.
+To use another profile in one of your projects, run `tdkd-broker profile bind . sample-dev` there, without `sudo`. [Profiles](profiles.md) explains the choice.
 
 ## Stop, start and remove
 
-`tdkd-broker lock` cannot stop the service, because an agent that runs as you could then do the same. Use systemd:
+`tdkd-broker lock` works only on a broker that you unlocked yourself. It cannot stop the service, because an agent that runs as you could then do the same. Use systemd:
 
 ```sh
 sudo systemctl stop tdkd-broker
 sudo systemctl start tdkd-broker
-journalctl --unit tdkd-broker
+sudo journalctl --unit tdkd-broker
 ```
 
 To remove the service, its account and its list of users:
@@ -95,7 +101,7 @@ To remove the service, its account and its list of users:
 sudo tdkd-broker service uninstall
 ```
 
-You are asked whether to delete the vault. By default it stays, and the next `service install` takes it over.
+You are asked whether to delete the vault. Press Enter to keep it; the next `service install` takes it over.
 
 ## Where its files are
 
