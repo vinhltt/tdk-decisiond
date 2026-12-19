@@ -52,6 +52,19 @@ public sealed class DecisionCommandTests : IDisposable
     [InlineData("")]
     [InlineData("{")]
     [InlineData("""{"kind":"choice","question":"Which?","state":"text","options":[{"name":"a"}]}""")]
+    [InlineData("""{"kind":7,"question":"Which?","state":"text","options":[{"name":"a"},{"name":"b"}]}""")]
+    [InlineData("""{"kind":1,"question":"Which?","state":"text","options":[{"name":"a"},{"name":"b"}]}""")]
+    [InlineData("""{"kind":"1","question":"Which?","state":"text","options":[{"name":"a"},{"name":"b"}]}""")]
+    [InlineData("""{"kind":"noul","question":"Sample?","state":{}}""")]
+    [InlineData("""{"kind":"noul","question":"Sample?","state":[]}""")]
+    [InlineData("""{"kind":"noul","question":"Sample?","state":{"a":"\ud800"}}""")]
+    [InlineData("""{"kind":"noul","question":"Sample?","state":{"a":[{"\udc00":1}]}}""")]
+    [InlineData("""{"kind":"noul","question":"\ud800","state":"text"}""")]
+    [InlineData("""{"kind":"noul","question":"Sample?","state":"text","model":"\ud800"}""")]
+    [InlineData("""{"kind":"choice","question":"Which?","state":"text","options":[{"name":"\ud800"},{"name":"b"}]}""")]
+    [InlineData("""{"kind":"choice","question":"Which?","state":"text","options":[{"name":"a","description":"\ud800"},{"name":"b"}]}""")]
+    [InlineData("""{"kind":"noul","question":"Sample?","state":"first","state":"second"}""")]
+    [InlineData("""{"kind":"noul","question":"Sample?","state":{"a":"first","a":"second"}}""")]
     public async Task An_invalid_request_is_refused_before_the_broker_is_asked(string request)
     {
         await using var broker = await FakeBroker.StartAsync(_client.UserSocket);

@@ -7,7 +7,7 @@ public class DecisionRequestValidatorTests
 {
     [Theory]
     [InlineData("""{"kind":"noul","question":"Sample?","state":"text"}""")]
-    [InlineData("""{"kind":"noul","question":"Sample?","state":{},"options":[]}""")]
+    [InlineData("""{"kind":"noul","question":"Sample?","state":{"a":""},"options":[]}""")]
     [InlineData("""{"kind":"choice","question":"Sample?","state":["a"],"options":[{"name":"a"},{"name":"A"}]}""")]
     [InlineData("""{"kind":"score","question":"Sample?","state":"text","options":[{"name":"low"},{"name":"high"}],"model":"sample"}""")]
     public void Accepts_a_complete_request(string json)
@@ -20,6 +20,11 @@ public class DecisionRequestValidatorTests
     [InlineData("""{"kind":"noul","question":"Sample?","state":""}""", "state")]
     [InlineData("""{"kind":"noul","question":"Sample?","state":null}""", "state")]
     [InlineData("""{"kind":"noul","question":"Sample?","state":1}""", "state")]
+    [InlineData("""{"kind":"noul","question":"Sample?","state":{}}""", "empty")]
+    [InlineData("""{"kind":"noul","question":"Sample?","state":[]}""", "empty")]
+    [InlineData("""{"kind":"noul","question":"Sample?","state":{"a":["\ud800"]}}""", "Unicode")]
+    [InlineData("""{"kind":"noul","question":"Sample?","state":"a","state":"b"}""", "state")]
+    [InlineData("""{"kind":0,"question":"Sample?","state":"text"}""", "kind")]
     [InlineData("""{"kind":"noul","question":"Sample?","state":"\ud800"}""", "state")]
     [InlineData("""{"kind":"noul","question":"Sample?","state":"text","model":""}""", "model")]
     [InlineData("""{"kind":"noul","question":"Sample?","state":"text","options":[{"name":"a"}]}""", "noul")]
