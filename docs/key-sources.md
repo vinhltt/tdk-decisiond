@@ -8,7 +8,7 @@ For each key you choose where the broker gets it. Use the vault unless you alrea
 | `env` | The name of a variable | Your secret manager starts programs with a key in a variable |
 | `exec` | Path, checksum and arguments of a program | Your secret manager has a command that prints a key |
 
-`env` and `exec` work only on Linux, and not in the vault of the [broker service](provision-l2.md). <!-- pending: macos --> <!-- pending: windows -->
+`env` and `exec` work only on Linux, and not in the vault of the [broker service](provision-l2.md). <!-- pending: macos --> On Windows, `key add` refuses them, because there any program of yours can read what a variable or a helper program holds. Keep the key in the vault instead.
 
 Whatever you choose, do not export keys in `~/.bashrc`, `~/.zshrc` or another shell profile. Every program you start would get them, agents included, and the broker could not protect anything.
 

@@ -78,14 +78,26 @@ The new broker replaces the old one:
 | Settings without secrets: `config.json` | `~/.config/tdkd` | `~/Library/Application Support/tdkd` | `%LOCALAPPDATA%\tdkd` |
 | Audit log and highest vault number: `audit.log`, `vault-generation` | `~/.local/state/tdkd` | `~/Library/Application Support/tdkd/state` | `%LOCALAPPDATA%\tdkd\state` |
 
-On Linux, the variables `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move these folders. The broker listens on a socket in `$XDG_RUNTIME_DIR/tdkd`, or in `~/.local/state/tdkd/run` when that variable is not set. If `tdkd status` says that the broker is locked right after you unlocked it, the two programs probably see different values of `XDG_RUNTIME_DIR`.
+On Linux, the variables `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move these folders. The broker listens on a socket in `$XDG_RUNTIME_DIR/tdkd`, or in `~/.local/state/tdkd/run` when that variable is not set. If `tdkd status` says that the broker is locked right after you unlocked it, the two programs probably see different values of `XDG_RUNTIME_DIR`. On Windows it listens on a named pipe, which is not a file.
 
 To back up the vault, copy `vault.age` and `identity.age` together. [Key rotation and recovery](key-rotation-and-recovery.md) explains how to restore them.
 
-## macOS and Windows today
+## On Windows
+
+The commands are the same. Three things differ:
+
+- **Keys come only from the vault.** `key add` refuses the sources `env` and `exec`, and `unlock` has no use for `--key-env`.
+- **A certificate authority can be missing.** Windows downloads many authorities only when a program needs them, and the broker does not ask for one. If `tdkd` reports `upstream_tls_failed`, run the command that the message names in PowerShell, then unlock again:
+
+  ```powershell
+  Invoke-WebRequest -UseBasicParsing https://openrouter.ai
+  tdkd-broker unlock
+  ```
+
+  What the server answers does not matter. Windows gets the authority while it connects.
+- **Another program can hold the name of the pipe.** `unlock` then stops and says so. It cannot take the name away as it can on Linux, so end the other program first.
+
+## macOS today
 
 <!-- pending: macos -->
-- **macOS:** `setup` and the commands that edit the vault work. The broker cannot tell yet which program calls it, so it refuses every connection, and `tdkd` cannot use it.
-
-<!-- pending: windows -->
-- **Windows:** `setup` and the commands that edit the vault work. `unlock` refuses to run and says that this build cannot unlock on Windows yet.
+`setup` and the commands that edit the vault work. The broker cannot tell yet which program calls it, so it refuses every connection, and `tdkd` cannot use it.
