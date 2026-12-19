@@ -64,7 +64,7 @@ public class EnvironmentPolicyTests
     [Fact]
     public void The_constructor_applies_the_same_lists()
     {
-        var source = File.ReadAllText(RepositoryRoot.PathOf("src", "Tdkd.Broker", "Hardening", "Native", "early-hardening.c"));
+        var source = File.ReadAllText(RepositoryRoot.PathOf("src", "Tdkd.Broker", "Hardening", "Native", "early-hardening.h"));
 
         Assert.Equal(EnvironmentPolicy.AllowedNames, NativeList(source, "allowed_names"));
         Assert.Equal(EnvironmentPolicy.RefusedPrefixes, NativeList(source, "refused_prefixes"));

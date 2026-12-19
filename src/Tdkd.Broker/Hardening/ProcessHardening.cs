@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Tdkd.Broker.Hardening.MacOS;
 using Tdkd.Broker.Hardening.Windows;
 using Tdkd.Contracts;
 
@@ -7,8 +8,8 @@ namespace Tdkd.Broker.Hardening;
 
 /// <summary>Protects the process before any command runs.</summary>
 /// <remarks>
-/// On Linux the protection itself happens earlier, in the constructor of <c>Native/early-hardening.c</c>, which is linked
-/// into the static program. On Windows the process starts itself again in a protected one; see
+/// On Linux and macOS the protection itself happens earlier, in a constructor that is linked into the released program; see
+/// <c>Native/early-hardening.h</c>. On Windows the process starts itself again in a protected one; see
 /// <see cref="WindowsLauncher"/>. This class checks that the protection took effect and stops the process when it did not. The
 /// only way to build a broker without these checks is the SecurityControl configuration, which exists as the negative control
 /// of the security tests; nothing at run time turns them off.
@@ -28,12 +29,6 @@ internal static partial class ProcessHardening
         }
 
 #if !SECURITY_CONTROL
-        // macOS gets its own protection; this build has none for it yet.
-        if (!OperatingSystem.IsLinux())
-        {
-            return null;
-        }
-
         try
         {
             Check(ReadState());
@@ -51,11 +46,11 @@ internal static partial class ProcessHardening
     /// <exception cref="UnsafeEnvironmentException">A protection is missing. The message never holds a variable's value.</exception>
     public static void Check(ProcessState state)
     {
-        if (!state.Early.HasFlag(EarlyProtection.ProcessProtected) || state.Dumpable != 0 || state.CoreLimit != 0)
+        if (!state.Early.HasFlag(EarlyProtection.ProcessProtected) || !state.HasKernelProtection || state.CoreLimit != 0)
         {
             throw new UnsafeEnvironmentException(
                 "The process could not be protected against memory reads and core dumps, so it will not hold keys. "
-                + "On Linux, use the released static program.");
+                + "Use the released program.");
         }
 
         var keyVariables = EnvironmentPolicy.KeyVariablesNamedBy(state.Arguments);
@@ -104,33 +99,38 @@ internal static partial class ProcessHardening
         [.. Environment.GetEnvironmentVariables().Keys.Cast<string>()];
 
 #if !SECURITY_CONTROL
-    [SupportedOSPlatform("linux")]
+    [UnsupportedOSPlatform("windows")]
     private static ProcessState ReadState()
     {
         var early = ReadEarlyProtection();
         return new ProcessState(
             early,
-            LinuxProcess.Dumpable,
-            LinuxProcess.CoreLimit,
+            HasKernelProtection,
+            UnixProcess.CoreLimit,
             CurrentVariableNames(),
             [.. Environment.GetCommandLineArgs().Skip(1)]);
     }
 
 #if TDKD_NATIVE_HARDENING
+    [UnsupportedOSPlatform("windows")]
+    private static bool HasKernelProtection =>
+        OperatingSystem.IsMacOS() ? MacProcess.HasStrictSignature : OperatingSystem.IsLinux() && LinuxProcess.Dumpable == 0;
+
     private static EarlyProtection ReadEarlyProtection() => (EarlyProtection)tdkd_early_status();
 
     [DllImport("tdkd-early")]
     private static extern int tdkd_early_status();
 #elif DEBUG
     /// <summary>
-    /// A development build has no constructor, because only the static program links one. It protects itself here, which
+    /// A development build has no constructor, because only a released program links one. It protects itself here, which
     /// is later than a release does, so that the commands can be run and tested from a build tree. Variables of the
     /// development tools are dropped; whatever they changed in the runtime has already happened.
     /// </summary>
-    [SupportedOSPlatform("linux")]
+    [UnsupportedOSPlatform("windows")]
     private static EarlyProtection ReadEarlyProtection()
     {
-        var early = LinuxProcess.Protect() ? EarlyProtection.ProcessProtected : EarlyProtection.None;
+        var isProtected = OperatingSystem.IsLinux() ? LinuxProcess.Protect() : UnixProcess.DisableCoreDumps();
+        var early = isProtected ? EarlyProtection.ProcessProtected : EarlyProtection.None;
         var keyVariables = EnvironmentPolicy.KeyVariablesNamedBy([.. Environment.GetCommandLineArgs().Skip(1)]);
         foreach (var name in EnvironmentPolicy.UnexpectedNames(CurrentVariableNames(), keyVariables))
         {
@@ -139,8 +139,14 @@ internal static partial class ProcessHardening
 
         return early | EarlyProtection.EnvironmentSanitized;
     }
+
+    /// <summary>On macOS only the signature of a released program gives any.</summary>
+    [UnsupportedOSPlatform("windows")]
+    private static bool HasKernelProtection => !OperatingSystem.IsLinux() || LinuxProcess.Dumpable == 0;
 #else
-    // A release build that was not linked as the static program has no startup protection, and it says so by refusing.
+    // A release build without the constructor has no startup protection, and it says so by refusing.
+    private static bool HasKernelProtection => false;
+
     private static EarlyProtection ReadEarlyProtection() => EarlyProtection.None;
 #endif
 #endif
