@@ -21,6 +21,9 @@ public class UnlockTests
         BrokerSandbox.AssertSuccess(unlocked, "unlock");
         Assert.Contains($"{BrokerSandbox.Endpoint}  {upstream.Origin}  key from the vault  no daily budget", unlocked.Screen);
         Assert.Contains("Unlocked 1 profile(s)", unlocked.Screen);
+        var status = (await user.RunClientAsync("status")).StandardOutput;
+        Assert.Contains("L1", status);
+        Assert.Equal(OperatingSystem.IsWindows(), status.Contains("L1 is no boundary", StringComparison.Ordinal));
         Assert.Equal(ExitCodes.Success, (await user.AskAsync()).ExitCode);
         Assert.Equal($"Bearer {key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
     }
