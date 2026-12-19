@@ -105,6 +105,12 @@ result service "access list set by the account of the service" "exit=$? $(cat "$
 knock "$(id -un)" "closed socket with a list, the user on it"
 knock "$TDKD_STANDARD_USER" "closed socket with a list, a user not on it"
 
+# An administrator's command creates the files of the service with the rights of the service.
+rights="$WORK/rights"
+mkdir -p "$rights" && chmod 777 "$rights"
+sudo cp "$secret_file" "$WORK/file-of-root" && sudo chmod 600 "$WORK/file-of-root"
+result service "files created as the service" "$(sudo "$TARGETS/runtime-library/macspike" file-rights --folder="$rights" --act-as="$(id -u "$account"):$(id -g "$account")" --file-of-root="$WORK/file-of-root" 2>&1) $(ls -ln "$rights" | awk 'NR > 1 {print $9 "=" $1 ":" $3 ":" $4}')"
+
 # What the commands of the service need from launchd.
 keep="<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>5</integer><key>ProcessType</key><string>Interactive</string>"
 install_job "$keep"

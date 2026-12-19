@@ -19,6 +19,7 @@ try
         "connect" => await PeerCommands.ConnectAsync(options),
         "bind" => PeerCommands.Bind(options),
         "prompt" => Prompt.Run(options),
+        "file-rights" => FileRights.Run(options),
         _ => 64,
     };
 }

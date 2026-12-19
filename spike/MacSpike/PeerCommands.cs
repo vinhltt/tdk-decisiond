@@ -57,7 +57,7 @@ internal static class PeerCommands
             Console.WriteLine($"bound length={System.Text.Encoding.UTF8.GetByteCount(options["--socket"])} mode={File.GetUnixFileMode(options["--socket"])}");
             return 0;
         }
-        catch (BrokerSocketException exception)
+        catch (BrokerChannelException exception)
         {
             Console.WriteLine($"refused length={System.Text.Encoding.UTF8.GetByteCount(options["--socket"])} {exception.InnerException?.Message ?? "too long"}");
             return 1;

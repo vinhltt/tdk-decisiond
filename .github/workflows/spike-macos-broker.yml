@@ -13,13 +13,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  service:
-    runs-on: macos-26-intel
-    timeout-minutes: 30
+  # One job, because machines of this kind are scarce.
+  arm64:
+    runs-on: macos-26
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
     env:
+      MAIN_COMMIT: 70ebb39b6026b381986c39ce7dbbc3fd511adf90
       TOOLS: /private/tmp/macspike/tools
       TARGETS: /private/tmp/macspike/targets
       WORK: /private/tmp/macspike/work
@@ -31,6 +33,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+      # First, because a program that asks for this right before it is given waits for somebody to answer a window.
       - name: Allow debugging
         run: spike/probes/allow-debugging.sh
       - name: Create a user without administrator rights
@@ -39,56 +42,37 @@ jobs:
         run: spike/probes/compile.sh tools
       - name: Publish the experiment program
         timeout-minutes: 10
-        run: spike/probes/compile.sh program osx-x64 "$TARGETS"
+        run: spike/probes/compile.sh program osx-arm64 "$TARGETS"
       - name: Service
         timeout-minutes: 6
         run: spike/probes/service.sh
-      - name: All results
-        if: always()
-        run: spike/probes/verdict.sh service
-
-  # The broker of main with the proposed changes, which exist only as a patch here.
-  product-flow:
-    runs-on: macos-26-intel
-    timeout-minutes: 40
-    defaults:
-      run:
-        shell: bash
-    env:
-      MAIN_COMMIT: 31fa7b353d2389d1e469c1a85e5129b058cc912e
-      TOOLS: /private/tmp/macspike/tools
-      WORK: /private/tmp/macspike/work
-      RESULTS: /private/tmp/macspike/results.txt
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-      - name: Compile the probes
-        run: spike/probes/compile.sh tools
-      - name: Allow debugging
-        run: spike/probes/allow-debugging.sh
-      - name: Apply the changes to main
+      # The broker of main with the proposed changes, which exist only as a patch here.
+      - name: Publish main with the changes the way CI does
+        if: "!cancelled()"
+        timeout-minutes: 10
         run: |
           git fetch --depth 1 origin "$MAIN_COMMIT"
           git worktree add --detach "$RUNNER_TEMP/product" "$MAIN_COMMIT"
-          git -C "$RUNNER_TEMP/product" apply "$PWD/spike/product-flow/seams-on-service.patch"
-      - name: Publish the product the way CI does
-        run: |
-          flow="$PWD/spike/product-flow/flow.py"
+          git -C "$RUNNER_TEMP/product" apply "$PWD/spike/product-flow/seams.patch"
+          cp spike/product-flow/flow.py "$RUNNER_TEMP/product/"
           cd "$RUNNER_TEMP/product"
-          cp "$flow" .
-          eng/ci/publish.sh osx-x64
+          eng/ci/publish.sh osx-arm64
+      - name: Injection
+        if: "!cancelled()"
+        timeout-minutes: 3
+        run: |
+          mkdir -p "$WORK/marker"
           for program in tdkd tdkd-broker; do
-            codesign --force --sign - --options runtime,library "artifacts/osx-x64/$program"
+            rm -f "$WORK/marker/file"
+            (export INJECT_MARKER="$WORK/marker/file" DYLD_INSERT_LIBRARIES="$TOOLS/inject.dylib"
+              exec "$RUNNER_TEMP/product/artifacts/osx-arm64/$program" --version)
+            echo "RESULT|injection|$program as the changed script publishes it|$(cat "$WORK/marker/file" 2>/dev/null || echo not-loaded)" | tee -a "$RESULTS"
           done
       - name: From setup to lock
         if: "!cancelled()"
         timeout-minutes: 5
-        run: cd "$RUNNER_TEMP/product" && python3 flow.py "$PWD/artifacts/osx-x64" "$TOOLS" released | tee -a "$RESULTS"
-      - name: Shared broker tests, no longer skipped on macOS, in a folder with a short name
+        run: cd "$RUNNER_TEMP/product" && python3 flow.py "$PWD/artifacts/osx-arm64" "$TOOLS" released | tee -a "$RESULTS"
+      - name: Broker tests, no longer skipped on macOS, in a folder with a short name
         if: "!cancelled()"
         timeout-minutes: 15
         run: |
@@ -96,3 +80,6 @@ jobs:
           mkdir -p /private/tmp/t
           TMPDIR=/private/tmp/t dotnet test tests/Tdkd.Broker.Tests --logger 'console;verbosity=normal' --blame-hang-timeout 2m \
             --blame-hang-dump-type none --filter 'FullyQualifiedName!~UserTerminalTests.A_line_the_kernel_would_cut_off_is_refused' || true
+      - name: All results
+        if: always()
+        run: spike/probes/verdict.sh service injection

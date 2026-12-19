@@ -16,6 +16,9 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <!-- Product code under test. SocketPeer.cs of this project takes the place of the Linux one. -->
     <Compile Include="../../src/Tdkd.Broker/Daemon/BrokerSocket.cs" Link="Product/BrokerSocket.cs" />
+    <Compile Include="../../src/Tdkd.Broker/Daemon/IBrokerChannel.cs" Link="Product/IBrokerChannel.cs" />
+    <Compile Include="../../src/Tdkd.Broker/Daemon/IBrokerListener.cs" Link="Product/IBrokerListener.cs" />
+    <Compile Include="../../src/Tdkd.Broker/Daemon/BrokerPeer.cs" Link="Product/BrokerPeer.cs" />
     <Compile Include="../../src/Tdkd.Broker/Daemon/SystemTrustRoots.cs" Link="Product/SystemTrustRoots.cs" />
   </ItemGroup>
 

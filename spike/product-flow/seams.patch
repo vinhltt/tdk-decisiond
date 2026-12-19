@@ -1,3 +1,19 @@
+diff --git a/eng/ci/publish.sh b/eng/ci/publish.sh
+index 403cfee..b7bee7f 100755
+--- a/eng/ci/publish.sh
++++ b/eng/ci/publish.sh
+@@ -73,8 +73,9 @@ for program in tdkd tdkd-broker; do
+   file="$output/$program$exe"
+   [ -f "$file" ] || { echo "publish.sh: $file was not built" >&2; exit 1; }
+   if [ "${platform%-*}" = "osx" ]; then
+-    # Ad-hoc, because there is no Developer ID. The hardened runtime asks macOS to ignore DYLD_* variables.
+-    codesign --force --sign - --options runtime "$file"
++    # Ad-hoc, because there is no Developer ID. Library validation keeps out libraries that DYLD_* variables name, also where
++    # system integrity protection is off and the hardened runtime alone does not.
++    codesign --force --sign - --options runtime,library "$file"
+     codesign --verify --strict "$file"
+     codesign --display --verbose "$file"
+   fi
 diff --git a/src/Tdkd.Broker/Daemon/MacSocketPeer.cs b/src/Tdkd.Broker/Daemon/MacSocketPeer.cs
 new file mode 100644
 index 0000000..61aae7f
@@ -110,10 +126,10 @@ index 86eaeb0..e07c1ca 100644
          {
              return new FileInfo($"/proc/{ProcessId}/cwd").LinkTarget;
 diff --git a/src/Tdkd.Broker/Daemon/TerminalRelease.cs b/src/Tdkd.Broker/Daemon/TerminalRelease.cs
-index a1a9950..41e1a59 100644
+index a49419c..df07251 100644
 --- a/src/Tdkd.Broker/Daemon/TerminalRelease.cs
 +++ b/src/Tdkd.Broker/Daemon/TerminalRelease.cs
-@@ -23,6 +23,12 @@ internal static partial class TerminalRelease
+@@ -27,6 +27,12 @@ internal static partial class TerminalRelease
      /// </summary>
      public static void Detach()
      {
@@ -126,7 +142,7 @@ index a1a9950..41e1a59 100644
          var launcher = tdkd_launcher_descriptor();
          if (launcher < 0)
          {
-@@ -82,6 +88,9 @@ internal static partial class TerminalRelease
+@@ -86,6 +92,9 @@ internal static partial class TerminalRelease
      [DllImport("tdkd-early")]
      private static extern int tdkd_launcher_descriptor();
  
@@ -712,21 +728,23 @@ index f9a2a16..26139af 100644
  static const char refused_suffix[] = "_PROXY";
  
 diff --git a/src/Tdkd.Broker/Hardening/ProcessHardening.cs b/src/Tdkd.Broker/Hardening/ProcessHardening.cs
-index ab4a992..e1647da 100644
+index 315b0be..bbeda22 100644
 --- a/src/Tdkd.Broker/Hardening/ProcessHardening.cs
 +++ b/src/Tdkd.Broker/Hardening/ProcessHardening.cs
-@@ -20,8 +20,8 @@ internal static partial class ProcessHardening
-     public static void ApplyAtStartup()
-     {
- #if !SECURITY_CONTROL
--        // Windows and macOS get their own protection; this build has none for them yet.
--        if (!OperatingSystem.IsLinux())
-+        // Windows gets its own protection; this build has none for it yet.
-+        if (OperatingSystem.IsWindows())
-         {
-             return;
+@@ -28,12 +28,6 @@ internal static partial class ProcessHardening
          }
-@@ -42,11 +42,11 @@ internal static partial class ProcessHardening
+ 
+ #if !SECURITY_CONTROL
+-        // macOS gets its own protection; this build has none for it yet.
+-        if (!OperatingSystem.IsLinux())
+-        {
+-            return null;
+-        }
+-
+         try
+         {
+             Check(ReadState());
+@@ -51,11 +45,11 @@ internal static partial class ProcessHardening
      /// <exception cref="UnsafeEnvironmentException">A protection is missing. The message never holds a variable's value.</exception>
      public static void Check(ProcessState state)
      {
@@ -740,7 +758,7 @@ index ab4a992..e1647da 100644
          }
  
          var keyVariables = EnvironmentPolicy.KeyVariablesNamedBy(state.Arguments);
-@@ -93,19 +93,23 @@ internal static partial class ProcessHardening
+@@ -104,19 +98,23 @@ internal static partial class ProcessHardening
          [.. Environment.GetEnvironmentVariables().Keys.Cast<string>()];
  
  #if !SECURITY_CONTROL
@@ -767,7 +785,7 @@ index ab4a992..e1647da 100644
      private static EarlyProtection ReadEarlyProtection() => (EarlyProtection)tdkd_early_status();
  
      [DllImport("tdkd-early")]
-@@ -116,10 +120,11 @@ internal static partial class ProcessHardening
+@@ -127,10 +125,11 @@ internal static partial class ProcessHardening
      /// is later than a release does, so that the commands can be run and tested from a build tree. Variables of the
      /// development tools are dropped; whatever they changed in the runtime has already happened.
      /// </summary>
@@ -781,7 +799,7 @@ index ab4a992..e1647da 100644
          var keyVariables = EnvironmentPolicy.KeyVariablesNamedBy([.. Environment.GetCommandLineArgs().Skip(1)]);
          foreach (var name in EnvironmentPolicy.UnexpectedNames(CurrentVariableNames(), keyVariables))
          {
-@@ -128,9 +133,15 @@ internal static partial class ProcessHardening
+@@ -139,9 +138,15 @@ internal static partial class ProcessHardening
  
          return early | EarlyProtection.EnvironmentSanitized;
      }
@@ -990,7 +1008,7 @@ index c6b908d..f94ac68 100644
      [Fact]
      public async Task The_user_sees_where_each_key_may_go_before_the_broker_serves()
 diff --git a/tests/Tdkd.Broker.Tests/Hardening/ProcessHardeningTests.cs b/tests/Tdkd.Broker.Tests/Hardening/ProcessHardeningTests.cs
-index 4476e9a..80169c2 100644
+index c8cbf97..1fee430 100644
 --- a/tests/Tdkd.Broker.Tests/Hardening/ProcessHardeningTests.cs
 +++ b/tests/Tdkd.Broker.Tests/Hardening/ProcessHardeningTests.cs
 @@ -7,7 +7,7 @@ public class ProcessHardeningTests
