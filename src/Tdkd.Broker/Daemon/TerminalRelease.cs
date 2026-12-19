@@ -11,8 +11,8 @@ namespace Tdkd.Broker.Daemon;
 /// <summary>
 /// Lets go of the terminal once the daemon serves requests. In the released programs for Linux and macOS, a small launcher
 /// process stands between the shell and the daemon (see <c>Hardening/Native/early-hardening.h</c>); it ends as soon as it is
-/// told that the daemon is ready, and the shell prompt comes back. On Windows, <see cref="WindowsLauncher"/> has that place. A program
-/// without a launcher stays in the foreground.
+/// told that the daemon is ready, and the shell prompt comes back. On Windows, <see cref="WindowsLauncher"/> has that place.
+/// A program without a launcher stays in the foreground.
 /// </summary>
 internal static partial class TerminalRelease
 {
