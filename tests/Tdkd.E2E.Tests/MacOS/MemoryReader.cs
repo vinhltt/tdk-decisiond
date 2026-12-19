@@ -46,6 +46,9 @@ internal sealed class MemoryReader : IDisposable
           }
 
           int as_bytes = 0, as_text = 0;
+          for (int pass = 0; pass < 2; pass++) {
+          int before_bytes = as_bytes, before_text = as_text;
+          long regions = 0, submaps = 0, empty = 0, failed = 0, short_reads = 0, read_mb = 0, resident = 0, swapped = 0;
           mach_vm_address_t address = 0;
           for (;;) {
             mach_vm_size_t size = 0;
@@ -54,17 +57,31 @@ internal sealed class MemoryReader : IDisposable
             mach_msg_type_number_t fields = VM_REGION_SUBMAP_INFO_COUNT_64;
             if (mach_vm_region_recurse(task, &address, &size, &depth, (vm_region_recurse_info_t)&info, &fields) != KERN_SUCCESS) break;
             // What the process can write to, and only where something is.
-            if (!info.is_submap && (info.protection & VM_PROT_WRITE) && info.pages_resident + info.pages_swapped_out > 0) {
+            if (info.is_submap) submaps++;
+            if (!info.is_submap && (info.protection & VM_PROT_WRITE)) {
+              regions++; resident += info.pages_resident; swapped += info.pages_swapped_out;
+              if (info.pages_resident + info.pages_swapped_out == 0) {
+                empty++;
+                if (pass == 1) fprintf(stderr, "empty %llx %llu KB tag %u share %u\n", address, size >> 10, info.user_tag, info.share_mode);
+              }
+            }
+            if (!info.is_submap && (info.protection & VM_PROT_WRITE) && (pass == 1 || info.pages_resident + info.pages_swapped_out > 0)) {
+              int region_before = as_bytes + as_text;
               for (mach_vm_size_t at = 0; at < size; at += BLOCK) {
                 mach_vm_size_t wanted = size - at < sizeof block ? size - at : sizeof block, got = 0;
-                if (mach_vm_read_overwrite(task, address + at, wanted, (mach_vm_address_t)block, &got) != KERN_SUCCESS) continue;
+                if (mach_vm_read_overwrite(task, address + at, wanted, (mach_vm_address_t)block, &got) != KERN_SUCCESS) { failed++; continue; }
+                if (got != wanted) short_reads++;
+                read_mb += got >> 10;
                 as_bytes += count(block, got, bytes, length);
                 as_text += count(block, got, text, 2 * length);
               }
+              if (as_bytes + as_text != region_before) fprintf(stderr, "found in %llx %llu KB tag %u resident %u swapped %u prot %d\n", address, size >> 10, info.user_tag, info.pages_resident, info.pages_swapped_out, info.protection);
             }
             address += size;
           }
-          printf("%d %d\n", as_bytes, as_text);
+          fprintf(stderr, "pass %d: %d %d; end %llx regions %ld submaps %ld empty %ld failed %ld short %ld read %ld KB resident %ld swapped %ld\n", pass, as_bytes - before_bytes, as_text - before_text, address, regions, submaps, empty, failed, short_reads, read_mb, resident, swapped);
+          if (pass == 0) printf("%d %d\n", as_bytes, as_text);
+          }
           return 0;
         }
         """;
@@ -104,6 +121,7 @@ internal sealed class MemoryReader : IDisposable
             return null;
         }
 
+        TestContext.Current.TestOutputHelper?.WriteLine($"{DateTime.Now:HH:mm:ss.fff} reader on {process}: {result.StandardOutput}{result.StandardError}");
         Assert.True(result.ExitCode == 0, $"The reader ended with {result.ExitCode}: {result.StandardError}");
         var counts = result.StandardOutput.Split(' ');
         return (int.Parse(counts[0], CultureInfo.InvariantCulture), int.Parse(counts[1], CultureInfo.InvariantCulture));

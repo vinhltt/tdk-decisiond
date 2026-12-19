@@ -1,0 +1,46 @@
+name: spike-macos-broker
+
+# Tries the macOS parts on one architecture. This file exists only on its own branch and never reaches main.
+on:
+  push:
+    branches: [feat/macos-broker]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spike-macos-broker
+  cancel-in-progress: true
+
+jobs:
+  memory:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: eng/ci/publish.sh osx-arm64
+      - run: dotnet publish src/Tdkd.Broker -c SecurityControl -r osx-arm64 -p:RestoreLockedMode=true -o artifacts/security-control
+      - run: |
+          sudo DevToolsSecurity -enable
+          sudo security authorizationdb write system.privilege.taskport allow
+          sudo security authorizationdb write system.privilege.taskport.debug allow
+          sysctl hw.memsize hw.ncpu vm.swapusage
+          dotnet build tests/Tdkd.E2E.Tests
+      - env:
+          TDKD_BIN_DIR: ${{ github.workspace }}/artifacts/osx-arm64
+          TDKD_CONTROL_BIN_DIR: ${{ github.workspace }}/artifacts/security-control
+          TDKD_REQUIRE_SECURITY_TOOLS: "1"
+        run: |
+          for round in 1 2 3; do
+            dotnet test tests/Tdkd.E2E.Tests --no-build --logger 'console;verbosity=detailed' \
+              --filter 'FullyQualifiedName~MemoryTrial|FullyQualifiedName~KeySources|FullyQualifiedName~Routes|FullyQualifiedName~CustomEndpoint|FullyQualifiedName~BrokerMemoryTests' || true
+            sysctl vm.swapusage
+          done
