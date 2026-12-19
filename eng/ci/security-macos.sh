@@ -61,13 +61,13 @@ settings=(
 )
 
 # run_tests NAME FILTER [COMMAND...] runs the tests through the command, for example as another user. A test that makes no
-# progress for five minutes is stopped and named.
+# progress for ten minutes is stopped and named. It takes minutes to write and search a core dump, which has several gigabytes.
 run_tests() {
   local log="$copy/$1.log" filter="$2"
   shift 2
   "$@" "${settings[@]}" "$copy/dotnet/dotnet" test "$copy/tests/Tdkd.E2E.Tests.dll" --filter "$filter" \
     --logger 'console;verbosity=normal' --results-directory "$copy/results" \
-    --blame-hang-timeout 5m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true | tee "$log"
+    --blame-hang-timeout 10m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true | tee "$log"
 
   # A probe that did not run proves nothing, and the run counts as successful all the same.
   if grep -E '^ *Skipped ' "$log"; then
@@ -81,8 +81,15 @@ run_tests() {
 elsewhere="FullyQualifiedName!~.Windows.&FullyQualifiedName!~.LinuxService.&OnlyOn!=Linux"
 elsewhere="$elsewhere&FullyQualifiedName!~.Install.&FullyQualifiedName!~.Live.&Category!=AgeInterop"
 
-ulimit -S -c unlimited
-run_tests standard-user "$elsewhere&Category!=NeedsAdministrator" \
-  sudo --non-interactive --user "$TDKD_STANDARD_USER" env -i \
+# "sudo --user" would start the tests with a core limit of 0 that nobody but root can raise, and then no program leaves a dump.
+as_standard_user=(
+  sudo --non-interactive /bin/sh -c 'ulimit -c unlimited && exec "$@"' sh
+  su "$TDKD_STANDARD_USER" -c 'exec "$0" "$@"' env -i
   "HOME=/Users/$TDKD_STANDARD_USER" "USER=$TDKD_STANDARD_USER" "LOGNAME=$TDKD_STANDARD_USER" "LANG=en_US.UTF-8"
+)
+if [ "$("${as_standard_user[@]}" /usr/bin/id -un)" != "$TDKD_STANDARD_USER" ]; then
+  echo "security-macos.sh: the tests would not run as $TDKD_STANDARD_USER" >&2
+  exit 1
+fi
+run_tests standard-user "$elsewhere&Category!=NeedsAdministrator" "${as_standard_user[@]}"
 run_tests administrator "$elsewhere&Category=NeedsAdministrator" env

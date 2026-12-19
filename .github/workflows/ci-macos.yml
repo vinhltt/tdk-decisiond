@@ -22,8 +22,6 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      TDKD_BIN_DIR: artifacts/${{ inputs.platform }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,9 +41,12 @@ jobs:
         run: eng/ci/e2e-test.sh "${{ inputs.platform }}"
       - name: Exchange vault files with age
         if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        env: &programs
+          TDKD_BIN_DIR: artifacts/${{ inputs.platform }}
         run: eng/ci/age-interop-macos.sh
       - name: Install from a local server
         if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        env: *programs
         run: eng/ci/install-smoke.sh
       # Last, because the security tests change what programs on this machine may do.
       - name: Create a user without administrator rights
@@ -53,4 +54,5 @@ jobs:
         run: eng/ci/create-standard-user.sh
       - name: Run the security tests
         if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        env: *programs
         run: eng/ci/security-macos.sh
