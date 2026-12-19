@@ -12,8 +12,7 @@ public class StoredKeysTests
     [InlineData("SAMPLE0123456789abcdefa1b2", "…a1b2")]
     [InlineData("sk-sample-Ab-Cdefghijklmnopqrstuv", "sk-sample-…stuv")]
     [InlineData("a-b-c-d-0123456789abcdefa1b2", "a-b-c-…a1b2")]
-    [InlineData("sk-sample-012345678901234", "sk-sample-…")]
-    [InlineData("hunter2", "…")]
+    [InlineData("sk-sample-0123456789012345", "sk-sample-…2345")]
     [InlineData("a1b2c3d4-e5f6-4a7b-8c9d-0123456789ab", "…89ab")]
     [InlineData("-0123456789abcdefa1b2", "…a1b2")]
     public void The_hint_shows_the_public_prefix_and_the_end_of_a_long_key(string key, string hint)
@@ -21,6 +20,18 @@ public class StoredKeysTests
         using var stored = StoredKeys.Create(Encoding.ASCII.GetBytes(key));
 
         Assert.Equal(hint, stored.Hint);
+    }
+
+    [Theory]
+    [InlineData("sk-sample-012345678901234")]
+    [InlineData("sk-ab12")]
+    [InlineData("my-secret-key")]
+    [InlineData("hunter2")]
+    public void The_hint_shows_nothing_of_a_short_key(string key)
+    {
+        using var stored = StoredKeys.Create(Encoding.ASCII.GetBytes(key));
+
+        Assert.Equal("…", stored.Hint);
     }
 
     [Fact]
