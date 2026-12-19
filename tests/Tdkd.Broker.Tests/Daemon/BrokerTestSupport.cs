@@ -110,20 +110,23 @@ internal sealed class ManualClock(DateTimeOffset now) : TimeProvider
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
-        var timer = new ManualTimer(callback, state, _now + dueTime);
+        var timer = new ManualTimer(callback, state, _now + dueTime, period);
         _timers.Add(timer);
         return timer;
     }
 
-    private sealed class ManualTimer(TimerCallback callback, object? state, DateTimeOffset due) : ITimer
+    /// <summary>Fires at most once each time the clock is moved, also when that covers several periods.</summary>
+    private sealed class ManualTimer(TimerCallback callback, object? state, DateTimeOffset due, TimeSpan period) : ITimer
     {
+        private DateTimeOffset _due = due;
         private bool _done;
 
         public void FireIfDue(DateTimeOffset now)
         {
-            if (!_done && now >= due)
+            if (!_done && now >= _due)
             {
-                _done = true;
+                _done = period == Timeout.InfiniteTimeSpan;
+                _due = now + period;
                 callback(state);
             }
         }

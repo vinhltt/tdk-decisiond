@@ -67,7 +67,7 @@ tail ~/.local/state/tdkd/audit.log
 | `profile`, `binding` | Profile, and the provider or endpoint |
 | `method`, `path` | The path as the broker lists it; an account id in it is not shown |
 | `upstream_status` | HTTP status of the provider; missing when there was no answer |
-| `error` | Why the broker refused or ended the call; for `stopped`, the reason: `lock`, `expired` or `signal` |
+| `error` | Why the broker refused or ended the call; for `stopped`, the reason: `lock`, `expired` after 12 hours, `signal` when the system or a program ended it, or `unreachable` when [its socket was gone](setup-and-unlock.md#when-you-log-out) |
 | `input_tokens`, `usage` | Tokens the provider reported; `usage` is `unknown` when it reported none |
 | `caller_pid`, `caller_cwd` | Process and folder of the program that asked |
 

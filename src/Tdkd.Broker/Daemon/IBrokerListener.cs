@@ -24,6 +24,14 @@ internal interface IBrokerListener : IDisposable
     BrokerPeer? Admit(ConnectionContext connection);
 
     /// <summary>
+    /// False once the address no longer leads to this listener, so that no new caller can get to it. The file of a Unix
+    /// socket can be removed or replaced while the socket is open. An address that stays with the process that took it, such
+    /// as a pipe of Windows, is never lost, so a listener does not have to say anything.
+    /// </summary>
+    /// <remarks>Called from a timer, so it must not throw.</remarks>
+    bool IsReachable => true;
+
+    /// <summary>
     /// Gives the address up while the server still answers on it, so that a broker that takes over sees a free address only
     /// when this one will not touch it any more. An address that a newer broker already uses is left alone.
     /// </summary>

@@ -115,7 +115,7 @@ A key in the vault (`local-vault`) has none of the limits in this section. [Key 
 
 - **A request leaves copies of the key.** The libraries for HTTP and TLS copy the key into buffers of their own, which the broker cannot wipe. They are as protected as the key itself, and they disappear when the broker ends at `lock`.
 - **Swap and hibernation.** The broker does not keep its memory out of the swap space or a hibernation image. Encrypt both if somebody could get at the disk.
-- **Twelve hours.** An unlocked L1 broker keeps the keys for 12 hours unless you lock it. The time cannot be changed. The service has no time limit.
+- **Twelve hours.** An unlocked L1 broker keeps the keys for 12 hours unless you lock it. The time cannot be changed, and [logging out](setup-and-unlock.md#when-you-log-out) does not always end it. The service has no time limit.
 
 ### The vault
 
