@@ -23,8 +23,6 @@ public sealed class UnlockTests
 
     private static readonly UnlockOptions NoOptions = new([], false, []);
 
-    public UnlockTests() => BrokerWorld.RequireSystem();
-
     [Fact]
     public async Task The_user_sees_where_each_key_may_go_before_the_broker_serves()
     {
@@ -378,7 +376,7 @@ public sealed class UnlockTests
 
         var exception = Assert.Throws<BrokerChannelException>(() => BrokerSocket.Bind(path));
 
-        Assert.Contains("107 bytes", exception.Message);
+        Assert.Contains(OperatingSystem.IsMacOS() ? "103 bytes" : "107 bytes", exception.Message);
     }
 
     [Fact]

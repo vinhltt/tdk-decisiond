@@ -13,8 +13,6 @@ public sealed class BrokerLifecycleTests
     private const UnixFileMode OwnerOnlyFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private const UnixFileMode OwnerOnlyDirectory = OwnerOnlyFile | UnixFileMode.UserExecute;
 
-    public BrokerLifecycleTests() => BrokerWorld.RequireSystem();
-
     [Fact]
     public async Task Unlock_serves_until_lock_and_leaves_nothing_behind()
     {

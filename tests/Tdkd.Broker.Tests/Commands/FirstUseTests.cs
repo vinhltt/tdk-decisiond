@@ -12,8 +12,6 @@ public sealed class FirstUseTests
 {
     private const string Endpoint = "sample-gw";
 
-    public FirstUseTests() => BrokerWorld.RequireSystem();
-
     [Fact]
     public async Task From_setup_to_lock_the_upstream_gets_the_key_and_nothing_else_shows_it()
     {

@@ -2,19 +2,19 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Tdkd.Vault;
 
-namespace Tdkd.Broker.Hardening.Linux;
+namespace Tdkd.Broker.Hardening;
 
 /// <summary>
 /// Reads environment variables as bytes. <see cref="Environment.GetEnvironmentVariable(string)"/> is no option for a key:
 /// it returns a text object, which nobody can overwrite.
 /// </summary>
 /// <remarks>
-/// In the static program, the variables named with <c>--key-env</c> are no longer in the environment. The constructor in
-/// <c>Native/early-hardening.c</c> took their values out and overwrote them there before the runtime started, and it hands
-/// them out here until <see cref="DiscardKeyVariables"/> is called. A development build has no constructor: it reads such a variable where it
-/// is and leaves it there, so it is no place for a real key.
+/// In a released program, the variables named with <c>--key-env</c> are no longer in the environment. The constructor in
+/// <c>Native/early-hardening.h</c> took their values out and overwrote them there before the runtime started, and it hands
+/// them out here until <see cref="DiscardKeyVariables"/> is called. A development build has no constructor: it reads such a
+/// variable where it is and leaves it there, so it is no place for a real key.
 /// </remarks>
-[SupportedOSPlatform("linux")]
+[UnsupportedOSPlatform("windows")]
 internal static unsafe partial class EnvironBlock
 {
     /// <summary>

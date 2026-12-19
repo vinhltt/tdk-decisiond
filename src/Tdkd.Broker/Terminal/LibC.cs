@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
@@ -17,16 +16,6 @@ internal static partial class LibC
     private const int CloseOnExecMac = 0x1000000;
 
     private const int AfterFlush = 2; // TCSAFLUSH: wait for output, then drop unread input
-
-    // struct termios is 60 bytes with 32-bit flags on Linux and 72 bytes with 64-bit flags on macOS. c_lflag is the fourth
-    // flag field on both, and both are little-endian, so the low 32 bits of it are at four times the flag size minus one.
-    private const int AttributesBufferSize = 128;
-    private const int LocalFlagsOffsetLinux = 3 * sizeof(uint);
-    private const int LocalFlagsOffsetMac = 3 * sizeof(ulong);
-
-    private const uint Echo = 0x8; // ECHO on both systems
-    private const uint EchoNewLineLinux = 0x40; // ECHONL
-    private const uint EchoNewLineMac = 0x10;
 
     /// <summary>Opens a terminal device. The handle is invalid when there is none.</summary>
     public static SafeFileHandle OpenTerminal(string path)
@@ -73,10 +62,10 @@ internal static partial class LibC
         }
     }
 
-    /// <summary>Returns the terminal settings as the raw bytes of <c>struct termios</c>.</summary>
+    /// <summary>Returns the bytes for <see cref="TerminalSettings"/>.</summary>
     public static byte[] GetAttributes(SafeFileHandle device)
     {
-        var attributes = new byte[AttributesBufferSize];
+        var attributes = new byte[TerminalSettings.Size];
         while (tcgetattr(device, ref attributes[0]) != 0)
         {
             ThrowUnlessInterrupted();
@@ -91,18 +80,6 @@ internal static partial class LibC
         {
             ThrowUnlessInterrupted();
         }
-    }
-
-    /// <summary>Returns a copy of the settings that hides typed characters but still shows the line end.</summary>
-    public static byte[] WithoutEcho(byte[] attributes)
-    {
-        var (offset, echoNewLine) = OperatingSystem.IsMacOS()
-            ? (LocalFlagsOffsetMac, EchoNewLineMac)
-            : (LocalFlagsOffsetLinux, EchoNewLineLinux);
-        var changed = (byte[])attributes.Clone();
-        var flags = BinaryPrimitives.ReadUInt32LittleEndian(changed.AsSpan(offset));
-        BinaryPrimitives.WriteUInt32LittleEndian(changed.AsSpan(offset), (flags & ~Echo) | echoNewLine);
-        return changed;
     }
 
     private static void ThrowUnlessInterrupted()

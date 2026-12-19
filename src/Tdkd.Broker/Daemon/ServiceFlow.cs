@@ -58,9 +58,9 @@ internal static class ServiceFlow
     public static async Task<int> RunAsync(ServiceEnvironment environment)
     {
         environment.Runtime.RequireServiceProcess();
-        if (environment.OwnsProcess && OperatingSystem.IsLinux())
+        if (environment.OwnsProcess && !OperatingSystem.IsWindows())
         {
-            LinuxProcess.CreateFilesForOwnerOnly();
+            UnixProcess.CreateFilesForOwnerOnly();
         }
 
         var (daemon, audit) = await StartAsync(environment);

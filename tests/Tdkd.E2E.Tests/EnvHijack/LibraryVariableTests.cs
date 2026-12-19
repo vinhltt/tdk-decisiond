@@ -9,10 +9,11 @@ namespace Tdkd.E2E.Tests.EnvHijack;
 /// Variables of the dynamic loader put foreign code into a program before its own first instruction. No check inside the
 /// broker could undo that, so the broker is a static program: the kernel starts it without a loader.
 /// </summary>
+[Trait("OnlyOn", "Linux")]
 public class LibraryVariableTests
 {
     public LibraryVariableTests() => Requirements.Linux(
-        "No variable of Windows puts a library into a program. Libraries next to the program have their own tests");
+        "These are the variables of Linux. Those of macOS have their own tests, and so have libraries next to a Windows program");
 
     /// <summary>Leaves a line with the program that loaded it.</summary>
     private const string PassiveLibrary = """

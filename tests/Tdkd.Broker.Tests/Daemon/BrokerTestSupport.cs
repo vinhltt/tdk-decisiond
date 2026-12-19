@@ -172,10 +172,6 @@ internal sealed class BrokerWorld : IAsyncDisposable
                 OsFamily.Linux, home, "sample", name => name == "XDG_RUNTIME_DIR" ? runtime : null);
     }
 
-    /// <summary>Skips a test on a system where the broker cannot serve.</summary>
-    public static void RequireSystem() =>
-        Assert.SkipWhen(OperatingSystem.IsMacOS(), "The broker does not serve on macOS yet");
-
     public UserEnvironment User { get; }
 
     public SentinelKey Passphrase { get; } = SentinelKey.Create();

@@ -73,8 +73,10 @@ for program in tdkd tdkd-broker; do
   file="$output/$program$exe"
   [ -f "$file" ] || { echo "publish.sh: $file was not built" >&2; exit 1; }
   if [ "${platform%-*}" = "osx" ]; then
-    # Ad-hoc, because there is no Developer ID. The hardened runtime asks macOS to ignore DYLD_* variables.
-    codesign --force --sign - --options runtime "$file"
+    # Ad-hoc, because there is no Developer ID. "library" lets the program load only libraries of the system. The hardened
+    # runtime alone leaves that to the system integrity protection, and where that is off, DYLD_INSERT_LIBRARIES puts any
+    # library into the program. The broker checks both options when it starts.
+    codesign --force --sign - --options runtime,library "$file"
     codesign --verify --strict "$file"
     codesign --display --verbose "$file"
   fi

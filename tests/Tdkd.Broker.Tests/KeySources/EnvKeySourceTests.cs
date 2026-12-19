@@ -7,18 +7,18 @@ using Tdkd.Vault.Payload;
 
 namespace Tdkd.Broker.Tests.KeySources;
 
-[SupportedOSPlatform("linux")]
-[Collection(LinuxProgram.EnvironmentCollection)]
+[UnsupportedOSPlatform("windows")]
+[Collection(NativeEnvironment.Collection)]
 public sealed class EnvKeySourceTests
 {
     public EnvKeySourceTests() =>
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "Keys from environment variables are implemented for Linux");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "On Windows, keys come only from the vault");
 
     [Fact]
     public void The_key_is_the_value_of_the_variable_every_time_it_is_asked_for()
     {
         var sentinel = SentinelKey.Create();
-        LinuxProgram.SetVariable("SAMPLE_ENV_SET", sentinel.Value);
+        NativeEnvironment.SetVariable("SAMPLE_ENV_SET", sentinel.Value);
         var source = new EnvKeySource(new KeySourceOptions(["SAMPLE_ENV_OTHER", "SAMPLE_ENV_SET"]));
 
         var first = source.Resolve(BindingFor("SAMPLE_ENV_SET"));
@@ -33,7 +33,7 @@ public sealed class EnvKeySourceTests
     public void A_variable_the_command_line_does_not_name_is_refused_by_its_name()
     {
         var sentinel = SentinelKey.Create();
-        LinuxProgram.SetVariable("SAMPLE_ENV_UNNAMED", sentinel.Value);
+        NativeEnvironment.SetVariable("SAMPLE_ENV_UNNAMED", sentinel.Value);
 
         var exception = Assert.Throws<KeySourceException>(
             () => new EnvKeySource(new KeySourceOptions(["SAMPLE_ENV_OTHER"])).Resolve(BindingFor("SAMPLE_ENV_UNNAMED")));
@@ -46,7 +46,7 @@ public sealed class EnvKeySourceTests
     [Fact]
     public void A_variable_that_is_missing_or_empty_is_refused_by_its_name()
     {
-        LinuxProgram.SetVariable("SAMPLE_ENV_EMPTY", "");
+        NativeEnvironment.SetVariable("SAMPLE_ENV_EMPTY", "");
 
         foreach (var variable in (string[])["SAMPLE_ENV_MISSING", "SAMPLE_ENV_EMPTY"])
         {

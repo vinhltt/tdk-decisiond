@@ -7,7 +7,7 @@ public class ProcessHardeningTests
 {
     private static readonly ProcessState Protected = new(
         EarlyProtection.Complete,
-        Dumpable: 0,
+        HasKernelProtection: true,
         CoreLimit: 0,
         VariableNames: ["HOME", "TERM", "XDG_RUNTIME_DIR"],
         Arguments: ["unlock", "--all"]);
@@ -24,10 +24,9 @@ public class ProcessHardeningTests
     }
 
     [Fact]
-    public void A_dumpable_process_is_refused()
+    public void A_process_that_the_kernel_does_not_protect_is_refused()
     {
-        Assert.Throws<UnsafeEnvironmentException>(() => ProcessHardening.Check(Protected with { Dumpable = 1 }));
-        Assert.Throws<UnsafeEnvironmentException>(() => ProcessHardening.Check(Protected with { Dumpable = -1 }));
+        Assert.Throws<UnsafeEnvironmentException>(() => ProcessHardening.Check(Protected with { HasKernelProtection = false }));
     }
 
     [Fact]
@@ -49,6 +48,7 @@ public class ProcessHardeningTests
 
     [Theory]
     [InlineData("LD_PRELOAD")]
+    [InlineData("DYLD_INSERT_LIBRARIES")]
     [InlineData("DOTNET_gcServer")]
     [InlineData("HTTPS_PROXY")]
     [InlineData("SSL_CERT_FILE")]
