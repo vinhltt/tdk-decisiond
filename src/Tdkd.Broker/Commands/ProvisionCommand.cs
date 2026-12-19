@@ -8,8 +8,19 @@ namespace Tdkd.Broker.Commands;
 
 internal static class ProvisionCommand
 {
-    /// <summary>What the shell of this system wants at the end of a line when the command goes on in the next one.</summary>
-    private static readonly string ContinuedLine = OperatingSystem.IsWindows() ? "`" : "\\";
+    /// <summary>The whole path on Windows leaves less room in a line, and PowerShell continues one with another character.</summary>
+    private static string Examples => OperatingSystem.IsWindows()
+        ? $"""
+              {ServicePlatform.AdministratorCommand("provision")} `
+                --profile sample-dev --provider openrouter
+              {ServicePlatform.AdministratorCommand("budget set")} `
+                --profile sample-dev --provider openrouter --requests-per-day 200 --service
+            """
+        : $"""
+              {ServicePlatform.AdministratorCommand("provision --profile sample-dev --provider openrouter")}
+              {ServicePlatform.AdministratorCommand("budget set --profile sample-dev --provider openrouter")} \
+                --requests-per-day 200 --service
+            """;
 
     public static Command Create(Func<CommandEnvironment> environment)
     {
@@ -44,9 +55,7 @@ internal static class ProvisionCommand
 
             Built-in providers: {string.Join(", ", ProviderNames.All)}.
 
-              {ServicePlatform.AdministratorCommand("provision --profile sample-dev --provider openrouter")}
-              {ServicePlatform.AdministratorCommand("budget set --profile sample-dev --provider openrouter " + ContinuedLine)}
-                --requests-per-day 200 --service
+            {Examples}
             """)
         {
             profile,
