@@ -61,13 +61,13 @@ settings=(
 )
 
 # run_tests NAME FILTER [COMMAND...] runs the tests through the command, for example as another user. A test that makes no
-# progress for five minutes is stopped and named.
+# progress for ten minutes is stopped and named. It takes minutes to write and search a core dump, which has several gigabytes.
 run_tests() {
   local log="$copy/$1.log" filter="$2"
   shift 2
   "$@" "${settings[@]}" "$copy/dotnet/dotnet" test "$copy/tests/Tdkd.E2E.Tests.dll" --filter "$filter" \
     --logger 'console;verbosity=normal' --results-directory "$copy/results" \
-    --blame-hang-timeout 5m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true | tee "$log"
+    --blame-hang-timeout 10m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true | tee "$log"
 
   # A probe that did not run proves nothing, and the run counts as successful all the same.
   if grep -E '^ *Skipped ' "$log"; then

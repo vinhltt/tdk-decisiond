@@ -104,7 +104,8 @@ public sealed class BrokerMemoryTests
         var deadline = Stopwatch.StartNew();
         while (BrokerSandbox.IsRunning(process))
         {
-            Assert.True(deadline.Elapsed < TimeSpan.FromMinutes(4), "The broker does not crash");
+            // The system writes the dump before the process is gone.
+            Assert.True(deadline.Elapsed < TimeSpan.FromMinutes(8), "The broker does not crash");
             await BrokerSandbox.SendSignalAsync("SEGV", process);
             await Task.Delay(200, TestContext.Current.CancellationToken);
         }
