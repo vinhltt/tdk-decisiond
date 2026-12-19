@@ -11,6 +11,8 @@ namespace Tdkd.Broker.Tests.Commands;
 
 public sealed class KeyCommandTests : IDisposable
 {
+    private const string OnlyFromTheVault = "On Windows, keys come only from the vault, which has its own test";
+
     private readonly CommandWorld _world = new();
 
     public void Dispose() => _world.Dispose();
@@ -168,10 +170,41 @@ public sealed class KeyCommandTests : IDisposable
     }
 
     [Theory]
+    [InlineData("--source", "env", "--key-env", "SAMPLE_KEY")]
+    [InlineData("--source", "exec", "--pass-env", "SAMPLE_TOKEN", "--", @"C:\sample\helper.exe")]
+    [InlineData("--source", "exec")]
+    [InlineData("--key-env", "SAMPLE_KEY")]
+    [InlineData("--", @"C:\sample\helper.exe")]
+    public async Task Windows_takes_keys_only_from_the_vault_and_says_why(params string[] source)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
+
+        var result = await AddAsync("openrouter", new UserAtTerminal(), source);
+
+        Assert.Equal((ExitCodes.InvalidUsage, ""), (result.ExitCode, result.Output));
+        Assert.Contains("every program of this user can read what a variable or a helper program hands over", result.Error);
+        Assert.Contains("paste the key at the prompt", result.Error);
+        Assert.False(Directory.Exists(_world.Paths.DataDirectory));
+    }
+
+    [Fact]
+    public async Task Help_shows_only_the_sources_that_this_system_has()
+    {
+        var result = await _world.RunAsync(new UserAtTerminal(), "key", "add", "--help");
+
+        Assert.Equal(ExitCodes.Success, result.ExitCode);
+        Assert.All(
+            ["--source", "--key-env", "--pass-env", "helper"],
+            text => Assert.Equal(!OperatingSystem.IsWindows(), result.Output.Contains(text, StringComparison.Ordinal)));
+    }
+
+    [Theory]
     [InlineData("--source", "env", "--key-env", "")]
     [InlineData("--source", "exec", "--pass-env", "", "--", "/bin/sh")]
     public async Task An_empty_variable_name_is_explained(params string[] source)
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), OnlyFromTheVault);
+
         var result = await AddAsync("openrouter", new UserAtTerminal(), source);
 
         Assert.Equal(ExitCodes.InvalidUsage, result.ExitCode);
@@ -181,6 +214,7 @@ public sealed class KeyCommandTests : IDisposable
     [Fact]
     public async Task A_key_from_a_variable_stores_only_the_name()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), OnlyFromTheVault);
         _world.WithProfile();
 
         var result = await AddAsync("openrouter", _world.UserWithPassphrase, "--source", "env", "--key-env", "SAMPLE_KEY");

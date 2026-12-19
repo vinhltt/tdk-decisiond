@@ -51,7 +51,9 @@ internal sealed class ExecKeySource(KeySourceOptions options, TimeSpan timeout) 
 
         if (!OperatingSystem.IsLinux())
         {
-            throw new KeySourceException($"{binding.Name}: keys from helper programs are not supported on this system yet");
+            throw new KeySourceException(
+                $"{binding.Name}: keys from helper programs are not supported on this system. Replace it with "
+                + "'tdkd-broker key add'.");
         }
 
         try
