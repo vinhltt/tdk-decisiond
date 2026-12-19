@@ -1,6 +1,6 @@
 name: spike-macos-broker
 
-# Experiments for the macOS broker. This file exists only on its own branch and never reaches main.
+# Tries the macOS parts on one architecture. This file exists only on its own branch and never reaches main.
 on:
   push:
     branches: [feat/macos-broker]
@@ -13,26 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  folders:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-26-intel, macos-26]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 5
-    steps:
-      - name: Who may write where the program of the service would go
-        shell: bash
-        run: |
-          show() { echo "RESULT|folders|$1|$2"; }
-          for folder in / /opt /usr/local /usr/local/bin /etc/paths.d "/Library/Application Support" "$HOME" "$HOME/Library"; do
-            show "$folder" "$(ls -lde "$folder" 2>&1 | tr '\n' ' ')"
-          done
-          show "mkdir in /opt as the user" "$(mkdir /opt/tdkd-sample 2>&1; echo "exit=$?")"
-          sudo mkdir -p /opt/tdkd/bin
-          show "made by root" "$(ls -lde /opt/tdkd /opt/tdkd/bin | tr '\n' ' ')"
-          show "file in it as the user" "$(touch /opt/tdkd/bin/sample 2>&1; echo "exit=$?")"
-          show "folder moved by the user" "$(mv /opt/tdkd /opt/tdkd-moved 2>&1; echo "exit=$?")"
-          echo /opt/tdkd/bin | sudo tee /etc/paths.d/tdkd >/dev/null
-          show "PATH of a new login shell" "$(env -i HOME="$HOME" zsh -lc 'echo $PATH')"
-          show "PATH of a new login shell of bash" "$(env -i HOME="$HOME" bash -lc 'echo $PATH')"
+  intel:
+    uses: ./.github/workflows/ci-macos.yml
+    with:
+      platform: osx-x64
+      runner: macos-26-intel
