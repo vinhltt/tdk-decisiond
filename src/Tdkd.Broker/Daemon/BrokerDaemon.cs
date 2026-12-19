@@ -19,14 +19,15 @@ internal sealed record DaemonParts(
     TimeProvider Clock);
 
 /// <summary>
-/// The broker while it holds keys: it serves the socket until someone locks it, its time is up, or a signal ends it, and
-/// then wipes the keys before anything else.
+/// The broker while it holds keys: it serves the socket until someone locks it, its time is up, nobody can reach it any more,
+/// or a signal ends it, and then wipes the keys before anything else.
 /// </summary>
 internal sealed class BrokerDaemon
 {
     public const string StoppedByLock = "lock";
     public const string StoppedByExpiry = "expired";
     public const string StoppedBySignal = "signal";
+    public const string StoppedByLostAddress = "unreachable";
 
     private static readonly TimeSpan DrainTime = TimeSpan.FromSeconds(5);
 
@@ -34,6 +35,7 @@ internal sealed class BrokerDaemon
     private readonly WebApplication _server;
     private readonly IBrokerListener _listener;
     private readonly ITimer? _expiry;
+    private readonly ITimer? _reachabilityCheck;
     private readonly TaskCompletionSource<string> _stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private BrokerDaemon(
@@ -45,6 +47,9 @@ internal sealed class BrokerDaemon
         ExpiresAt = expiresAt;
         _expiry = policy.Lifetime is { } lifetime
             ? parts.Clock.CreateTimer(_ => RequestStop(StoppedByExpiry), null, lifetime, Timeout.InfiniteTimeSpan)
+            : null;
+        _reachabilityCheck = policy.ReachabilityCheck is { } interval
+            ? parts.Clock.CreateTimer(_ => StopIfUnreachable(), null, interval, interval)
             : null;
     }
 
@@ -142,6 +147,17 @@ internal sealed class BrokerDaemon
         }
     }
 
+    /// <summary>
+    /// A broker that was told to lock also gives its address up, but only after that request, whose reason then stays.
+    /// </summary>
+    private void StopIfUnreachable()
+    {
+        if (!_listener.IsReachable)
+        {
+            RequestStop(StoppedByLostAddress);
+        }
+    }
+
     private async Task ShutDownAsync(string reason)
     {
         // First, and before waiting for anything: from here on no request can carry a key.
@@ -149,6 +165,11 @@ internal sealed class BrokerDaemon
         if (_expiry is not null)
         {
             await _expiry.DisposeAsync();
+        }
+
+        if (_reachabilityCheck is not null)
+        {
+            await _reachabilityCheck.DisposeAsync();
         }
 
         // Before the server stops: a broker that takes over waits until nothing answers at the address.

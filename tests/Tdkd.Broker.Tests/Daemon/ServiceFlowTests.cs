@@ -55,6 +55,27 @@ public sealed class ServiceFlowTests : IAsyncDisposable
         Assert.Equal(200, (await service.ForwardAsync()).Status);
     }
 
+    /// <summary>It would not start again by itself after it stopped in good order, and nobody could unlock it.</summary>
+    [Fact]
+    public async Task The_service_goes_on_without_its_socket()
+    {
+        _world.CreateVault(_world.ProfileFor("http://127.0.0.1:9"));
+        var clock = new ManualClock(new DateTimeOffset(2026, 12, 17, 8, 0, 0, TimeSpan.Zero));
+        _world.Clock = clock;
+        var service = await _world.StartAsync();
+
+        File.Delete(_world.Runtime.SocketPath);
+        for (var check = 0; check < 10; check++)
+        {
+            clock.Advance(DaemonPolicy.UserReachabilityCheck);
+        }
+
+        // Only this stop counts. One that the lost socket had caused before would be the reason instead.
+        _world.Runtime.Stop!();
+        await service.Run.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Contains("\"error\":\"signal\"", File.ReadAllText(_world.AuditFile));
+    }
+
     [Fact]
     public async Task The_system_can_stop_the_service()
     {
@@ -243,6 +264,10 @@ public sealed class ServiceFlowTests : IAsyncDisposable
 
         public SentinelKey Key => _samples.Key;
 
+        public TimeProvider Clock { get; set; } = TimeProvider.System;
+
+        public string AuditFile => Path.Combine(Runtime.Paths.DataDirectory, FileAuditLog.FileName);
+
         public VaultProfile ProfileFor(string origin, string name = BrokerWorld.Profile, BudgetLimit? budget = null) =>
             _samples.ProfileFor(origin, name, budget: budget);
 
@@ -271,6 +296,7 @@ public sealed class ServiceFlowTests : IAsyncDisposable
                 SystemRoots = () => throw new TrustRootsException("No test uses the system's authorities"),
                 Limits = new ForwardLimits(64 * 1024, 64 * 1024, TimeSpan.FromSeconds(10)),
                 Serving = serving.SetResult,
+                Clock = Clock,
             };
             var run = Task.Run(() => ServiceFlow.RunAsync(environment));
             if (await Task.WhenAny(run, serving.Task) == run)
