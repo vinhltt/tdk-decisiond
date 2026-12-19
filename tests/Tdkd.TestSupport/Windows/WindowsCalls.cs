@@ -126,6 +126,10 @@ internal static unsafe partial class WindowsCalls
     [LibraryImport("kernel32", SetLastError = true)]
     public static partial int ReadProcessMemory(SafeProcessHandle process, nuint address, byte* buffer, nuint size, out nuint read);
 
+    [LibraryImport("dbghelp", SetLastError = true)]
+    public static partial int MiniDumpWriteDump(
+        SafeProcessHandle process, uint processId, SafeFileHandle file, uint kind, nint exception, nint stream, nint callback);
+
     [LibraryImport("ntdll")]
     public static partial int NtQueryInformationProcess(
         SafeProcessHandle process, int kind, out uint information, uint length, nint returnLength);

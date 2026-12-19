@@ -6,6 +6,12 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <!-- Test-only build, as for the broker. It differs only on Windows, where it loads libraries as any program does. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'SecurityControl'">
+    <DefineConstants>$(DefineConstants);SECURITY_CONTROL</DefineConstants>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="../Tdkd.Contracts/Tdkd.Contracts.csproj" />
     <PackageReference Include="System.CommandLine" />

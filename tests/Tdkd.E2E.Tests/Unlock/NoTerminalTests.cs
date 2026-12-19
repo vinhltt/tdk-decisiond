@@ -43,8 +43,7 @@ public class NoTerminalTests
         // The right passphrase arrives on standard input, where an agent would put it.
         var typed = string.Concat(Enumerable.Repeat(user.Passphrase.Value + "\n", 4));
 
-        // Unlocking has another reason to refuse on Windows, which this version cannot do yet.
-        foreach (var command in Commands.Where(command => command[0] != "unlock" || !OperatingSystem.IsWindows()))
+        foreach (var command in Commands)
         {
             var result = await user.RunBrokerWithoutTerminalAsync(command, typed);
 
@@ -54,7 +53,7 @@ public class NoTerminalTests
         }
 
         Assert.Equal(before, Snapshot(user));
-        Assert.False(File.Exists(user.SocketPath));
+        Assert.False(user.IsAddressTaken);
         user.AssertNothingLeaked(user.Passphrase);
     }
 

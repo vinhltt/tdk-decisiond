@@ -17,6 +17,9 @@ public class NetworkVariableTests
     [InlineData("https")]
     public async Task No_proxy_sees_the_key(string scheme)
     {
+        Assert.SkipWhen(
+            OperatingSystem.IsWindows() && scheme == "https",
+            "No variable makes an ordinary client on Windows trust the proxy, so nothing would show that the trap works");
         await using var user = new BrokerSandbox();
         using var authority = new TestCertificateAuthority();
         await using var upstream = await StartAsync(scheme == "https" ? authority : null);
@@ -49,6 +52,7 @@ public class NetworkVariableTests
     [InlineData("SSL_CERT_DIR")]
     public async Task No_variable_adds_an_authority_the_broker_trusts(string variable)
     {
+        Requirements.Linux("These variables belong to OpenSSL. On Windows, an authority that only the user trusts has its own test");
         await using var user = new BrokerSandbox();
         using var authority = new TestCertificateAuthority();
         await using var upstream = await StartAsync(authority);

@@ -8,6 +8,9 @@ public class DaemonProcessTests
 {
     private const UnixFileMode OwnerFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
+    public DaemonProcessTests() => Requirements.Linux(
+        "File modes, sessions and /proc are those of Linux. On Windows, the launcher, the pipe and the process have their own tests");
+
     [Fact]
     public async Task Only_the_owner_reaches_the_socket_and_the_files()
     {
@@ -16,9 +19,9 @@ public class DaemonProcessTests
         await user.SetUpWithEndpointAsync(upstream.Origin);
         await user.UnlockAsync();
 
-        Assert.Equal(OwnerFile | UnixFileMode.UserExecute, ModeOf(Path.GetDirectoryName(user.SocketPath)!));
+        Assert.Equal(OwnerFile | UnixFileMode.UserExecute, ModeOf(Path.GetDirectoryName(user.Address)!));
         Assert.All(
-            [user.SocketPath, user.AuditLog, user.VaultFile, user.IdentityFile, user.ConfigFile],
+            [user.Address, user.AuditLog, user.VaultFile, user.IdentityFile, user.ConfigFile],
             file => Assert.Equal((file, OwnerFile), (file, ModeOf(file))));
     }
 
