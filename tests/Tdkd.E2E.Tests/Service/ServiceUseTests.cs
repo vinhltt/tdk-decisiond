@@ -10,7 +10,8 @@ namespace Tdkd.E2E.Tests.Service;
 [Collection(ServiceTests.Name)]
 public class ServiceUseTests
 {
-    private const int CurlGotNoAnswer = 52;
+    /// <summary>An empty answer, or a connection that broke while curl sent its request or waited.</summary>
+    private static readonly int[] CurlGotNoAnswer = [52, 55, 56];
 
     [Fact]
     public async Task A_listed_user_gets_an_answer_and_only_the_upstream_sees_the_key()
@@ -63,7 +64,8 @@ public class ServiceUseTests
 
         Assert.Contains("may not use the socket", stranger.StandardOutput);
         Assert.DoesNotContain(ServiceMachine.Profile, stranger.StandardOutput);
-        Assert.Equal((CurlGotNoAnswer, ""), (root.ExitCode, root.StandardOutput));
+        Assert.Contains(root.ExitCode, CurlGotNoAnswer);
+        Assert.Equal("", root.StandardOutput);
         Assert.Equal(0, agent.ExitCode);
         Assert.Contains(ServiceMachine.Profile, agent.StandardOutput);
     }

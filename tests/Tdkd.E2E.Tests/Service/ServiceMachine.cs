@@ -148,7 +148,7 @@ internal sealed class ServiceMachine : IAsyncDisposable
         Remember(await ProcessRunner.RunAsync(
             "sudo",
             [
-                "-n", "-H", "-u", Agent, "--", "env", "--unset=XDG_CONFIG_HOME", "--unset=XDG_RUNTIME_DIR", "--unset=TDKD_PROFILE",
+                "-n", "-H", "-u", Agent, "--", "env", "-u", "XDG_CONFIG_HOME", "-u", "XDG_RUNTIME_DIR", "-u", "TDKD_PROFILE",
                 .. command,
             ],
             Options));

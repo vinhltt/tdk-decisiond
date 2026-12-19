@@ -12,7 +12,7 @@ namespace Tdkd.Broker.Platform.MacOS;
 
 /// <summary>Sets the broker up as a system service of launchd with an account of its own.</summary>
 /// <remarks>
-/// What launchctl prints is made for people and changes between versions, so only its exit codes are used here.
+/// What launchctl prints is made for people and may change between versions. Where its exit code says enough, only that is used.
 /// </remarks>
 [SupportedOSPlatform("macos")]
 internal sealed class LaunchdServiceManager() : UnixServiceManager(ServicePaths.For(OsFamily.MacOS))
@@ -29,7 +29,8 @@ internal sealed class LaunchdServiceManager() : UnixServiceManager(ServicePaths.
 
     public override string LogCommand => $"sudo tail -n 20 '{DataFile(LaunchdJob.LogFile)}'";
 
-    public override string RestartCommand => $"sudo launchctl kickstart -k {LaunchdJob.Target}";
+    /// <summary>The commands of launchd differ for a job that runs, one that was stopped and one that was switched off.</summary>
+    public override string RestartCommand => ServicePlatform.AdministratorCommand("service install");
 
     public override ServiceState ReadState()
     {
@@ -53,7 +54,8 @@ internal sealed class LaunchdServiceManager() : UnixServiceManager(ServicePaths.
 
             // launchd starts a job with a vault at once and again after every failure, so it is expected to serve.
             HasFailed = hasVault && isLoaded && !isServing,
-            StartsWithSystem = isLoaded,
+            StartsWithSystem = !LaunchdJob.IsSwitchedOff(
+                Encoding.UTF8.GetString(SystemProgram.Run(Launchctl, ["print-disabled", "system"]).Output)),
             Identity = hasVault ? IdentityProtection.FilePermissions : IdentityProtection.None,
             Users = AllowedNames(),
         };

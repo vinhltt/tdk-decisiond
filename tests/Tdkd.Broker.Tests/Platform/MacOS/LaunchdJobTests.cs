@@ -51,6 +51,15 @@ public class LaunchdJobTests
     public void Everybody_can_tell_whether_it_has_a_vault(bool hasVault) =>
         Assert.Equal(hasVault, LaunchdJob.HasVault(Render(hasVault)));
 
+    [Theory]
+    [InlineData("\t\t\"tdkd-broker\" => disabled", true)]
+    [InlineData("\t\t\"tdkd-broker\" => true", true)]
+    [InlineData("\t\t\"tdkd-broker\" => enabled", false)]
+    [InlineData("\t\t\"com.sample.tdkd-broker\" => disabled", false)]
+    [InlineData("", false)]
+    public void A_job_that_was_switched_off_is_found_in_the_list(string line, bool expected) =>
+        Assert.Equal(expected, LaunchdJob.IsSwitchedOff($"\n\tdisabled services = {{\n{line}\n\t}}\n"));
+
     private static string Render(bool hasVault) => LaunchdJob.Render(Program, ServicePaths.For(OsFamily.MacOS), hasVault);
 
     /// <summary>The values by their keys, the way a property list pairs them.</summary>

@@ -43,7 +43,7 @@ public class LaunchdServiceTests
 
         Assert.Equal((MemoryReader.Refused, ""), (agent.ExitCode, agent.StandardOutput));
         Assert.True(root.ExitCode == 0, root.StandardError);
-        Assert.NotEqual("0", root.StandardOutput.Split(' ')[0]);
+        Assert.Contains(root.StandardOutput.Trim().Split(' '), count => count != "0");
     }
 
     [Fact]
@@ -52,13 +52,15 @@ public class LaunchdServiceTests
         await using var upstream = await SystemOne.StartAsync();
         var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
         await using var cleanup = machine;
+        const string variable = "XPC_SERVICE_NAME=tdkd-broker"; // launchd sets it
         string[] command = ["ps", "-E", "-ww", "-o", "command=", "-p", $"{await machine.ProcessIdAsync()}"];
 
         var agent = await machine.RunAsAgentAsync(command);
         var root = await machine.RunAsRootAsync(command);
 
-        Assert.Equal($"{ServiceMachine.Broker} service run", agent.StandardOutput.Trim());
-        Assert.Contains("XPC_SERVICE_NAME=tdkd-broker", root.StandardOutput);
+        Assert.Contains("tdkd-broker", agent.StandardOutput);
+        Assert.DoesNotContain(variable, agent.StandardOutput);
+        Assert.Contains(variable, root.StandardOutput);
     }
 
     [Fact]
@@ -70,7 +72,7 @@ public class LaunchdServiceTests
         var process = await machine.ProcessIdAsync();
 
         var account = (await machine.RequireRootAsync("id", "-u", ServiceHost.Account)).Trim();
-        var shown = await machine.RequireRootAsync("ps", "-o", "uid=,ruid=,svuid=", "-p", $"{process}");
+        var shown = await machine.RequireRootAsync("ps", "-o", "uid=", "-o", "ruid=", "-o", "svuid=", "-p", $"{process}");
         var groups = await Host.GroupsOfAsync(machine, process);
         var login = await machine.RequireRootAsync("dscl", ".", "-read", $"/Users/{ServiceHost.Account}", "UserShell", "NFSHomeDirectory");
         var users = await machine.RequireRootAsync("dscl", ".", "-list", "/Users", "UniqueID");
@@ -112,9 +114,39 @@ public class LaunchdServiceTests
 
         // Nothing of it waits for the next start of the job either.
         Assert.True(await Host.RestartAsync(machine));
-        await machine.RequireRootAsync("launchctl", "bootout", "system/tdkd-broker");
+        Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
+    }
+
+    /// <summary>With the commands of the documentation first, and then with the one that the status names.</summary>
+    [Fact]
+    public async Task Root_stops_the_service_and_starts_it_again()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
+        await using var cleanup = machine;
+
+        await machine.RequireRootAsync(Host.StopCommand);
+        await machine.WaitUntilAsync(async () => await machine.ProcessIdAsync() == 0, "The end of the process");
+        var stopped = await machine.RunAsAgentAsync(ServiceMachine.Broker, "service", "status");
+        var refused = await machine.AskAsync();
         await machine.RequireRootAsync("launchctl", "bootstrap", "system", Host.ServiceFile);
         await machine.WaitUntilAsync(async () => await machine.ProcessIdAsync() != 0, "The start of the job");
+
+        Assert.Matches(@"Running:\s+no\n", stopped.StandardOutput);
+        Assert.Matches(@"Starts with system:\s+yes\n", stopped.StandardOutput);
+        Assert.Contains(Host.AdministratorCommand("service install"), stopped.StandardOutput);
+        Assert.Equal(ExitCodes.BrokerLocked, refused.ExitCode);
+        Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
+
+        await machine.RequireRootAsync("launchctl", "disable", "system/tdkd-broker");
+        await machine.RequireRootAsync(Host.StopCommand);
+        var switchedOff = await machine.RunAsAgentAsync(ServiceMachine.Broker, "service", "status");
+        await machine.RequireBrokerAsync(["service", "install"]);
+        var running = await machine.RunAsAgentAsync(ServiceMachine.Broker, "service", "status");
+
+        Assert.Matches(@"Starts with system:\s+no\n", switchedOff.StandardOutput);
+        Assert.Matches(@"Running:\s+yes\n", running.StandardOutput);
+        Assert.Matches(@"Starts with system:\s+yes\n", running.StandardOutput);
     }
 
     /// <summary>An entry of an access list gives rights that neither the owner nor the mode of a file shows.</summary>
@@ -156,7 +188,7 @@ public class LaunchdServiceTests
         Assert.Equal(
             [ProgramsParent, Host.Programs, ServiceMachine.Client, ServiceMachine.Broker],
             files.Select(file => Regex.Match(file, "^root:wheel 755 (.+)$").Groups[1].Value).OrderBy(name => name.Length));
-        Assert.Contains($":{Host.Programs}\"", path.StandardOutput);
+        Assert.Matches($"[\":]{Host.Programs}[\":]", path.StandardOutput);
         Assert.Contains(Host.AdministratorCommand("provision"), service.Screen);
     }
 

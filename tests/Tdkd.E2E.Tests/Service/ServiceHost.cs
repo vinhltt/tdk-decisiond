@@ -194,6 +194,7 @@ internal sealed class LaunchdHost : ServiceHost
 
     public override string RemovalScript => $"""
         launchctl bootout {Job} 2>/dev/null
+        launchctl enable {Job}
         pkill -9 -U {Account} 2>/dev/null
         rm -rf '{ServiceFile}' '{Settings}' /opt/tdkd /etc/paths.d/tdkd
         for entry in /Groups/{Account} /Users/{Account}; do
@@ -242,7 +243,7 @@ internal sealed class LaunchdHost : ServiceHost
             .StandardOutput;
 
     public override async Task<IReadOnlyList<string>> FilesBelowAsync(ServiceMachine machine, string path) =>
-        Lines(await machine.RequireRootAsync("find", path, "-exec", "stat", "-f", "%Su:%Sg %Lp %N", "{}", "+"));
+        Lines(await machine.RequireRootAsync("find", path, "-exec", "/usr/bin/stat", "-f", "%Su:%Sg %Lp %N", "{}", "+"));
 
     public override async Task<IReadOnlyList<uint>> GroupsOfAsync(ServiceMachine machine, int process)
     {

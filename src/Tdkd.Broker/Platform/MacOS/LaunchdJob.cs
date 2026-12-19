@@ -85,6 +85,12 @@ internal static class LaunchdJob
             """.ReplaceLineEndings("\n");
     }
 
+    /// <summary>Looks for the job in the list of those that an administrator switched off.</summary>
+    /// <param name="switches">What <c>launchctl print-disabled system</c> prints, one job per line.</param>
+    public static bool IsSwitchedOff(string switches) => switches.Split('\n')
+        .Select(line => line.Split("=>", StringSplitOptions.TrimEntries))
+        .Any(parts => parts is [$"\"{Label}\"", "disabled" or "true"]);
+
     /// <summary>Reads from the text of an installed job what anybody may know: whether it has something to serve.</summary>
     public static bool HasVault(string job) => job.Contains(StartSetting, StringComparison.Ordinal);
 }
