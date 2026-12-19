@@ -20,6 +20,7 @@ try
         "bind" => PeerCommands.Bind(options),
         "prompt" => Prompt.Run(options),
         "file-rights" => FileRights.Run(options),
+        "accounts" => Accounts.Run(options),
         _ => 64,
     };
 }
