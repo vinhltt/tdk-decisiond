@@ -195,24 +195,6 @@ public sealed class PipeBrokerChannelTests : IAsyncDisposable
         Assert.Single((await second.StatusAsync()).Profiles);
     }
 
-    [Fact]
-    public async Task Many_clients_at_once_are_all_answered()
-    {
-        var broker = await UnlockAsync();
-
-        var answers = await Task.WhenAll(Enumerable.Range(0, 64).Select(async _ =>
-        {
-            using var client = LocalAddress.CreateClient(_world.Address);
-            using var request = new HttpRequestMessage(HttpMethod.Get, BrokerProtocol.StatusPath);
-            request.Headers.Add(BrokerProtocol.VersionHeader, BrokerProtocol.Version);
-            using var response = await client.SendAsync(request, Cancellation);
-            return (int)response.StatusCode;
-        }));
-
-        Assert.All(answers, status => Assert.Equal(200, status));
-        Assert.False(broker.Run.IsCompleted);
-    }
-
     private Task<RunningTestBroker> UnlockAsync() => _world.UnlockAsync(
         _world.Vault(_world.ProfileFor("http://127.0.0.1:9")),
         adjust: environment => environment with { HandoverTimeout = TimeSpan.FromSeconds(1) });

@@ -1,5 +1,7 @@
 using System.Runtime.Versioning;
+using System.Text.Json;
 using Tdkd.Contracts;
+using Tdkd.Contracts.Protocol;
 using Tdkd.E2E.Tests.Support;
 using Tdkd.TestSupport.Sockets;
 
@@ -45,7 +47,8 @@ public sealed class PipeTakeoverTests
 
     /// <summary>
     /// What a broker that runs as the user cannot prevent: Windows sees no difference between it and another program of that
-    /// user, so that one can serve further instances of the same pipe. It gets questions of the client, and never a key.
+    /// user, so that one can serve further instances of the same pipe. Some clients then reach it instead of the broker, and
+    /// it only has to answer like one to get a question. It never gets a key.
     /// </summary>
     [Fact]
     public async Task A_program_that_joins_the_pipe_gets_questions_and_no_secret()
@@ -54,8 +57,12 @@ public sealed class PipeTakeoverTests
         await using var user = new BrokerSandbox();
         var key = await user.SetUpWithEndpointAsync(upstream.Origin);
         await user.UnlockAsync();
+        using var broker = user.Connect();
+        var status = JsonSerializer.Serialize(await broker.GetStatusAsync(), ContractsJsonContext.Default.BrokerStatus);
 
-        using (var listener = RecordingListener.Start(user.Address, _ => RecordingListener.Response("500 Sample", "{}")))
+        using (var listener = RecordingListener.Start(user.Address, head => head.StartsWith("GET ", StringComparison.Ordinal)
+            ? RecordingListener.Response("200 OK", status, $"{BrokerProtocol.VersionHeader}: {BrokerProtocol.Version}")
+            : RecordingListener.Response("500 Sample", "{}")))
         {
             for (var attempt = 0; attempt < 100 && !listener.ReceivedText.Contains("POST /forward", StringComparison.Ordinal); attempt++)
             {
