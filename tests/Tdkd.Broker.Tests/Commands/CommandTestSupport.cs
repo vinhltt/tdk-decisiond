@@ -106,7 +106,10 @@ internal sealed class CommandWorld : IDisposable
             ["XDG_STATE_HOME"] = _directory.PathOf("state"),
             ["XDG_RUNTIME_DIR"] = _directory.PathOf("run"),
         };
-        User = UserEnvironment.Current with { Home = _directory.PathOf("home"), Variable = Variables.GetValueOrDefault };
+        User = UserEnvironment.Current with
+        {
+            Home = _directory.PathOf("home"), Variable = Variables.GetValueOrDefault, SessionDirectory = null,
+        };
         Passphrase = NewSecret();
         Service = new FakeServiceManager(_directory.PathOf("service"));
     }

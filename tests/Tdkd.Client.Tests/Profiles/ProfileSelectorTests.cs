@@ -193,7 +193,7 @@ public sealed class ProfileSelectorTests : IDisposable
 
     private SelectedProfile? Select(UserConfig config, string directory, string? option = null) =>
         new ProfileSelector(
-            UserEnvironment.Current with { Variable = name => _variables.GetValueOrDefault(name) }, config)
+            UserEnvironment.Current with { Variable = name => _variables.GetValueOrDefault(name), SessionDirectory = null }, config)
             .Select(option, directory);
 
     private string CreateFolder(string path) => Directory.CreateDirectory(_folder.PathOf(path.Split('/'))).FullName;
