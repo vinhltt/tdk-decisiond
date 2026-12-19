@@ -114,7 +114,7 @@ public class UnlockTests
 
         await BrokerSandbox.WaitForEndAsync(daemon);
         Assert.False(user.IsAddressTaken);
-        Assert.Contains($"\"event\":\"stopped\",\"error\":\"{reason}\"", File.ReadLines(user.AuditLog).Last());
+        Assert.Contains($"\"event\":\"stopped\",\"error\":\"{reason}\"", SharedFile.ReadLines(user.AuditLog).Last());
         Assert.Equal(ExitCodes.BrokerLocked, (await user.AskAsync()).ExitCode);
         Assert.Empty(upstream.Requests);
     }

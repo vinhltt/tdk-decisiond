@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Tdkd.Broker.Daemon;
 using Tdkd.Contracts.Protocol;
@@ -314,6 +315,35 @@ public sealed class ForwardingTests
         Assert.Equal(200, trusted.Status);
         Assert.Equal((502, BrokerErrorCodes.UpstreamTlsFailed), (mistrusted.Status, mistrusted.Error));
         Assert.Single(upstream.Requests);
+    }
+
+    /// <summary>Windows has an authority only after somebody needed it, so the user learns how to make it fetch one.</summary>
+    [Fact]
+    public async Task Only_where_Windows_chooses_the_authorities_the_error_says_how_to_get_a_missing_one()
+    {
+        using var authority = new TestCertificateAuthority();
+        using var otherAuthority = new TestCertificateAuthority();
+        await using var upstream = await FakeUpstream.StartAsync(authority.IssueServerCertificate());
+        await using var world = new BrokerWorld();
+        var vault = world.Vault(
+            world.ProfileFor(upstream.Origin),
+            world.ProfileFor(upstream.Origin, name: "sample-work", caPem: otherAuthority.CertificatePem));
+        var broker = await world.UnlockAsync(
+            vault,
+            new UnlockOptions([], true, []),
+            adjust: environment => environment with
+            {
+                SystemRoots = () => [X509Certificate2.CreateFromPem(otherAuthority.CertificatePem)],
+            });
+
+        var ofSystem = await broker.ForwardAsync();
+        var ofEndpoint = await broker.ForwardAsync(profile: "sample-work");
+
+        Assert.All([ofSystem, ofEndpoint], answer => Assert.Equal(BrokerErrorCodes.UpstreamTlsFailed, answer.Error));
+        Assert.Equal(
+            OperatingSystem.IsWindows(),
+            ofSystem.Body.Contains($"Invoke-WebRequest {upstream.Origin}", StringComparison.Ordinal));
+        Assert.DoesNotContain("Invoke-WebRequest", ofEndpoint.Body);
     }
 
     /// <summary>

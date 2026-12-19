@@ -202,7 +202,7 @@ internal sealed class BrokerWorld : IAsyncDisposable
 
     public string AuditFile => System.IO.Path.Combine(TdkdPaths.For(User).StateDirectory, FileAuditLog.FileName);
 
-    public string AuditText => File.Exists(AuditFile) ? ReadShared(AuditFile) : "";
+    public string AuditText => File.Exists(AuditFile) ? SharedFile.ReadAllText(AuditFile) : "";
 
     public IReadOnlyList<JsonElement> AuditEntries =>
         [.. AuditText.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonDocument.Parse(line).RootElement)];
@@ -248,7 +248,7 @@ internal sealed class BrokerWorld : IAsyncDisposable
         User = User,
         OpenTerminal = () => terminal,
         OpenStore = _ => vault,
-        VariableNames = () => ["HOME", "XDG_RUNTIME_DIR"],
+        VariableNames = () => OperatingSystem.IsWindows() ? ["LOCALAPPDATA", "SystemRoot"] : ["HOME", "XDG_RUNTIME_DIR"],
         SystemRoots = () => throw new TrustRootsException("No test uses the system's authorities"),
         Limits = new ForwardLimits(64 * 1024, 64 * 1024, TimeSpan.FromSeconds(10)),
         HandoverTimeout = TimeSpan.FromSeconds(10),
@@ -286,13 +286,6 @@ internal sealed class BrokerWorld : IAsyncDisposable
         }
 
         _directory.Dispose();
-    }
-
-    private static string ReadShared(string file)
-    {
-        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
     }
 }
 
