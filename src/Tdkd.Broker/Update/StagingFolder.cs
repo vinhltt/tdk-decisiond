@@ -118,8 +118,7 @@ internal sealed class StagingFolder : IDisposable
     }
 
     private static CommandException Refusal(string problem, string folder) => new(
-        $"{problem} What is in it cannot be trusted. Nothing was changed. Find out who made it and move {folder} away, then run "
-        + "the update again.",
+        $"{problem} What is in it cannot be trusted. Nothing was changed. Find out who made it and move {folder} away.",
         ExitCodes.UnsafeEnvironment);
 
     /// <summary>Writes an executable file and returns its path.</summary>

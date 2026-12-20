@@ -126,7 +126,7 @@ internal static class WriteAccess
     private static CommandException Refusal(string problem) => new(
         problem + " Nothing was changed. "
         + (OperatingSystem.IsWindows()
-            ? "Remove the write access of other users and try again."
+            ? "Remove the write access of other users."
             : Remedy("you")),
         ExitCodes.UnsafeEnvironment);
 

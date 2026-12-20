@@ -269,14 +269,13 @@ internal static class UpdateFlow
 
     /// <summary>
     /// After others could change the folder, somebody may have changed the programs in it as well, and the next update
-    /// would start the broker program there with the rights of an administrator. The install script replaces both programs
+    /// would start the broker program there, in the folder of the service as an administrator. The install script replaces both programs
     /// and does not start one that others could have changed.
     /// </summary>
     private static string ReinstallAdvice(bool isServiceFolder) =>
         "When that is done, install again with the install script"
         + (isServiceFolder ? (OperatingSystem.IsWindows() ? " (with -System)" : " (with --system)") : string.Empty)
-        + " and do not update before: somebody may have changed the programs, the tdkd-broker there may already be replaced, and "
-        + "the next update would start it with the rights of an administrator.";
+        + " instead of updating: somebody may have replaced the tdkd-broker that is there, and an update would start it.";
 
     private static StagingFolder OpenStaging(string folder, Version version, string platform, bool isServiceFolder)
     {

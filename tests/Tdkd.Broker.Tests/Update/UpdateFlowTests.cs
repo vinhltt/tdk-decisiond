@@ -628,7 +628,7 @@ public sealed class UpdateFlowTests : IDisposable
         }));
 
         Assert.Contains("install again with the install script (with --system)", refusal.Message);
-        Assert.Contains("the next update would start it with the rights of an administrator", refusal.Message);
+        Assert.Contains("somebody may have replaced the tdkd-broker that is there", refusal.Message);
     }
 
     private static void AssertStagingRefused(CommandException refusal, string path)
