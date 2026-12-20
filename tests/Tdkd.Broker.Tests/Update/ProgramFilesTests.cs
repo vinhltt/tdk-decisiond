@@ -47,7 +47,7 @@ public sealed class ProgramFilesTests : IDisposable
     }
 
     [Fact]
-    public async Task A_running_program_can_be_replaced()
+    public async Task A_program_can_be_replaced_again_while_the_first_one_still_runs()
     {
         // A program of the system that runs for a while, copied so that the copy can be replaced.
         var (system, arguments) = OperatingSystem.IsWindows()
@@ -58,13 +58,16 @@ public sealed class ProgramFilesTests : IDisposable
         using var process = Process.Start(new ProcessStartInfo(target, arguments) { RedirectStandardOutput = true })!;
         try
         {
-            var newFile = _directory.PathOf("new");
-            await File.WriteAllTextAsync(newFile, "new", TestContext.Current.CancellationToken);
+            foreach (var content in new[] { "new", "newer" })
+            {
+                var newFile = _directory.PathOf("new");
+                await File.WriteAllTextAsync(newFile, content, TestContext.Current.CancellationToken);
 
-            ProgramFiles.Replace([new Replacement(newFile, target)]);
+                ProgramFiles.Replace([new Replacement(newFile, target)]);
 
-            Assert.False(process.HasExited, "The copied program does not run, so this proves nothing");
-            Assert.Equal("new", await File.ReadAllTextAsync(target, TestContext.Current.CancellationToken));
+                Assert.False(process.HasExited, "The copied program does not run, so this proves nothing");
+                Assert.Equal(content, await File.ReadAllTextAsync(target, TestContext.Current.CancellationToken));
+            }
         }
         finally
         {
