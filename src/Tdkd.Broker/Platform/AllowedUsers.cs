@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
+using Tdkd.Broker.Commands;
 using Tdkd.Broker.Daemon;
+using Tdkd.Contracts;
 
 namespace Tdkd.Broker.Platform;
 
@@ -45,6 +47,37 @@ internal static class AllowedUsers
 
         return accounts;
     }
+
+    /// <summary>
+    /// Reads the list for somebody who wants to know or to keep it. The service itself refuses to start with a list that it cannot
+    /// read; see <see cref="Unusable"/>.
+    /// </summary>
+    /// <param name="problem">Why the list cannot be read, or null. A list without an entry is no problem.</param>
+    /// <returns>The accounts in order, and none when there is a problem.</returns>
+    public static IReadOnlyList<string> Read(string path, out string? problem)
+    {
+        try
+        {
+            problem = null;
+            return [.. Parse(File.ReadAllText(path)).Order()];
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            problem = exception.Message;
+        }
+        catch (FormatException exception)
+        {
+            problem = $"{path} is damaged: {exception.Message}";
+        }
+
+        return [];
+    }
+
+    /// <summary>The service starts with no other list in its place, so that nobody gets in and the log says why.</summary>
+    public static CommandException Unusable(string path, Exception cause) => new(
+        $"{path} does not say who may use the service ({cause.Message.TrimEnd('.')}). Write it again with "
+        + $"'{ServicePlatform.AdministratorCommand("service install --user <name>")}'.",
+        ExitCodes.InvalidUsage);
 
     private static bool IsAccount(string entry) => IsUserId(entry) || IsSecurityIdentifier(entry);
 

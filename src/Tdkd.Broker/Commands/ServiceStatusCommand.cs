@@ -43,7 +43,7 @@ internal static class ServiceStatusCommand
         output.WriteLine($"Running:             {(state.IsRunning ? "yes" : state.HasFailed ? "no, it failed" : "no")}");
         output.WriteLine($"Starts with system:  {(state.StartsWithSystem ? "yes" : "no")}");
         output.WriteLine($"Vault opens with:    {Describe(state)}");
-        output.WriteLine($"Users:               {(state.Users.Count == 0 ? "nobody" : string.Join(", ", state.Users))}");
+        output.WriteLine($"Users:               {DescribeUsers(state)}");
         if (state.Exposure is { } exposure)
         {
             output.WriteLine($"warning: accounts other than root and the service can read {exposure.Path}, and what opens the vault is there.");
@@ -51,14 +51,20 @@ internal static class ServiceStatusCommand
             output.WriteLine($"  {exposure.Remedy}");
         }
 
+        if (state.UsersNotRead is { } problem)
+        {
+            output.WriteLine($"The list of users could not be read: {problem}");
+        }
+
         if (state.NotExamined is { } reason)
         {
             output.WriteLine($"It could not be examined whether other accounts can read what opens the vault: {reason}");
-            if (!service.IsAdministrator)
-            {
-                output.WriteLine("To find out:");
-                output.WriteLine($"  {ServicePlatform.AdministratorCommand("service status")}");
-            }
+        }
+
+        if (!service.IsAdministrator && (state.UsersNotRead ?? state.NotExamined) is not null)
+        {
+            output.WriteLine("To find out:");
+            output.WriteLine($"  {ServicePlatform.AdministratorCommand("service status")}");
         }
 
         if (state.Identity == IdentityProtection.None)
@@ -73,6 +79,11 @@ internal static class ServiceStatusCommand
             output.WriteLine($"  {service.RestartCommand}");
         }
     }
+
+    private static string DescribeUsers(ServiceState state) =>
+        state.UsersNotRead is not null ? "not known"
+        : state.Users.Count == 0 ? "nobody"
+        : string.Join(", ", state.Users);
 
     private static string Describe(ServiceState state) => state.Identity switch
     {

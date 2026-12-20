@@ -55,7 +55,6 @@ internal sealed class LaunchdServiceManager() : UnixServiceManager(ServicePaths.
             StartsWithSystem = !LaunchdJob.IsSwitchedOff(
                 Encoding.UTF8.GetString(SystemProgram.Run(Launchctl, ["print-disabled", "system"]).Output)),
             Identity = hasVault ? IdentityProtection.FilePermissions : IdentityProtection.None,
-            Users = AllowedNames(),
         });
     }
 

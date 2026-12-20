@@ -401,6 +401,30 @@ public sealed class ServiceCommandTests : IDisposable
         Assert.Equal(!isAdministrator, shown.Output.Contains(Administrator("service status"), StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(false, "sample reason")]
+    [InlineData(true, null)]
+    public async Task The_status_does_not_say_nobody_when_the_list_of_users_cannot_be_read(bool isAdministrator, string? alsoUnknown)
+    {
+        _world.Service.Installed();
+        _world.Service.IsAdministrator = isAdministrator;
+        _world.Service.State = _world.Service.State with { Users = [], IsRunning = true, Identity = IdentityProtection.Encrypted };
+        var empty = await _world.RunAsync(new UserAtTerminal(), "service", "status");
+        _world.Service.State = _world.Service.State with { UsersNotRead = "sample list is closed", NotExamined = alsoUnknown };
+        var unknown = await _world.RunAsync(new UserAtTerminal(), "service", "status");
+
+        Assert.Matches(@"Users:\s+nobody", empty.Output);
+        Assert.DoesNotContain(Administrator("service status"), empty.Output);
+        Assert.Equal(ExitCodes.Success, unknown.ExitCode);
+        Assert.Matches(@"Users:\s+not known", unknown.Output);
+        Assert.DoesNotContain("nobody", unknown.Output);
+        Assert.Contains("sample list is closed", unknown.Output);
+
+        // Once, also when there is more that this account may not see.
+        Assert.Equal(isAdministrator ? 1 : 2, unknown.Output.Split(Administrator("service status")).Length);
+    }
+
     /// <summary>With sudo in front where there is one.</summary>
     private static string Administrator(string command) => ServicePlatform.AdministratorCommand(command);
 
