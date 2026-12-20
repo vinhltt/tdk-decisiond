@@ -32,7 +32,7 @@ internal static class WriteAccess
     {
         var othersCanWrite = OperatingSystem.IsWindows()
             ? OthersCanWriteWindows(path, CurrentUserAndAdministrators(), AnyChange)
-            : OthersCanWriteOnUnix(path, UnixFile.CurrentUser, ancestor: false);
+            : OthersCanChange(path, UnixFile.CurrentUser);
         if (othersCanWrite)
         {
             throw Refusal($"Another user can change {path} and could replace a program after it was checked.");
@@ -40,11 +40,11 @@ internal static class WriteAccess
     }
 
     /// <summary>
-    /// Like <see cref="RequireExclusive"/>, and for every folder above the real place of <paramref name="path"/> as well: who can
-    /// rename a folder can put another one with other programs in its place. A folder that everybody may write to and that has the
-    /// sticky bit, such as /tmp, is no harm, because only the owner of an entry can rename it.
+    /// Like <see cref="RequireExclusive"/>, and for everything on the way to <paramref name="path"/> as well: who can rename a folder
+    /// or a link can put another one that leads to other programs in its place. A folder that everybody may write to and that has
+    /// the sticky bit, such as /tmp, is no harm, because only the owner of an entry can rename it.
     /// </summary>
-    /// <exception cref="CommandException">Someone else can change the path or a folder above it.</exception>
+    /// <exception cref="CommandException">Someone else can change the path or something on the way to it.</exception>
     public static void RequireExclusiveChain(string path)
     {
         RequireExclusive(path);
@@ -54,9 +54,28 @@ internal static class WriteAccess
             return;
         }
 
-        if (FindChangeableParent(path, UnixFile.CurrentUser) is { } parent)
+        if (FindChangeableOnTheWay(path, UnixFile.CurrentUser) is { } changeable)
         {
-            throw Refusal($"Another user can change {parent}, which holds {path}, and could replace a program after it was checked.");
+            throw Refusal(
+                $"Another user can change {changeable} on the way to {path}, and could replace a program after it was checked.");
+        }
+    }
+
+    /// <summary>
+    /// For the folder of the broker service, and for each program in it. On Windows the user who asks is not trusted there, because
+    /// the other programs of that user would get the rights of the service with it. Elsewhere only root gets this far with a folder
+    /// that is as it should be, so the rule is that of <see cref="RequireExclusiveChain"/>.
+    /// </summary>
+    /// <exception cref="CommandException">Someone else can change the path or something on the way to it.</exception>
+    public static void RequireExclusiveForService(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            RequireAdministratorsOnly(path);
+        }
+        else
+        {
+            RequireExclusiveChain(path);
         }
     }
 
@@ -64,33 +83,41 @@ internal static class WriteAccess
     /// For a program that runs as root. The user who asks is not trusted here, because the other programs of that user have the
     /// same rights.
     /// </summary>
-    /// <returns>The path or a folder above its real place, when others than root can change it, and null when only root can.</returns>
+    /// <returns>The path, or what others than root can change on the way to it, and null when only root can.</returns>
     [UnsupportedOSPlatform("windows")]
-    public static string? FindChangeableByOthersThanRoot(string path)
-    {
-        const uint root = 0;
-        return OthersCanWriteOnUnix(path, root, ancestor: false) ? path : FindChangeableParent(path, root);
-    }
+    public static string? FindChangeableByOthersThanRoot(string path) => FindChangeable(path, user: 0);
+
+    /// <param name="user">Trusted besides root.</param>
+    [UnsupportedOSPlatform("windows")]
+    internal static bool OthersCanChange(string path, uint user) => OthersCanWriteOnUnix(path, user, ancestor: false);
+
+    /// <param name="user">Trusted besides root.</param>
+    /// <returns>The path, or what others can change on the way to it, and null when nobody else can change any of it.</returns>
+    [UnsupportedOSPlatform("windows")]
+    internal static string? FindChangeable(string path, uint user) =>
+        OthersCanChange(path, user) ? path : FindChangeableOnTheWay(path, user);
 
     /// <summary>How to take away what others may do on Linux and macOS.</summary>
     /// <param name="owner">Who has to own everything.</param>
     public static string Remedy(string owner) =>
-        $"The folder and the programs must belong to {owner}; 'chmod go-w' takes the write access of others away, and "
+        $"The folder and what is in it must belong to {owner}; 'chmod go-w' takes the write access of others away, and "
         + (OperatingSystem.IsMacOS() ? "'chmod -N'" : "'setfacl -b'") + " takes away the extra access rules of an ACL.";
 
+    /// <summary>
+    /// Finds what others can change on the way to a path, besides the path itself. That is every folder in which the system looks
+    /// up a name, also one that only holds a link: who can change it can lead the path somewhere else later. A link counts as
+    /// well when it belongs to somebody else, because its owner can replace it in a folder that everybody may write to.
+    /// </summary>
     [UnsupportedOSPlatform("windows")]
-    private static string? FindChangeableParent(string path, uint user)
+    private static string? FindChangeableOnTheWay(string path, uint user)
     {
-        for (var parent = Path.GetDirectoryName(PhysicalPath(path)); parent is not null; parent = Path.GetDirectoryName(parent))
-        {
-            if (OthersCanWriteOnUnix(parent, user, ancestor: true))
-            {
-                return parent;
-            }
-        }
-
-        return null;
+        var lookup = PathLookup.Of(path);
+        return lookup.Folders.FirstOrDefault(folder => OthersCanWriteOnUnix(folder, user, ancestor: true))
+            ?? lookup.Links.FirstOrDefault(link => UnixFile.FindEntry(link) is not { } entry || !IsTrusted(entry.Owner, user));
     }
+
+    [UnsupportedOSPlatform("windows")]
+    private static bool IsTrusted(uint owner, uint user) => owner == 0 || owner == user;
 
     private static CommandException Refusal(string problem) => new(
         problem + " Nothing was changed. "
@@ -110,62 +137,15 @@ internal static class WriteAccess
             ancestor)
         || (OperatingSystem.IsMacOS() && MacAccessList.OthersCanChange(path, user));
 
-    /// <summary>The path without links in any of its parts, so that the folders above are those of the real place.</summary>
-    [UnsupportedOSPlatform("windows")]
-    internal static string PhysicalPath(string path)
-    {
-        const int MaxLinks = 40;
-        var pending = new Stack<string>(Path.GetFullPath(path).Split('/', StringSplitOptions.RemoveEmptyEntries).Reverse());
-        var current = "/";
-        for (var links = 0; pending.Count > 0;)
-        {
-            var part = pending.Pop();
-            if (part == ".")
-            {
-                continue;
-            }
-
-            if (part == "..")
-            {
-                current = Path.GetDirectoryName(current) ?? "/";
-                continue;
-            }
-
-            var next = Path.Combine(current, part);
-            if (new FileInfo(next).LinkTarget is not { } target)
-            {
-                current = next;
-                continue;
-            }
-
-            if (++links > MaxLinks)
-            {
-                throw new IOException($"{path}: too many links");
-            }
-
-            if (Path.IsPathRooted(target))
-            {
-                current = "/";
-            }
-
-            foreach (var piece in target.Split('/', StringSplitOptions.RemoveEmptyEntries).Reverse())
-            {
-                pending.Push(piece);
-            }
-        }
-
-        return current;
-    }
-
     /// <param name="accounts">Lines of <c>/etc/passwd</c>.</param>
     /// <param name="groups">Lines of <c>/etc/group</c>.</param>
-    [UnsupportedOSPlatform("windows")]
     /// <param name="acl">The extended ACL of the file, as stored, or null when it has none.</param>
-    /// <param name="ancestor">The file is a folder above the one that holds the programs.</param>
+    /// <param name="ancestor">The file is a folder on the way to the one that holds the programs.</param>
+    [UnsupportedOSPlatform("windows")]
     internal static bool OthersCanWrite(
         UnixFile file, uint user, IReadOnlyList<string> accounts, IReadOnlyList<string> groups, byte[]? acl = null, bool ancestor = false)
     {
-        if (file.Owner != 0 && file.Owner != user)
+        if (!IsTrusted(file.Owner, user))
         {
             return true;
         }

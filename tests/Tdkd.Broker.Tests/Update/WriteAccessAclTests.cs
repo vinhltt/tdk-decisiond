@@ -202,6 +202,124 @@ public sealed class WriteAccessAclTests : IDisposable
         Assert.Contains(open, refusal.Message);
     }
 
+    /// <summary>The link leads to a safe place today. Whoever can change the folder that holds it decides where it leads tomorrow.</summary>
+    [Fact]
+    public void A_link_in_a_folder_that_others_can_change_is_refused_although_it_leads_to_a_safe_place()
+    {
+        var safe = Directory.CreateDirectory(_directory.PathOf("safe", "bin")).FullName;
+        File.SetUnixFileMode(safe, Private);
+        var open = Directory.CreateDirectory(_directory.PathOf("open")).FullName;
+        File.SetUnixFileMode(open, Private | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute);
+        var link = Path.Combine(open, "link");
+        Directory.CreateSymbolicLink(link, safe);
+
+        WriteAccess.RequireExclusiveChain(safe);
+        var refusal = Assert.Throws<CommandException>(() => WriteAccess.RequireExclusiveChain(link));
+
+        Assert.Contains(open, refusal.Message);
+    }
+
+    [Fact]
+    public void Links_that_only_this_user_can_replace_are_followed()
+    {
+        var safe = Directory.CreateDirectory(_directory.PathOf("home", "elsewhere", "bin")).FullName;
+        File.SetUnixFileMode(safe, Private);
+        var holder = Directory.CreateDirectory(_directory.PathOf("home", ".local")).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(holder, "second"), "../elsewhere/bin");
+        var link = Path.Combine(holder, "bin");
+        Directory.CreateSymbolicLink(link, "second");
+        WriteAccess.RequireExclusiveChain(link);
+
+        // Only its owner can replace an entry of such a folder.
+        File.SetUnixFileMode(holder, Private | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute | UnixFileMode.StickyBit);
+        WriteAccess.RequireExclusiveChain(link);
+    }
+
+    [Fact]
+    public void A_link_that_leads_to_itself_is_not_followed_forever()
+    {
+        var link = _directory.PathOf("link");
+        Directory.CreateSymbolicLink(link, link);
+
+        Assert.Throws<IOException>(() => WriteAccess.RequireExclusiveChain(link));
+        Assert.Throws<IOException>(() => PathLookup.Of(link));
+    }
+
+    [Fact]
+    public void A_link_on_the_way_of_another_link_is_followed_with_the_same_care()
+    {
+        var safe = Directory.CreateDirectory(_directory.PathOf("safe", "bin")).FullName;
+        File.SetUnixFileMode(safe, Private);
+        var open = Directory.CreateDirectory(_directory.PathOf("open")).FullName;
+        File.SetUnixFileMode(open, Private | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute);
+        Directory.CreateSymbolicLink(Path.Combine(open, "second"), Path.GetDirectoryName(safe)!);
+        var first = _directory.PathOf("first");
+        Directory.CreateSymbolicLink(first, "open/second/bin");
+
+        var refusal = Assert.Throws<CommandException>(() => WriteAccess.RequireExclusiveChain(first));
+
+        Assert.Contains(open, refusal.Message);
+    }
+
+    [Fact]
+    public void A_folder_that_a_link_enters_and_leaves_again_counts_as_well()
+    {
+        var safe = Directory.CreateDirectory(_directory.PathOf("safe")).FullName;
+        File.SetUnixFileMode(safe, Private);
+        var open = Directory.CreateDirectory(_directory.PathOf("open")).FullName;
+        Directory.CreateDirectory(Path.Combine(open, "inner"));
+        File.SetUnixFileMode(open, Private | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute);
+        var link = _directory.PathOf("link");
+        Directory.CreateSymbolicLink(link, "open/inner/../../safe");
+
+        var refusal = Assert.Throws<CommandException>(() => WriteAccess.RequireExclusiveChain(link));
+
+        Assert.Contains(open, refusal.Message);
+    }
+
+    /// <summary>In such a folder only its owner can replace an entry, so the owner of a link there decides where it leads.</summary>
+    [Fact]
+    public void A_link_of_somebody_else_in_a_folder_for_everybody_is_refused()
+    {
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "A link of root is trusted by everybody");
+        var link = $"/tmp/tdkd-link-{Guid.NewGuid():N}";
+        Directory.CreateSymbolicLink(link, "/usr");
+        try
+        {
+            Assert.Null(WriteAccess.FindChangeable(link, UnixFile.CurrentUser));
+            Assert.Equal(link, WriteAccess.FindChangeable(link, Stranger));
+        }
+        finally
+        {
+            File.Delete(link);
+        }
+    }
+
+    /// <summary>Systems reach some of their own folders through links, and so do some users their home folder.</summary>
+    [Fact]
+    public void Links_of_the_system_and_a_home_folder_behind_a_link_are_accepted()
+    {
+        string[] ofTheSystem = OperatingSystem.IsMacOS() ? ["/etc/hosts", "/var/db"] : ["/bin/sh", "/lib"];
+        Assert.All(ofTheSystem, path => Assert.Null(WriteAccess.FindChangeableByOthersThanRoot(path)));
+
+        // On macOS this name is a link itself.
+        var temporary = Directory.CreateDirectory($"/tmp/tdkd-folder-{Guid.NewGuid():N}").FullName;
+        try
+        {
+            File.SetUnixFileMode(temporary, Private);
+            WriteAccess.RequireExclusiveChain(temporary);
+
+            var programs = Directory.CreateDirectory(Path.Combine(temporary, "disk", "sample", ".local", "bin")).FullName;
+            File.SetUnixFileMode(programs, Private);
+            Directory.CreateSymbolicLink(Path.Combine(temporary, "home"), Path.Combine(temporary, "disk"));
+            WriteAccess.RequireExclusiveChain(Path.Combine(temporary, "home", "sample", ".local", "bin"));
+        }
+        finally
+        {
+            Directory.Delete(temporary, recursive: true);
+        }
+    }
+
     [Fact]
     public void A_folder_in_a_normal_place_is_accepted()
     {
