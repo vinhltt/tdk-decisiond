@@ -73,6 +73,14 @@ public class EnvironmentPolicyTests
         Assert.Contains($"key_variable_option[] = \"{EnvironmentPolicy.KeyVariableOption}\";", source);
     }
 
+    [Fact]
+    public void The_constructor_gives_the_same_advice_about_a_pasted_key()
+    {
+        var source = File.ReadAllText(RepositoryRoot.PathOf("src", "Tdkd.Broker", "Hardening", "Native", "early-hardening.h"));
+
+        Assert.Contains($"\"tdkd-broker: {EnvironmentPolicy.PastedKeyAdvice}\\n\"", Regex.Replace(source, "\"\\s*\"", ""));
+    }
+
     private static string[] NativeList(string source, string name)
     {
         var body = Regex.Match(source, name + @"\[\] = \{(?<items>[^}]*)\}", RegexOptions.Singleline).Groups["items"].Value;

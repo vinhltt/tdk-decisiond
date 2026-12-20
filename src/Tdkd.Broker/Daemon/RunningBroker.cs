@@ -7,7 +7,7 @@ namespace Tdkd.Broker.Daemon;
 
 internal enum ListenerKind
 {
-    /// <summary>Nothing accepts connections at the address.</summary>
+    /// <summary>No program listens at the address; the system leaves no doubt about it.</summary>
     None,
 
     /// <summary>A broker of this protocol version answered.</summary>
@@ -15,14 +15,18 @@ internal enum ListenerKind
 
     /// <summary>Something accepts connections but does not answer like a broker.</summary>
     Stranger,
+
+    /// <summary>Nobody can tell what is there, because it does not answer. It may be a broker that hangs and holds keys.</summary>
+    Silent,
 }
 
 /// <param name="Status">What the listener reported; set only for <see cref="ListenerKind.Broker"/>. Its content is a claim.</param>
-internal sealed record Listener(ListenerKind Kind, BrokerStatus? Status)
+/// <param name="Problem">Why the listener could not even be asked, where the system gave a reason.</param>
+internal sealed record Listener(ListenerKind Kind, BrokerStatus? Status = null, string? Problem = null)
 {
-    public static Listener None { get; } = new(ListenerKind.None, null);
+    public static Listener None { get; } = new(ListenerKind.None);
 
-    public static Listener Stranger { get; } = new(ListenerKind.Stranger, null);
+    public static Listener Stranger { get; } = new(ListenerKind.Stranger);
 }
 
 /// <summary>
@@ -33,10 +37,19 @@ internal static class RunningBroker
 {
     private const int MaxStatusBytes = 1024 * 1024;
 
+    /// <summary>
+    /// How a user ends a broker that does not listen to anybody. It has to be killed, because a process that hangs handles no
+    /// other signal, and its keys go with its memory.
+    /// </summary>
+    public static string HowToEnd { get; } = OperatingSystem.IsWindows()
+        ? "To end it and wipe its keys, run this in PowerShell: Stop-Process -Force -Name tdkd-broker"
+        : "To end it and wipe its keys, run: pkill -KILL -u \"$USER\" -x tdkd-broker";
+
     public static async Task<Listener> FindAsync(IBrokerChannel channel, TimeSpan timeout)
     {
-        var somethingListens = false;
-        using var client = CreateClient(channel, timeout, () => somethingListens = true);
+        // Only the system can say that nobody listens. Whatever else goes wrong, something may be there.
+        var nobodyListens = false;
+        using var client = CreateClient(channel, timeout, () => nobodyListens = true);
         try
         {
             using var request = CreateRequest(HttpMethod.Get, BrokerProtocol.StatusPath);
@@ -48,16 +61,19 @@ internal static class RunningBroker
 
             var status = JsonSerializer.Deserialize(
                 await response.Content.ReadAsByteArrayAsync(), ContractsJsonContext.Default.BrokerStatus);
-            return status is null ? Listener.Stranger : new Listener(ListenerKind.Broker, status);
+            return status is not null && IsComplete(status) ? new Listener(ListenerKind.Broker, status) : Listener.Stranger;
         }
         catch (OperationCanceledException)
         {
-            // An address where nothing listens fails at once, so something is there and does not answer.
-            return Listener.Stranger;
+            return new Listener(ListenerKind.Silent);
+        }
+        catch (HttpRequestException exception) when (exception.InnerException is BrokerChannelException problem)
+        {
+            return new Listener(ListenerKind.Silent, Problem: problem.Message);
         }
         catch (Exception exception) when (exception is HttpRequestException or JsonException or IOException)
         {
-            return somethingListens ? Listener.Stranger : Listener.None;
+            return nobodyListens ? Listener.None : Listener.Stranger;
         }
     }
 
@@ -78,16 +94,13 @@ internal static class RunningBroker
     }
 
     /// <summary>
-    /// Waits until nothing accepts connections at the address any more. A broker gives its address up before it stops
-    /// listening, so from then on the address is free for another broker. Returns false when the timeout passes first.
+    /// Waits until nothing listens at the address any more. A broker that was told to stop gives its address up only when no
+    /// request uses a key any more. Returns false when that takes too long.
     /// </summary>
-    /// <remarks>
-    /// Where the address stays with its listener, a broker has it until its last request has ended, so it gets that long on top.
-    /// </remarks>
+    /// <remarks>The broker has <see cref="BrokerDaemon.DrainTime"/> for that, so it gets that long on top.</remarks>
     public static async Task<bool> WaitUntilFreeAsync(IBrokerChannel channel, TimeSpan timeout)
     {
-        using var deadline = new CancellationTokenSource(
-            channel.CanReplaceListener ? timeout : timeout + BrokerDaemon.DrainTime);
+        using var deadline = new CancellationTokenSource(timeout + BrokerDaemon.DrainTime);
         try
         {
             while (await AcceptsAsync(channel, deadline.Token))
@@ -110,11 +123,15 @@ internal static class RunningBroker
             await using var connection = await channel.ConnectAsync(cancellationToken);
             return connection is not null;
         }
-        catch (UntrustedListenerException)
+        catch (Exception exception) when (exception is UntrustedListenerException or BrokerChannelException)
         {
             return true;
         }
     }
+
+    /// <summary>The serializer checks the members of an object, but a list may still hold nothing where an object belongs.</summary>
+    private static bool IsComplete(BrokerStatus status) =>
+        status.Profiles.All(profile => profile is not null && profile.Bindings.All(binding => binding is not null));
 
     private static bool SpeaksThisProtocol(HttpResponseMessage response) =>
         response.Headers.TryGetValues(BrokerProtocol.VersionHeader, out var versions)
@@ -128,8 +145,8 @@ internal static class RunningBroker
         return request;
     }
 
-    /// <param name="onListener">Called when something listens, also when it is not asked anything.</param>
-    private static HttpClient CreateClient(IBrokerChannel channel, TimeSpan timeout, Action onListener)
+    /// <param name="onNobody">Called when the system says that nobody listens.</param>
+    private static HttpClient CreateClient(IBrokerChannel channel, TimeSpan timeout, Action onNobody)
     {
         var handler = new SocketsHttpHandler
         {
@@ -139,18 +156,13 @@ internal static class RunningBroker
             ConnectTimeout = timeout,
             ConnectCallback = async (_, cancellationToken) =>
             {
-                try
+                if (await channel.ConnectAsync(cancellationToken) is { } connection)
                 {
-                    var connection = await channel.ConnectAsync(cancellationToken)
-                        ?? throw new IOException("Nothing listens at the address of the broker");
-                    onListener();
                     return connection;
                 }
-                catch (UntrustedListenerException)
-                {
-                    onListener();
-                    throw;
-                }
+
+                onNobody();
+                throw new IOException("Nothing listens at the address of the broker");
             },
         };
         return new HttpClient(handler) { Timeout = timeout, MaxResponseContentBufferSize = MaxStatusBytes };

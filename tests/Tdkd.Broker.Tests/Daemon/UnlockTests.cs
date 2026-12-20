@@ -380,6 +380,25 @@ public sealed class UnlockTests
     }
 
     [Fact]
+    public async Task An_address_that_no_broker_can_have_stops_unlock_before_the_passphrase()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), SocketsOnly);
+        await using var world = new BrokerWorld();
+        var user = world.UserWithLongAddress();
+        var terminal = new ScriptedTerminal(world.Passphrase);
+
+        var refused = await Assert.ThrowsAsync<UnlockRefusedException>(() => world.UnlockAsync(
+            world.Vault(world.ProfileFor("http://127.0.0.1:9")),
+            terminal: terminal,
+            adjust: environment => environment with { User = user }));
+
+        Assert.Equal(ExitCodes.InternalError, refused.ExitCode);
+        Assert.Contains("which the system does not allow", refused.Message);
+        Assert.Contains(BrokerAddress.ForUser(user).Location, refused.Message);
+        Assert.Empty(terminal.Shown);
+    }
+
+    [Fact]
     public async Task The_command_reports_a_refusal_with_its_exit_code()
     {
         await using var world = new BrokerWorld();
@@ -443,7 +462,8 @@ public sealed class UnlockTests
 
         Assert.Equal((ExitCodes.Success, "Locked: the keys are wiped and the broker has stopped."), (locked.ExitCode, locked.Output));
         Assert.Equal(ExitCodes.Success, await broker.Run);
-        Assert.Equal((ExitCodes.Success, "The broker is not running, so it holds no keys."), (again.ExitCode, again.Output));
+        Assert.Equal(
+            (ExitCodes.Success, $"No broker answers at {world.Address}, so nothing was locked."), (again.ExitCode, again.Output));
     }
 
     [Fact]

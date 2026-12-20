@@ -49,6 +49,12 @@ internal sealed record UnlockEnvironment
     public TimeSpan HandoverTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// How long to wait for another unlock that is taking the address, which is longer than it needs to replace a broker that
+    /// hangs.
+    /// </summary>
+    public TimeSpan ReservationTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// True when unlock is the whole process, as in the program: it then restricts new files to the owner, leaves the
     /// terminal once it serves, and stops on signals. A test that runs unlock inside its own process sets it to false.
     /// </summary>
@@ -123,6 +129,11 @@ internal static class UnlockFlow
     {
         using var terminal = environment.OpenTerminal();
         var channel = environment.OpenChannel(environment.User);
+        if (channel.Problem is { } problem)
+        {
+            throw new UnlockRefusedException(ExitCodes.InternalError, problem);
+        }
+
         var store = environment.OpenStore(paths);
         if (!store.Exists)
         {
@@ -145,6 +156,7 @@ internal static class UnlockFlow
             previous = await RunningBroker.FindAsync(channel, environment.HandoverTimeout);
             var profiles = ChooseProfiles(session.Payload, options, previous.Status, terminal);
 
+            RequireVariables(session.Payload, profiles, options.KeyVariables, environment.VariableNames());
             (routes, keys) = LoadKeys(session.Payload, profiles, options, terminal);
             if (!OperatingSystem.IsWindows())
             {
@@ -161,11 +173,17 @@ internal static class UnlockFlow
             clients = CreateClients(routes, environment);
             audit = OpenAudit(paths);
             var ledger = new InMemoryBudgetLedger(environment.Clock);
-            await TakeOverAsync(previous, routes, ledger, channel, environment.HandoverTimeout, terminal);
+            BrokerDaemon daemon;
 
-            listener = channel.Listen();
-            var parts = new DaemonParts(routes, keys, clients, ledger, audit, environment.Limits, environment.Clock);
-            var daemon = await BrokerDaemon.StartAsync(parts, listener, DaemonPolicy.ForUser(environment.Lifetime));
+            // From the last look at the address until this broker answers there, no other unlock may do the same.
+            using (await ReserveAsync(channel, environment.ReservationTimeout))
+            {
+                await TakeOverAsync(previous, routes, ledger, channel, environment.HandoverTimeout, terminal);
+                listener = channel.Listen();
+                var parts = new DaemonParts(routes, keys, clients, ledger, audit, environment.Limits, environment.Clock);
+                daemon = await BrokerDaemon.StartAsync(parts, listener, DaemonPolicy.ForUser(environment.Lifetime));
+            }
+
             terminal.WriteLine(
                 $"Unlocked {routes.Profiles.Count} profile(s). The keys are wiped at "
                 + $"{daemon.ExpiresAt!.Value.ToLocalTime():yyyy-MM-dd HH:mm zzz}, or earlier by 'tdkd-broker lock'.");
@@ -239,6 +257,36 @@ internal static class UnlockFlow
         terminal.ReadLine(question).Trim().ToUpperInvariant() is "Y" or "YES";
 
     /// <summary>
+    /// Refuses an option that names no variable. When a key of these profiles needs that variable, the vault has its name, and
+    /// the source of the key says what is missing. Otherwise what the option got may be anything, also a key, so it is not
+    /// repeated and does not stay on the command line of a running broker.
+    /// </summary>
+    /// <exception cref="KeySourceException">A variable is neither set nor known.</exception>
+    private static void RequireVariables(
+        VaultPayload payload,
+        IReadOnlyList<string> profiles,
+        IReadOnlyList<string> keyVariables,
+        IReadOnlyCollection<string> variableNames)
+    {
+        var needed = payload.Profiles
+            .Where(profile => profiles.Contains(profile.Name, StringComparer.Ordinal))
+            .SelectMany(profile => profile.Bindings)
+            .SelectMany(binding => binding.Key switch
+            {
+                EnvironmentKey key => [key.Variable],
+                HelperKey helper => helper.PassedVariables,
+                _ => [],
+            });
+        if (keyVariables.Except(needed, StringComparer.Ordinal).Any(name => !ProcessHardening.IsSet(name, variableNames)))
+        {
+            throw new KeySourceException(
+                "A --key-env option names a variable that is not set, and no key of these profiles needs one of that name. The "
+                + "name is not repeated here, because it may be a key that was pasted in its place. Correct the option or leave "
+                + "it out");
+        }
+    }
+
+    /// <summary>
     /// Freezes the routes, shows them, and then loads the key of every binding, also for the profiles that the user agreed to
     /// keep.
     /// </summary>
@@ -269,10 +317,30 @@ internal static class UnlockFlow
         }
     }
 
+    /// <exception cref="UnlockRefusedException">Another program keeps the reservation.</exception>
+    private static async Task<IDisposable?> ReserveAsync(IBrokerChannel channel, TimeSpan timeout)
+    {
+        using var deadline = new CancellationTokenSource(timeout);
+        try
+        {
+            return await channel.ReserveAsync(deadline.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            throw new UnlockRefusedException(
+                ExitCodes.InternalError,
+                "Another 'tdkd-broker unlock' is replacing the broker and does not finish, so this one stops. Wait for the other "
+                + $"one, or end it when it hangs, then unlock again. {RunningBroker.HowToEnd}");
+        }
+    }
+
     /// <summary>
     /// Makes the address free. A broker hands over its budget numbers and is told to stop. Anything else that listens there
     /// is replaced where the system allows that; nothing was sent to it besides the question for its status.
     /// </summary>
+    /// <param name="previous">
+    /// What listened before the keys were loaded. That can have taken long, so the address is asked again here.
+    /// </param>
     /// <exception cref="UnlockRefusedException">Something keeps the address, and it cannot be taken away.</exception>
     private static async Task TakeOverAsync(
         Listener previous,
@@ -282,13 +350,34 @@ internal static class UnlockFlow
         TimeSpan timeout,
         IUserTerminal terminal)
     {
-        switch (previous.Kind)
+        var current = await RunningBroker.FindAsync(channel, timeout);
+
+        // The numbers of a broker that has ended since then still count.
+        if ((current.Status ?? previous.Status) is { } status)
         {
-            case ListenerKind.Stranger when !channel.CanReplaceListener:
+            RestoreBudgets(status, routes, ledger);
+        }
+
+        switch (current.Kind)
+        {
+            case ListenerKind.Stranger or ListenerKind.Silent when !channel.CanReplaceListener:
                 throw new UnlockRefusedException(
                     ExitCodes.InternalError,
                     "Something that is not tdkd-broker listens at the address of the broker, and only its own end frees the "
                     + "address. No passphrase and no key was sent to it. End that program, then unlock again.");
+
+            case ListenerKind.Silent when current.Problem is not null:
+                terminal.WriteLine(
+                    $"The broker socket could not be used ({current.Problem}) and is replaced. If a broker of yours still runs "
+                    + $"there, it holds its keys until it ends: end it, then unlock again. {RunningBroker.HowToEnd}");
+                break;
+
+            case ListenerKind.Silent:
+                terminal.WriteLine(
+                    "Something that is not tdkd-broker listens on the broker socket. It is replaced. No passphrase and no "
+                    + "key was sent to it. If it is a broker that hangs after all, it holds its keys until it goes on or "
+                    + $"ends: end it, then unlock again. {RunningBroker.HowToEnd}");
+                break;
 
             case ListenerKind.Stranger:
                 terminal.WriteLine(
@@ -297,9 +386,13 @@ internal static class UnlockFlow
                 break;
 
             case ListenerKind.Broker:
-                // Asked again right before the stop, so that requests it served while this process loaded keys count.
-                var latest = await RunningBroker.FindAsync(channel, timeout);
-                RestoreBudgets((latest.Kind == ListenerKind.Broker ? latest : previous).Status!, routes, ledger);
+                if (HasUnexpectedProfiles(current.Status!, previous.Status, routes))
+                {
+                    terminal.WriteLine(
+                        "Another unlock finished while this one was loading keys. Its broker is replaced, so only the profiles "
+                        + "listed above stay unlocked.");
+                }
+
                 var stopped = await RunningBroker.LockAsync(channel, timeout)
                     && await RunningBroker.WaitUntilFreeAsync(channel, timeout);
                 if (!stopped && !channel.CanReplaceListener)
@@ -313,13 +406,21 @@ internal static class UnlockFlow
                 if (!stopped)
                 {
                     terminal.WriteLine(
-                        "The broker that was running did not stop when asked. Its socket is replaced, so it can no longer "
-                        + "be reached.");
+                        "The broker that was running did not stop when asked. Its socket is replaced, so it gets no new "
+                        + "requests, and it wipes its keys when it notices that. If it hangs, it holds them until then: end "
+                        + $"it, then unlock again. {RunningBroker.HowToEnd}");
                 }
 
                 break;
         }
     }
+
+    /// <summary>True when profiles get locked that the user was not asked about, because they were not unlocked by then.</summary>
+    private static bool HasUnexpectedProfiles(BrokerStatus current, BrokerStatus? previous, RouteTable routes) =>
+        current.Profiles.Select(profile => profile.Name)
+            .Except((previous?.Profiles ?? []).Select(profile => profile.Name), StringComparer.Ordinal)
+            .Except(routes.Profiles.Select(profile => profile.Name), StringComparer.Ordinal)
+            .Any();
 
     private static void RestoreBudgets(BrokerStatus running, RouteTable routes, InMemoryBudgetLedger ledger)
     {

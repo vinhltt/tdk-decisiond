@@ -48,6 +48,8 @@ You paste the key once. From then on it exists only in the encrypted vault and, 
 
 Without `--key-env`, unlock stops with exit code 64. The option makes you say each time which variables the broker may read; all others are dropped when it starts. Names that control programs, such as `LD_PRELOAD`, `SSL_CERT_FILE` or `HTTPS_PROXY`, are refused.
 
+The option takes the name of the variable, never the key. Other programs and users of the computer can usually read the command line of a running program, and your shell remembers it. If unlock finds no variable of the given name, it stops with exit code 64 or 65 and does not repeat what you typed. If that was a key, remove it from the history of your shell and replace it at its provider.
+
 The key is readable for other programs of yours for a moment while the broker starts, and the program that set the variable has it in plain text. [The threat model](threat-model.md#key-sources) has the measurement.
 
 ## Take the key from a helper program

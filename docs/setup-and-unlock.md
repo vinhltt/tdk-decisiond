@@ -55,7 +55,19 @@ If unlock stops with exit code 64, a selected profile takes a key from an enviro
 tdkd-broker lock
 ```
 
-This wipes the keys from memory and stops the broker. The broker also does it on its own 12 hours after the unlock. That time is fixed and cannot be changed. `tdkd status` shows when it will happen.
+This wipes the keys from memory and stops the broker. Questions that are still waiting for a provider are ended at once, because each of them carries a key. The provider may have counted them already.
+
+What the command says is what it knows:
+
+| It says | Exit code | What it means |
+|---|---|---|
+| `Locked: the keys are wiped and the broker has stopped.` | 0 | No request uses a key any more. |
+| `No broker answers at <address>, so nothing was locked.` | 0 | No program listens at this address. A broker that you unlocked with another `XDG_RUNTIME_DIR` has another address, and this command does not see it. |
+| `Nothing was locked: …` or `The broker did not stop when asked.` | 70 | Something is at the address, but it does not behave like a working broker. It may be a broker of yours that hangs and still holds its keys. |
+
+In the last case, end the broker yourself. Its keys go with its memory. On Linux and macOS, run `pkill -KILL -u "$USER" -x tdkd-broker`, and on Windows, run `Stop-Process -Force -Name tdkd-broker` in PowerShell.
+
+The broker also locks on its own 12 hours after the unlock. That time is fixed and cannot be changed. `tdkd status` shows when it will happen. The time goes on while the computer sleeps: when it wakes up after that moment, the broker answers no question any more and stops within seconds. Setting the clock back does not give the keys more time, and setting it forward can end them early.
 
 After a restart of the computer the broker is locked too. It never starts on its own, unless you run it [as a service](provision-l2.md).
 
@@ -68,7 +80,7 @@ After a restart of the computer the broker is locked too. It never starts on its
 
 Both were tried over SSH with systemd 255 and 262. A logout from a desktop, from macOS or from Windows has not been tried.
 
-The broker also stops when its socket disappears, because nobody could use or lock it any more. It looks every few seconds, and the keys and the process are gone within 30 seconds. That happens for example when you unlocked outside of your login session, and the system removes `/run/user/<your user id>` after you have logged out.
+The broker also stops when its socket disappears or is replaced, because nobody could use or lock it any more. It looks before every question and every few seconds, so it uses no key after that, and the keys and the process are gone within 30 seconds. That happens for example when you unlocked outside of your login session, and the system removes `/run/user/<your user id>` after you have logged out.
 
 ## Unlock again while the broker runs
 
@@ -79,7 +91,9 @@ The new broker replaces the old one:
 - If other profiles are unlocked at that moment, you are asked whether to unlock them again too. The answer is yours because another program could pretend to be the old broker and name a profile you did not want to open.
 - The requests and tokens counted today are carried over.
 - The 12 hours start again.
-- There is a short gap while the old broker stops. `tdkd` waits for the new one, so agents rarely notice. A request that was on its way at that moment can fail.
+- There is a short gap while the old broker stops. `tdkd` waits for the new one, so agents rarely notice. A question that still waits for a provider at that moment is ended at once, and `tdkd` sends it again through the new broker. The provider may have counted the first one already, so you can pay for such a question twice. Both count against the daily budget.
+
+If two `unlock` commands run at the same time, the second one waits until the first one is done, and then replaces its broker. One broker is left, with the profiles of the second command, which tells you when that locks others again.
 
 ## Where the files are
 
