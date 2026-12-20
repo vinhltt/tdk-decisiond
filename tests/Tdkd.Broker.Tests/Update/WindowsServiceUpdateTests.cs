@@ -130,6 +130,49 @@ public sealed class WindowsServiceUpdateTests : IDisposable
         Assert.Empty(_source.Asked);
     }
 
+    /// <summary>
+    /// An update that is killed leaves its folder behind. The next one trusts it only when administrators own it, and Windows
+    /// may make the person who runs the update the owner instead.
+    /// </summary>
+    [Fact]
+    public void What_an_update_puts_into_the_folder_of_the_service_belongs_to_administrators()
+    {
+        var folder = Path.Combine(WindowsServiceManager.ProgramFolder, ".tdkd-update");
+        var rule = WriteAccess.RuleFor(isServiceFolder: true);
+        using (var staging = StagingFolder.Create(WindowsServiceManager.ProgramFolder, rule))
+        {
+            var program = staging.Add("tdkd.exe", [1]);
+
+            Assert.True(WriteAccess.IsOfAdministrators(folder), folder);
+            WriteAccess.RequireAdministratorsOnly(folder);
+            WriteAccess.RequireAdministratorsOnly(program);
+        }
+
+        Assert.False(Directory.Exists(folder), folder);
+
+        // What a killed update leaves.
+        Directory.CreateDirectory(folder);
+        WriteAccess.GiveToAdministrators(folder);
+        File.WriteAllBytes(Path.Combine(folder, "tdkd.exe"), [1]);
+        using (StagingFolder.Create(WindowsServiceManager.ProgramFolder, rule))
+        {
+            Assert.Equal(["lock"], Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName));
+        }
+
+        // The same folder when it belongs to the person.
+        Directory.CreateDirectory(folder);
+        using var identity = WindowsIdentity.GetCurrent();
+        var security = new DirectorySecurity();
+        security.SetOwner(identity.User!);
+        new DirectoryInfo(folder).SetAccessControl(security);
+
+        var refused = Assert.Throws<CommandException>(
+            () => StagingFolder.Create(WindowsServiceManager.ProgramFolder, rule));
+
+        Assert.Equal(ExitCodes.UnsafeEnvironment, refused.ExitCode);
+        Assert.Contains(folder, refused.Message);
+    }
+
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     private static byte[] Published(string program) => File.ReadAllBytes(Path.Combine(
