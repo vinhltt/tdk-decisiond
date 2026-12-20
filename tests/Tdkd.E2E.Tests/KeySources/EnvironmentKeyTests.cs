@@ -137,6 +137,28 @@ public sealed class EnvironmentKeyTests
         Assert.Contains("--key-env names a variable no key may come from", result.StandardError);
     }
 
+    /// <summary>A running broker would show it to every program on the computer, in its command line.</summary>
+    [Fact]
+    public async Task A_key_in_place_of_the_name_is_refused_before_the_passphrase_and_not_repeated()
+    {
+        await using var world = await UnlockWorld.CreateAsync();
+        world.CreateVault(new EnvironmentKey(Variable));
+        var key = SentinelKey.Create();
+
+        var pasted = await world.UnlockAsync(Set(key), "--key-env", key.Value);
+        var assigned = await world.UnlockAsync(Set(key), "--key-env", $"{Variable}={key.Value}");
+
+        foreach (var refused in new[] { pasted, assigned })
+        {
+            Assert.Equal(ExitCodes.UnsafeEnvironment, refused.ExitCode);
+            Assert.Contains("history of your shell", refused.StandardError);
+            Assert.DoesNotContain(UnlockWorld.Prompt, refused.Screen);
+            Assert.False(key.IsIn(refused.Screen + refused.StandardOutput + refused.StandardError));
+        }
+
+        Assert.Empty(world.FindBrokers());
+    }
+
     /// <summary>Linux refuses to show the environment. macOS shows it to every program of the user, so it has to be clean.</summary>
     private static void AssertShowsNoKey(byte[]? environment, SentinelKey key)
     {

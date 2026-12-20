@@ -16,6 +16,15 @@ public enum VaultError
 
     /// <summary>Another process changed the vault since it was opened.</summary>
     Conflict,
+
+    /// <summary>A file could not be written, and nothing the user relies on has changed. The operation can be repeated.</summary>
+    NotChanged,
+
+    /// <summary>
+    /// The change is in force, but a step after it failed. Whoever repeats the operation, or takes it for a failure, does the
+    /// wrong thing.
+    /// </summary>
+    ChangedWithFailure,
 }
 
 /// <summary>A vault operation failed. The message is shown to the user, so it never holds a secret or a recipient.</summary>

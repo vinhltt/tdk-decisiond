@@ -132,12 +132,28 @@ public sealed class VaultStore : IVaultStore
         catch
         {
             session.Dispose();
-            if (wrappedIdentity is not null && !File.Exists(_files.VaultFile))
+
+            // Nobody has seen the recovery key or the identity of this vault, and it is empty. What is left of it would only
+            // stand in the way of the next attempt.
+            TryDelete(_files.VaultFile);
+            if (wrappedIdentity is not null)
             {
-                File.Delete(_files.IdentityFile); // It opens nothing and would stand in the way of the next attempt.
+                TryDelete(_files.IdentityFile);
             }
 
             throw;
+        }
+    }
+
+    /// <summary>For cleaning up after a failure, which is the one to report. A file that stays is named by the next setup.</summary>
+    private static void TryDelete(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
         }
     }
 

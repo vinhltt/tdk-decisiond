@@ -73,10 +73,22 @@ internal static partial class ProcessHardening
     /// Checks the environment again against the options the command line parser found. The constructor reads the command
     /// line by its own rules; if the two ever disagree, a variable would stay that no option asked for.
     /// </summary>
-    /// <exception cref="UnsafeEnvironmentException">A variable is present that neither the allowlist nor an option names.</exception>
+    /// <remarks>
+    /// Every program on the computer can read the command line of a running broker. So this also refuses to go on when a key
+    /// seems to stand where the name of a variable belongs.
+    /// </remarks>
+    /// <exception cref="UnsafeEnvironmentException">
+    /// A variable is present that neither the allowlist nor an option names, or an option does not name a variable.
+    /// </exception>
     public static void CheckKeyVariables(IReadOnlyCollection<string> variableNames, IReadOnlyList<string> keyVariables)
     {
 #if !SECURITY_CONTROL
+        if (keyVariables.Any(given => !EnvironmentPolicy.IsName(given)
+            || (!EnvironmentPolicy.IsUsualName(given) && !IsSet(given, variableNames))))
+        {
+            throw new UnsafeEnvironmentException(EnvironmentPolicy.PastedKeyAdvice);
+        }
+
         if (keyVariables.Any(EnvironmentPolicy.IsRefusedKeyVariable))
         {
             throw new UnsafeEnvironmentException(
@@ -93,6 +105,12 @@ internal static partial class ProcessHardening
         }
 #endif
     }
+
+    /// <summary>True when a variable named with <c>--key-env</c> has arrived, even if it is empty.</summary>
+    /// <param name="variableNames">The variables of the process. The constructor has taken those with a key out of them.</param>
+    public static bool IsSet(string keyVariable, IReadOnlyCollection<string> variableNames) =>
+        variableNames.Contains(keyVariable, StringComparer.Ordinal)
+        || (!OperatingSystem.IsWindows() && EnvironBlock.IsSet(keyVariable));
 
     /// <summary>Names of the variables the process has now.</summary>
     public static IReadOnlyCollection<string> CurrentVariableNames() =>

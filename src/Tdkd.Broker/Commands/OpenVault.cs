@@ -38,6 +38,8 @@ internal sealed class OpenVault(IVaultSession session, IUserTerminal terminal, T
 
     private bool IsSaved { get; set; }
 
+    private VaultException? FailureAfterSave { get; set; }
+
     /// <summary>
     /// Opens the vault, runs <paramref name="work"/> and wipes the vault from memory again. The user's own vault takes the
     /// passphrase; with <see cref="ServiceOption"/> it is the one of the service, which then starts again to use a change.
@@ -84,7 +86,7 @@ internal sealed class OpenVault(IVaultSession session, IUserTerminal terminal, T
             }
         }
 
-        return ExitCodes.Success;
+        return vault.FailureAfterSave is { } failure ? throw failure : ExitCodes.Success;
     }
 
     /// <exception cref="CommandException">The service does not serve; the change is saved all the same.</exception>
@@ -135,10 +137,24 @@ internal sealed class OpenVault(IVaultSession session, IUserTerminal terminal, T
         }
     }
 
+    /// <summary>
+    /// Saves the vault. When only a step after that fails, the rest of the command still has to happen, because the change is
+    /// in force; the failure is reported at the end.
+    /// </summary>
     /// <exception cref="VaultException">Another process changed the vault; nothing was saved.</exception>
+    /// <exception cref="IOException">The vault could not be written; nothing was saved.</exception>
+    /// <exception cref="UnauthorizedAccessException">The same.</exception>
     public void Save()
     {
-        session.Save(session.Payload);
+        try
+        {
+            session.Save(session.Payload);
+        }
+        catch (VaultException exception) when (exception.Error == VaultError.ChangedWithFailure)
+        {
+            FailureAfterSave = exception;
+        }
+
         IsSaved = true;
     }
 
