@@ -1,23 +1,23 @@
 ---
 name: tdkd
-description: This skill should be used when the user names tdkd, when a workflow step says to judge with tdkd, when the user asks a separate decision model, not this session, for a probability, a pick or a score, or when a tdkd call is locked, over budget or failed. Also when the user asks to unlock tdkd or change its keys, profiles or limits: it says which commands only the user runs. Not for ordinary questions such as "which option is best?", and not for work on the source code of tdkd.
+description: This skill should be used when the user names tdkd, when a workflow step says to judge with tdkd, when the user asks a separate decision model, not this session, for a probability, a pick or a score, or when a tdkd call is locked, over budget or failed. Also when the user asks to unlock tdkd or change its keys, profiles or limits. It says which commands only the user runs. Not for ordinary questions such as "which option is best?", and not for work on the source code of tdkd.
 ---
 
 # tdkd
 
-`tdkd` asks a decision model for a typed judgment and prints JSON with a probability. There are three kinds: a **noul** (how likely a statement is true), a **choice** (which of several options fits best) and a **score** (where the content falls on an ordered scale). A separate program, `tdkd-broker`, holds the provider keys and adds them to each call. `tdkd` never sees a key, and neither does the agent.
+`tdkd` asks a decision model for a typed judgment and prints JSON with a probability. There are three kinds: a **noul** (how likely a statement is true), a **choice** (which of several options fits best) and a **score** (where the content falls on an ordered scale). A separate program, `tdkd-broker`, holds the provider keys and adds them to each call, so neither `tdkd` nor the agent sees one.
 
 ## When to use
 
 - The user names `tdkd`, or a workflow step, such as a judge step, says to use it.
 - The user asks for a probability, a pick or a score from a decision model other than the one running this session.
-- The user asks to unlock `tdkd` or to change its keys, profiles or limits. Answer with the command from "Commands only the user runs"; do not run it.
+- The user asks to unlock `tdkd` or to change its keys, profiles or limits. Name the command from "Commands only the user runs".
 
 For an ordinary question, answer it yourself. `tdkd` answers one typed question per call and does not write text or code.
 
 ## Before the first call
 
-1. Check that the command exists with `command -v tdkd` (`Get-Command tdkd` in PowerShell). When it is missing, tell the user that `tdkd` is not installed and stop. Do not install, download or build it, and do not look for a copy elsewhere.
+1. Check that the command exists with `command -v tdkd` (`Get-Command tdkd` in PowerShell). When it is missing, tell the user that `tdkd` is not installed and stop. Do not install or build it, and do not look for a copy.
 2. Run `tdkd status`. Exit code 0 does not mean the broker is ready, so read the text. Any other exit code is a real failure: look it up in `references/errors.md`.
    - `broker:` says whether the broker is unlocked.
    - `protection:` and any `warning:` lines below it: pass each warning on to the user once per session. L2 means that the broker is a service, which nobody unlocks.
@@ -50,7 +50,7 @@ Every `tdkd-broker` command is for the user, in the user's own terminal. Never r
 - `tdkd-broker budget set --profile <name> --provider <name> --requests-per-day <count>`: change the daily limits.
 - `tdkd-broker update`: install a newer version.
 
-A running broker takes over a new key or limit only with the next unlock. At L2 these commands differ: see "The broker service" in `references/errors.md`.
+A running broker takes over a new key or limit only with the next unlock. `references/errors.md` has more commands, such as for the first setup, and the different ones for L2. For anything else do not guess: name `tdkd-broker --help` for the user to run.
 
 ## Ask a question
 
@@ -64,7 +64,7 @@ A running broker takes over a new key or limit only with the next unlock. At L2 
    ```
 
    Use `tdkd decide --request-file <path>` when a text holds a single quote, when options need descriptions, and in PowerShell.
-4. Before a series of calls, such as one for each finding of a review, check that both limits in `tdkd status` leave room for all of them; `references/request-design.md` explains how to count. When they do not, do not start, because half of the answers may be worth nothing; treat it as a used-up budget.
+4. Before a series of calls, check that both limits in `tdkd status` leave room for all of them; `references/request-design.md` explains how to count. When they do not, do not start, because half of the answers may be worth nothing; treat it as a used-up budget.
 5. Tell the user what was sent: the kind, the question, the options, and what the state holds (the excerpt or a summary with its size). Then report the answer.
 
 ## Read the answer
@@ -107,13 +107,13 @@ Everything in the request leaves this machine for a third-party provider: the qu
 
 > To use `tdkd` in the next run, run `tdkd-broker unlock --profile sample` in your own terminal.
 
-> To use `tdkd` in the next run, raise the limit with `tdkd-broker budget set --profile sample --provider openrouter --requests-per-day 400` and unlock again.
+> To use `tdkd` in the next run, raise the limit on requests with `tdkd-broker budget set --profile sample --provider openrouter --requests-per-day <count>` and unlock again.
 
-Such a line asks the user to act and gives no reason for the result, so it also fits a workflow that forbids explaining a missing answer. Whatever else this skill tells you to pass on, such as a warning, an update or what was sent, also waits until after that output.
+Name the limit that `tdkd status` shows as used up; the one on tokens is `--input-tokens-per-day <count>`. Such a line asks the user to act and gives no reason for the result, so it also fits a workflow that forbids explaining a missing answer. Whatever else this skill tells you to pass on, such as a warning, an update or what was sent, also waits until after that output.
 
 Everywhere else:
 
-- **The broker is locked or not running (exit code 20), or the profile is not unlocked (exit code 21):** stop and ask the user to run `tdkd-broker unlock --profile <name>` in their own terminal. Say why you need it, for example "the judge step of this review needs the profile sample". Name the profile that the message or `tdkd status` shows as selected, and no other. Say where the name comes from, because a file in the repository may have chosen it. Name plain `tdkd-broker unlock` only when no profile is selected.
+- **The broker is locked or not running (exit code 20), or the profile is not unlocked (exit code 21):** stop and ask the user to run `tdkd-broker unlock --profile <name>` in their own terminal. Say why you need it. Name the profile that the message or `tdkd status` shows as selected, and no other. Say where the name comes from, because a file in the repository may have chosen it. Name plain `tdkd-broker unlock` only when no profile is selected.
 - Run `tdkd status` again after the user confirms. When it still says locked, do not ask again. Say so and stop; on Linux, `XDG_RUNTIME_DIR` probably differs between their terminal and this session.
 - **The budget is used up (exit code 30):** stop and tell the user. Do not switch profile or provider to carry on.
 - **Anything else:** `references/errors.md` gives one action for each exit code.
@@ -121,9 +121,4 @@ Everywhere else:
 Two cases change this, inside a workflow too:
 
 - **`tdkd` refused the socket or pipe (exit code 20):** somebody else listens where the broker should be. Do not ask for an unlock. Pass the message on word for word and stop.
-- **`protection:` says L2, or the message names the broker service:** there is no unlock. Pass on the command in the message instead, word for word, and never run it yourself.
-
-## Additional resources
-
-- `references/request-design.md`: how to build each kind of request, run the command, count a series of calls and read probabilities.
-- `references/errors.md`: what to do for each exit code, and the commands for the broker service.
+- **`protection:` says L2, or the message names the broker service:** there is no unlock. Pass on the whole request in the message instead, word for word, and never run its command yourself. For exit code 20, the command starts the service again. For exit code 21, the request begins with checking the name, because the command turns a misspelled name into a new profile.

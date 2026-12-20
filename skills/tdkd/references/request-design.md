@@ -68,7 +68,7 @@ A score places the content on an ordered scale. It takes 2 to 10 levels. Give th
 ## Running the command
 
 - Quote the text of `--question` and `--option` in single quotes. The shell expands `$` and backticks inside double quotes before `tdkd` runs, which can send the value of a variable. When a text holds a single quote, when options need descriptions, and in PowerShell, which has other rules for quotes, write the request to a file and send it with `tdkd decide --request-file <path>`.
-- Give the command at least 6 minutes. After a rate limit it tries up to three times more, with pauses of up to 30 seconds, and the broker waits up to 60 seconds for each answer. A model on this machine may take up to 3 minutes for each try. A call you cut off may still use budget.
+- Give the command at least 6 minutes. After a rate limit it tries up to three times more, with pauses of up to 30 seconds, and the broker waits up to 60 seconds for each answer. A call you cut off may still use budget.
 
 ## Before a series of calls
 
@@ -76,10 +76,9 @@ Compare the whole series with what is left today. `tdkd status` prints it for ea
 
 - What is left is the second number minus the first, here 188 requests and 497000 input tokens. A number without `of` has no limit. Check both.
 - Count every request: a choice with its companion noul is two. Each new try after a rate limit counts as well, so leave a reserve.
-- For the tokens, take one for each byte of all requests together. The broker books the same before it sends a request, and puts the real number in its place after the answer. That is mostly less.
-
+- For the tokens, take one for each byte of all requests together.
 ## Reading the probability
 
-- A probability from one model is not comparable with one from another model. Providers calibrate differently: `gemini-decision-1` gives a noul only from 0.01 to 0.99, for example, and `gemini-decision-2` uses the whole range from 0 to 1. Always report `model` and `provider` with it, and never apply a threshold that was set for one model to another.
+- A probability from one model is not comparable with one from another model. Providers calibrate differently. Always report `model` and `provider` with it, and never apply a threshold that was set for one model to another.
 - **The unsettled zone.** A noul with a probability of yes from 0.3 to 0.7 is not settled; report it as unsettled and not as yes or no. Above 0.7 reads as yes and below 0.3 as no. For a choice, when the top two probabilities differ by less than 0.15, report both options as a low separation. These are starting points; use the thresholds of the workflow that called you when it has its own, and do not fit them again to a handful of cases.
 - When `p` is absent, the provider did not report a probability. Say so; do not invent one.

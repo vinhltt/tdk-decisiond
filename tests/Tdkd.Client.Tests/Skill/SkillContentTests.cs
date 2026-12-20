@@ -46,6 +46,25 @@ public partial class SkillContentTests
         Assert.InRange(text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length, 1, MaxMainFileWords);
     }
 
+    /// <summary>
+    /// The agents read it as YAML. There, each of these in a value without quotes makes the whole block invalid or ends the value
+    /// early, and the agent does not find the skill.
+    /// </summary>
+    [Fact]
+    public void The_front_matter_holds_only_plain_values_that_YAML_can_read()
+    {
+        var lines = Read("SKILL.md").Split('\n').Skip(1).TakeWhile(line => line != "---").ToList();
+
+        Assert.Equal(["name", "description"], lines.Select(line => line.Split(':')[0]));
+        Assert.All(lines, line =>
+        {
+            var value = line[(line.IndexOf(':') + 1)..];
+            Assert.Matches(@"\A [A-Za-z0-9].*[^\s:]\z", value);
+            Assert.DoesNotContain(": ", value);
+            Assert.DoesNotContain(" #", value);
+        });
+    }
+
     [Fact]
     public void Every_file_the_main_file_points_to_exists()
     {
