@@ -86,6 +86,33 @@ public class ProcessHardeningTests
         Assert.False(sentinel.IsIn(exception.Message));
     }
 
+    /// <summary>Some keys could be the name of a variable. What gives them away is that there is no such variable.</summary>
+    [Theory]
+    [InlineData("KEY")]
+    [InlineData("")]
+    [InlineData("1SAMPLE")]
+    [InlineData("SAMPLE KEY")]
+    [InlineData("c2FtcGxl==")]
+    [InlineData("sample_0a1b2c3d4e5f60718293a4b5")]
+    [InlineData("SampleKey0a1b2c3d4e5f")]
+    public void A_key_in_place_of_the_name_is_refused_with_advice_and_without_repeating_it(string given)
+    {
+        given = given == "KEY" ? SentinelKey.Create().Value : given;
+
+        var exception = Assert.Throws<UnsafeEnvironmentException>(() => ProcessHardening.CheckKeyVariables(["HOME"], [given]));
+
+        Assert.True(given.Length == 0 || !exception.Message.Contains(given), "The message repeats what was given");
+        Assert.Contains("history of your shell", exception.Message);
+    }
+
+    [Fact]
+    public void A_variable_that_is_set_may_have_any_name_that_a_shell_accepts()
+    {
+        var allowed = OperatingSystem.IsWindows() ? "USERPROFILE" : "HOME";
+
+        ProcessHardening.CheckKeyVariables([allowed, "sample_key", "SampleKey2"], ["sample_key", "SampleKey2"]);
+    }
+
     [Fact]
     public void The_parsed_options_must_account_for_every_variable()
     {

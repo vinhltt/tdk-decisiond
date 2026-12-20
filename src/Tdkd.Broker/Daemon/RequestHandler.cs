@@ -15,9 +15,7 @@ internal sealed class RequestHandler(
     Forwarder forwarder,
     IBudgetLedger ledger,
     DaemonPolicy policy,
-    DateTimeOffset? expiresAt,
-    Action wipeKeys,
-    Action stopAfterLock)
+    KeyUse keyUse)
 {
     /// <summary>The version this program was built as, as its version option prints it.</summary>
     public static string ProgramVersion { get; } =
@@ -58,14 +56,19 @@ internal sealed class RequestHandler(
 
             switch (context.Request.Method, context.Request.Path.Value)
             {
-                case ("GET", BrokerProtocol.StatusPath):
-                    await WriteStatusAsync(context);
-                    break;
                 case ("POST", BrokerProtocol.LockPath) when !policy.CanBeLocked:
                     await WriteErrorAsync(context, BrokerErrorCodes.LockNotAllowed);
                     break;
                 case ("POST", BrokerProtocol.LockPath):
                     Lock(context);
+                    break;
+                case var _ when !keyUse.IsAllowed():
+                    // Looks like a broker that has ended, which it is about to be. A client then tries the address again
+                    // and finds the next broker there, or none.
+                    context.Abort();
+                    break;
+                case ("GET", BrokerProtocol.StatusPath):
+                    await WriteStatusAsync(context);
                     break;
                 case ("POST", BrokerProtocol.ForwardPath):
                     await ForwardAsync(context);
@@ -93,10 +96,27 @@ internal sealed class RequestHandler(
                 ? (BrokerPeer?)peer
                 : null);
 
-        var outcome = await forwarder.ForwardAsync(
-            call, context.Request.Body, context.Request.ContentLength, context.RequestAborted, CancellationToken.None);
-        if (outcome.ClientGone)
+        if (!keyUse.TryBegin())
         {
+            context.Abort();
+            return;
+        }
+
+        ForwardOutcome outcome;
+        try
+        {
+            outcome = await forwarder.ForwardAsync(
+                call, context.Request.Body, context.Request.ContentLength, context.RequestAborted, keyUse.Ended);
+        }
+        finally
+        {
+            keyUse.End();
+        }
+
+        if (outcome.ClientGone || (outcome.Error is not null && keyUse.Ended.IsCancellationRequested))
+        {
+            // An error of a broker that lost its keys says nothing about the request, so the client gets none, like above, and
+            // asks again.
             context.Abort();
         }
         else if (outcome.Error is not null)
@@ -119,10 +139,10 @@ internal sealed class RequestHandler(
     private void Lock(HttpContext context)
     {
         // The keys are gone before the caller hears that they are.
-        wipeKeys();
+        keyUse.Wipe();
         context.Response.OnCompleted(() =>
         {
-            stopAfterLock();
+            keyUse.Stop(BrokerDaemon.StoppedByLock);
             return Task.CompletedTask;
         });
         context.Response.StatusCode = StatusCodes.Status204NoContent;
@@ -134,7 +154,7 @@ internal sealed class RequestHandler(
         {
             Version = ProgramVersion,
             Protection = policy.Protection,
-            ExpiresAt = expiresAt,
+            ExpiresAt = keyUse.ExpiresAt,
             Profiles = [.. table.Profiles.Select(profile => new UnlockedProfile
             {
                 Name = profile.Name,

@@ -26,6 +26,8 @@ internal enum UnlockKind
 /// </remarks>
 internal sealed class VaultSession : IVaultSession
 {
+    private const string CheckDisk = "Check the permissions of that path and the free space on its disk";
+
     private readonly VaultFiles _files;
     private readonly int _workFactor;
     private readonly UnlockKind _kind;
@@ -93,8 +95,19 @@ internal sealed class VaultSession : IVaultSession
         using (_files.Lock())
         {
             ThrowIfChangedOrRolledBack();
-            WriteVault(payload, _generation + 1, _identity.Recipient());
-            _files.WriteHighestGeneration(_generation);
+            var before = _generation;
+            try
+            {
+                WriteVault(payload, before + 1, _identity.Recipient());
+                _files.WriteHighestGeneration(_generation);
+            }
+            catch (Exception exception) when (IsWriteFailure(exception) && _generation > before)
+            {
+                throw new VaultException(
+                    VaultError.ChangedWithFailure,
+                    $"The change is saved, so do not make it again. A step after it failed: {ReasonOf(exception)}. {CheckDisk}",
+                    exception);
+            }
         }
     }
 
@@ -118,12 +131,40 @@ internal sealed class VaultSession : IVaultSession
             byte[][] both = _identity is null
                 ? [newIdentity.Recipient()]
                 : [newIdentity.Recipient(), _identity.Recipient()];
-            WriteVault(_payload, generation, both);
-            _files.Replace(_files.IdentityFile, wrappedIdentity);
-            _identity?.Dispose();
-            _identity = newIdentity.Copy();
-            WriteVault(_payload, generation, newIdentity.Recipient());
-            _files.WriteHighestGeneration(_generation);
+            var isInForce = false;
+            var isOldShutOut = _identity is null;
+            try
+            {
+                WriteVault(_payload, generation, both);
+                UnconfirmedWriteException? unconfirmed = null;
+                try
+                {
+                    _files.Replace(_files.IdentityFile, wrappedIdentity);
+                }
+                catch (UnconfirmedWriteException exception)
+                {
+                    unconfirmed = exception;
+                }
+
+                isInForce = true;
+                _identity?.Dispose();
+                _identity = newIdentity.Copy();
+                if (unconfirmed is not null)
+                {
+                    // A power loss may bring the old identity.age back, and it has to open the vault then.
+                    throw unconfirmed;
+                }
+
+                WriteVault(_payload, generation, newIdentity.Recipient());
+                isOldShutOut = true;
+                _files.WriteHighestGeneration(_generation);
+            }
+            catch (Exception exception) when (IsWriteFailure(exception))
+            {
+                throw isInForce
+                    ? FailureAfterChange(exception, isOldShutOut)
+                    : FailureBeforeChange(exception, _kind == UnlockKind.Recovery);
+            }
         }
     }
 
@@ -149,7 +190,14 @@ internal sealed class VaultSession : IVaultSession
         using (_files.Lock())
         {
             ThrowIfChanged();
-            _files.WriteHighestGeneration(_generation);
+            try
+            {
+                _files.WriteHighestGeneration(_generation);
+            }
+            catch (UnconfirmedWriteException)
+            {
+                // The older vault is accepted. If a power loss undoes that, the user is only asked once more.
+            }
         }
     }
 
@@ -190,6 +238,10 @@ internal sealed class VaultSession : IVaultSession
     /// Replaces <c>vault.age</c>. The highest generation is recorded only afterwards: the other way round, an interruption
     /// would make the untouched vault look like a rollback.
     /// </summary>
+    /// <exception cref="UnconfirmedWriteException">
+    /// The vault has the new content, and this session knows it. The generation must not be recorded, because a power loss may
+    /// still bring the old vault back.
+    /// </exception>
     private void WriteVault(VaultPayload payload, long generation, params byte[][] mainRecipients)
     {
         // Only a new vault chooses its recovery key. A payload with another one comes from a different vault, and saving it
@@ -208,13 +260,51 @@ internal sealed class VaultSession : IVaultSession
             throw new ArgumentException("The payload is too large for a vault", nameof(payload));
         }
 
-        _files.Replace(_files.VaultFile, file);
-        _vaultFileHash = SHA256.HashData(file);
-        _generation = generation;
-        _payload = payload;
-        _payload.Generation = generation;
-        _ownedPayloads.Add(payload);
+        try
+        {
+            _files.Replace(_files.VaultFile, file);
+        }
+        catch (UnconfirmedWriteException)
+        {
+            Remember();
+            throw;
+        }
+
+        Remember();
+
+        void Remember()
+        {
+            _vaultFileHash = SHA256.HashData(file);
+            _generation = generation;
+            _payload = payload;
+            _payload.Generation = generation;
+            _ownedPayloads.Add(payload);
+        }
     }
+
+    private static bool IsWriteFailure(Exception exception) => exception is IOException or UnauthorizedAccessException;
+
+    /// <summary>The runtime words it from the path and the reason the system gave, so it holds nothing secret.</summary>
+    private static string ReasonOf(Exception exception) => exception.Message.TrimEnd('.');
+
+    /// <param name="isRecovery">The passphrase is unknown then, and it may not open the vault any more.</param>
+    private static VaultException FailureBeforeChange(Exception exception, bool isRecovery) => new(
+        VaultError.NotChanged,
+        (isRecovery
+            ? "The vault has no new passphrase yet. The recovery key still opens it."
+            : "The passphrase was not changed, so the old one is still in force.")
+        + $" {ReasonOf(exception)}. {CheckDisk}, then run the command again",
+        exception);
+
+    private static VaultException FailureAfterChange(Exception exception, bool isOldShutOut) => new(
+        VaultError.ChangedWithFailure,
+        "The new passphrase is in force, so keep it. The old one does not open the vault any more. A step after the change "
+        + $"failed: {ReasonOf(exception)}. {CheckDisk}"
+        + (isOldShutOut
+            ? ""
+            : ". Until you change the passphrase once more, the old one still opens this vault together with an older copy of "
+                + "identity.age, such as a backup"),
+        exception);
 
     private void ThrowIfChangedOrRolledBack()
     {

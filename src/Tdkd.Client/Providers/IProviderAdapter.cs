@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Tdkd.Client.Decisions;
 
 namespace Tdkd.Client.Providers;
@@ -18,6 +19,13 @@ internal interface IProviderAdapter
     /// <exception cref="UpstreamAnswerException">The body does not have the provider's documented shape.</exception>
     /// <exception cref="ModelRefusedException">The model declined to answer.</exception>
     DecisionAnswer ParseResponse(DecisionRequest request, AnswerSource source, ReadOnlySpan<byte> body);
+
+    /// <summary>
+    /// Reads the error codes that the provider documents. It never guesses from the free text of a message, because that text
+    /// changes and may quote the request.
+    /// </summary>
+    /// <param name="response">The body of a failed upstream response, which can be any JSON value.</param>
+    UpstreamError ReadError(JsonElement response);
 }
 
 /// <param name="Body">JSON that the broker forwards unchanged; empty for a GET.</param>

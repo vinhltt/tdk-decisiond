@@ -33,6 +33,23 @@ internal static class BrokerSocket
     public static void OpenToEveryone(string path) => File.SetUnixFileMode(
         path, OwnerSocket | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.OtherRead | UnixFileMode.OtherWrite);
 
+    /// <summary>Makes sure that the directory of a socket exists and that only its owner can enter it.</summary>
+    /// <returns>The directory.</returns>
+    /// <exception cref="BrokerChannelException">The directory cannot be made private.</exception>
+    public static string PrepareDirectory(string path)
+    {
+        var directory = DirectoryOf(path);
+        try
+        {
+            MakePrivate(directory);
+            return directory;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new BrokerChannelException($"The socket directory cannot be used: {directory}", exception);
+        }
+    }
+
     private static Socket Bind(string path, Action<string> prepareDirectory)
     {
         if (Encoding.UTF8.GetByteCount(path) > MaxPathBytes)
@@ -41,8 +58,7 @@ internal static class BrokerSocket
                 $"The socket path is longer than {MaxPathBytes} bytes, which the system does not allow: {path}");
         }
 
-        var directory = Path.GetDirectoryName(path)
-            ?? throw new BrokerChannelException($"The socket path has no directory: {path}");
+        var directory = DirectoryOf(path);
         var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         try
         {
@@ -58,6 +74,9 @@ internal static class BrokerSocket
             throw new BrokerChannelException($"The broker socket cannot be created at {path}", exception);
         }
     }
+
+    private static string DirectoryOf(string path) => Path.GetDirectoryName(path)
+        ?? throw new BrokerChannelException($"The socket path has no directory: {path}");
 
     private static void MakePrivate(string directory)
     {

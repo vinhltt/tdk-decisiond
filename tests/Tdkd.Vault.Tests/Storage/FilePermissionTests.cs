@@ -57,6 +57,28 @@ public sealed class FilePermissionTests : IDisposable
         AssertPrivate();
     }
 
+    /// <summary>Such a directory can be written to, but not opened to flush it.</summary>
+    [Fact]
+    public void A_file_whose_directory_cannot_be_flushed_is_replaced_but_not_confirmed()
+    {
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "Nothing keeps root out");
+        Directory.CreateDirectory(_sandbox.DataDirectory);
+        var file = Path.Combine(_sandbox.DataDirectory, "sample");
+        File.WriteAllText(file, "old");
+        File.SetUnixFileMode(_sandbox.DataDirectory, UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        try
+        {
+            var failure = Assert.Throws<UnconfirmedWriteException>(() => Vault.Storage.PrivateFile.Replace(file, "new"u8));
+
+            Assert.Contains(_sandbox.DataDirectory, failure.Message);
+            Assert.Equal("new", File.ReadAllText(file));
+        }
+        finally
+        {
+            File.SetUnixFileMode(_sandbox.DataDirectory, PrivateDirectory);
+        }
+    }
+
     private void AssertPrivate()
     {
         Assert.All(AllFiles, file => Assert.Equal(PrivateFile, File.GetUnixFileMode(file)));

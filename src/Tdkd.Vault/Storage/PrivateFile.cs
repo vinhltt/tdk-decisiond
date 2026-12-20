@@ -9,6 +9,7 @@ public static class PrivateFile
     /// Replaces a file so that a reader, or a machine that loses power, sees either the old or the new content and nothing
     /// in between. The directory has to exist, and the caller makes sure that nobody else replaces the same file.
     /// </summary>
+    /// <exception cref="UnconfirmedWriteException">The file was replaced, but the system could not confirm it.</exception>
     /// <exception cref="IOException">The file could not be replaced. It still has its old content.</exception>
     /// <exception cref="UnauthorizedAccessException">The same, because the directory may not be written to.</exception>
     public static void Replace(string path, ReadOnlySpan<byte> content)
@@ -33,7 +34,14 @@ public static class PrivateFile
             File.Move(temporary, path, overwrite: true);
         }
 
-        DirectorySync.Flush(Path.GetDirectoryName(path)!);
+        try
+        {
+            DirectorySync.Flush(Path.GetDirectoryName(path)!);
+        }
+        catch (IOException exception)
+        {
+            throw new UnconfirmedWriteException(exception.Message, exception.InnerException);
+        }
     }
 
     /// <summary>Opens a file for this process alone. A new one is readable and writable by its owner only.</summary>

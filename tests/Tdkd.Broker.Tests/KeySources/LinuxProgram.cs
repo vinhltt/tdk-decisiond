@@ -7,6 +7,14 @@ using Tdkd.Vault.Payload;
 
 namespace Tdkd.Broker.Tests.KeySources;
 
+/// <summary>
+/// A helper program gets every descriptor that some library of this process opens without care at the very moment it starts,
+/// as OpenSSL does with the certificates of the system. The broker does nothing else at that moment, so these tests run
+/// alone too.
+/// </summary>
+[CollectionDefinition(LinuxProgram.EnvironmentCollection, DisableParallelization = true)]
+public sealed class StartsHelperPrograms;
+
 /// <summary>Programs, variables and open files of the system, as a helper program meets them.</summary>
 [SupportedOSPlatform("linux")]
 internal static class LinuxProgram
@@ -14,8 +22,8 @@ internal static class LinuxProgram
     public const string Shell = "/bin/sh";
 
     /// <summary>
-    /// Test collection of everything that calls <see cref="SetVariable"/>, so that no test reads the environment of the C
-    /// library while another one changes it.
+    /// Test collection of everything that calls <see cref="SetVariable"/> or starts a helper program, so that no test reads the
+    /// environment of the C library while another one changes it.
     /// </summary>
     public const string EnvironmentCollection = "environment of the C library";
 

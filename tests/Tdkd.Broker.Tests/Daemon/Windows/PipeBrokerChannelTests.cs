@@ -172,12 +172,15 @@ public sealed class PipeBrokerChannelTests : IAsyncDisposable
         Assert.Contains($"Another program already serves the pipe {_world.Address}", refused.Message);
     }
 
-    /// <summary>The name is free only after the last client has its answer, which here comes later than the usual timeout.</summary>
+    /// <summary>
+    /// The name is free only after the last request has ended. So the request is ended with the keys, and the provider, which
+    /// here answers much later than any timeout, does not hold up the new broker.
+    /// </summary>
     [Fact]
-    public async Task A_second_unlock_waits_for_the_request_that_still_runs()
+    public async Task A_second_unlock_ends_the_request_that_still_runs_and_gets_the_name()
     {
         await using var upstream = await FakeUpstream.StartAsync();
-        upstream.Respond = _ => new FakeResponse(200, "{}") { Delay = TimeSpan.FromSeconds(3) };
+        upstream.Respond = _ => new FakeResponse(200, "{}") { Delay = TimeSpan.FromMinutes(5) };
         var vault = _world.Vault(() => [_world.ProfileFor(upstream.Origin)]);
         var first = await _world.UnlockAsync(vault);
         var running = first.ForwardAsync();
@@ -189,10 +192,16 @@ public sealed class PipeBrokerChannelTests : IAsyncDisposable
         var second = await _world.UnlockAsync(
             vault, adjust: environment => environment with { HandoverTimeout = TimeSpan.FromSeconds(2) });
 
-        // The key is wiped at once, and an answer that cannot be searched for it is not passed on.
-        Assert.Equal(BrokerErrorCodes.UpstreamResponseWithheld, (await running).Error);
+        // Without an answer, so that the client asks again and finds the new broker.
+        await Assert.ThrowsAsync<HttpRequestException>(() => running);
         Assert.Equal(ExitCodes.Success, await first.Run);
         Assert.Single((await second.StatusAsync()).Profiles);
+
+        // At no time do two brokers sign requests: the first one sent its only request before the second one had the name.
+        Assert.Single(upstream.Requests);
+        upstream.Respond = _ => new FakeResponse(200, "{}");
+        Assert.Equal(200, (await second.ForwardAsync()).Status);
+        Assert.Equal(2, upstream.Requests.Count);
     }
 
     private Task<RunningTestBroker> UnlockAsync() => _world.UnlockAsync(

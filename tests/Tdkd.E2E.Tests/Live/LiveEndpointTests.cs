@@ -24,7 +24,7 @@ public class LiveEndpointTests
         await SampleQuestions.AskAsync(user, BrokerSandbox.Endpoint, () => user.AssertNothingLeaked(key));
 
         Assert.StartsWith("https://", upstream.Origin);
-        Assert.Equal(4, upstream.Requests.Count);
+        Assert.Equal(6, upstream.Requests.Count);
         Assert.All(upstream.Requests, request =>
         {
             Assert.Equal(("POST", "/v1/systemone"), (request.Method, request.Target));

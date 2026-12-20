@@ -24,6 +24,8 @@ internal sealed class CloudflareAdapter(string question = ProviderCatalog.Questi
     private const string Path =
         $"/client/v4/accounts/{RouteTemplate.AccountIdPlaceholder}/ai/run/{DefaultModel}";
 
+    private const string DailyAllocationUsedUp = "3036";
+
     private readonly SystemOneWire _wire = new(SystemOneDialect.Standard, question);
 
     public UpstreamRequest BuildRequest(DecisionRequest request)
@@ -34,6 +36,7 @@ internal sealed class CloudflareAdapter(string question = ProviderCatalog.Questi
                 ExitCodes.NotAllowed, $"this version can use only the model {DefaultModel} on Cloudflare Workers AI");
         }
 
+        ClefStateLimit.RequireFits(request);
         return new UpstreamRequest("POST", Path, _wire.WriteRequest(request, ModelInBody));
     }
 
@@ -42,5 +45,14 @@ internal sealed class CloudflareAdapter(string question = ProviderCatalog.Questi
         var response = WireJson.ParseObject(body);
         var output = WireJson.Find(response, "result") is { ValueKind: JsonValueKind.Object } result ? result : response;
         return _wire.ReadResponse(request, source, DefaultModel, output);
+    }
+
+    public UpstreamError ReadError(JsonElement response)
+    {
+        var code = WireJson.Find(response, "errors") is { ValueKind: JsonValueKind.Array } errors
+            ? errors.EnumerateArray().Select(error => WireJson.FindCode(error, "code")).FirstOrDefault(code => code is not null)
+            : null;
+        return new UpstreamError(
+            code == DailyAllocationUsedUp ? UpstreamErrorKind.AccountLimit : UpstreamErrorKind.Other, code);
     }
 }

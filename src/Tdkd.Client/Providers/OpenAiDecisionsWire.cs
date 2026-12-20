@@ -11,6 +11,19 @@ namespace Tdkd.Client.Providers;
 /// <param name="question">Name of the single question in the request and in the response.</param>
 internal sealed class OpenAiDecisionsWire(string question)
 {
+    private const string RefusedByPolicy = "misalignment_policy_violation";
+
+    private static readonly string[] AccountLimits =
+    [
+        "credit_balance_exhausted",
+        "organization_spend_limit_exceeded",
+        "project_spend_limit_exceeded",
+        "api_key_spend_limit_exceeded",
+        "organization_usage_limit_exceeded",
+        "insufficient_quota", // The type of all of these, and of those that may be added.
+        "quota_for_entity_exceeded", // Vercel AI Gateway, which also passes on the errors of the provider behind it.
+    ];
+
     public ReadOnlyMemory<byte> WriteRequest(DecisionRequest request, string model) => WireJson.Write(json =>
     {
         json.WriteStartObject();
@@ -61,6 +74,25 @@ internal sealed class OpenAiDecisionsWire(string question)
                 ReadProbabilities(
                     answer, item => WireJson.FindCount(item, "value")?.ToString(CultureInfo.InvariantCulture))),
         };
+    }
+
+    public static UpstreamError ReadError(JsonElement response)
+    {
+        if (WireJson.Find(response, "error") is not { } error)
+        {
+            return UpstreamError.Unknown;
+        }
+
+        var type = WireJson.FindCode(error, "type");
+        var code = WireJson.FindCode(error, "code") ?? type;
+        if (code == RefusedByPolicy)
+        {
+            return new UpstreamError(UpstreamErrorKind.Refusal, code);
+        }
+
+        return AccountLimits.FirstOrDefault(known => known == code || known == type) is { } limit
+            ? new UpstreamError(UpstreamErrorKind.AccountLimit, limit)
+            : new UpstreamError(UpstreamErrorKind.Other, code);
     }
 
     private static string TypeOf(DecisionKind kind) => kind switch

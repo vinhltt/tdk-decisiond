@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace Tdkd.Client.Decisions;
 
 /// <summary>The kinds of judgment every provider is mapped to.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<DecisionKind>))]
+[JsonConverter(typeof(DecisionKindConverter))]
 internal enum DecisionKind
 {
     /// <summary>How likely a statement is true.</summary>
@@ -19,6 +19,9 @@ internal enum DecisionKind
     [JsonStringEnumMemberName("score")]
     Score,
 }
+
+/// <summary>Accepts only the names. The plain converter also reads numbers, even those that stand for no kind.</summary>
+internal sealed class DecisionKindConverter() : JsonStringEnumConverter<DecisionKind>(namingPolicy: null, allowIntegerValues: false);
 
 /// <summary>The request JSON of <c>tdkd decide</c>: one judgment, independent of any provider.</summary>
 internal sealed record DecisionRequest

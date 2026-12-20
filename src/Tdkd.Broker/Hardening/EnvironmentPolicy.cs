@@ -28,6 +28,25 @@ internal static class EnvironmentPolicy
     public const string RefusedSuffix = "_PROXY";
 
     /// <summary>
+    /// Shown when <c>--key-env</c> got something that is no variable. It does not repeat what was given, because that may be a
+    /// key. The constructor says the same.
+    /// </summary>
+    public const string PastedKeyAdvice =
+        "--key-env takes the name of an environment variable, and there is no variable of the name that was given. It is not "
+        + "repeated here. If it was a key, it may be in the history of your shell now: remove it from there, and replace the "
+        + "key at its provider";
+
+    /// <summary>True when a shell accepts the name: letters, digits and underscores, not starting with a digit.</summary>
+    public static bool IsName(string text) =>
+        text.Length > 0 && !char.IsAsciiDigit(text[0]) && text.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
+
+    /// <summary>
+    /// True when the name is also written the way variables usually are, in capital letters. Some keys are valid names, but
+    /// hardly any is written like that.
+    /// </summary>
+    public static bool IsUsualName(string text) => IsName(text) && !text.Any(char.IsAsciiLetterLower);
+
+    /// <summary>
     /// True when a key must never be read from a variable of this name, and no helper program may get it either. For
     /// <c>--key-env</c>, the constructor also refuses <see cref="AllowedNames"/>: they stay in the environment, where a key
     /// must not be.
