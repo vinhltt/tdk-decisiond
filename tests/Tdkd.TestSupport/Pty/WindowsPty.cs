@@ -34,7 +34,7 @@ internal sealed class WindowsPty : IPty
         var steps = new Queue<PtyStep>(command.Steps);
         var typed = new ConcurrentQueue<string>();
         using var timeout = new CancellationTokenSource(command.Timeout);
-        var showing = Task.Run(() => Drive(console, screen, steps, typed), CancellationToken.None);
+        var showing = OwnThread.RunAsync(() => Drive(console, screen, steps, typed));
         try
         {
             // A step that fails ends the wait as well, because nobody would type the rest.

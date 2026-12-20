@@ -35,8 +35,9 @@ public static class ProcessRunner
         using var timeout = new CancellationTokenSource(options.Timeout);
         try
         {
-            var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-            var error = process.StandardError.ReadToEndAsync(timeout.Token);
+            // On Windows the asynchronous methods of these streams block a thread of the pool until the program ends.
+            var output = OwnThread.RunAsync(process.StandardOutput.ReadToEnd).WaitAsync(timeout.Token);
+            var error = OwnThread.RunAsync(process.StandardError.ReadToEnd).WaitAsync(timeout.Token);
             await WriteInputAsync(process, options.StandardInput, timeout.Token);
             await process.WaitForExitAsync(timeout.Token);
             return new ProcessResult(process.ExitCode, await output, await error);
