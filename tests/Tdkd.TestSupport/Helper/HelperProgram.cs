@@ -4,6 +4,7 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using Tdkd.Broker.Terminal;
 using Tdkd.TestSupport.Memory;
+using Tdkd.TestSupport.Pty;
 using Tdkd.TestSupport.Sockets;
 using Tdkd.TestSupport.Upstream;
 using Tdkd.TestSupport.Windows;
@@ -22,6 +23,7 @@ internal static class HelperProgram
     public const string SendBearer = "send-bearer";
     public const string Listen = "listen";
     public const string ProbeDaemon = "probe-daemon";
+    public const string DescribeConsole = "describe-console";
 
     /// <summary>The assembly of this program next to the running test, to be started with <see cref="DotnetHost"/>.</summary>
     public static string AssemblyFile { get; } = Path.Combine(AppContext.BaseDirectory, "Tdkd.TestSupport.dll");
@@ -38,6 +40,7 @@ internal static class HelperProgram
         [SendBearer, var address, var tokenFile] => DefaultHttpClient.Send(address, tokenFile),
         [Listen, var socketPath, var recordFile] => RecordingListener.RunUntilInputEnds(socketPath, recordFile),
         [ProbeDaemon, var optionsFile] => DaemonProbeProgram.Run(optionsFile),
+        [DescribeConsole] when OperatingSystem.IsWindows() => ConsoleState.Print(),
         _ => 2,
     };
 
