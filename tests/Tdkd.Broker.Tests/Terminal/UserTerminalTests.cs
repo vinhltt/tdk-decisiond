@@ -82,33 +82,53 @@ public sealed class UserTerminalTests : IDisposable
     }
 
     /// <summary>
-    /// The console of Windows can miss a key that arrives while a read starts, and then sleeps although the key is there. The long
-    /// text makes that moment long enough to be hit.
+    /// The console of Windows can miss a key that arrives while a read starts, and then sleeps although the key is there. That
+    /// happens about once in a few hundred prompts when Enter follows a text that was there before.
     /// </summary>
     [Fact]
     public async Task Enter_is_not_missed_while_the_prompt_starts_to_read()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "On other systems the prompt forgets what was typed before it");
-        const int count = 100;
-        var secret = new string('a', 3900);
+        const int count = 1000;
+        var secret = SentinelKey.Create();
 
-        var result = await PtyHarness.RunAsync(
-            new PtyCommand(DotnetHost.FileName, [Helper, "read-secrets-typed-ahead", $"{count}"])
-            {
-                Steps =
-                [
-                    .. Enumerable.Range(1, count).SelectMany(number => new[]
-                    {
-                        PtyStep.TypeText($"Type {number}.", secret), PtyStep.TypeText($"Secret {number}: ", "\n"),
-                    }),
-                ],
-                RedirectStandardStreams = true,
-            });
+        var result = await RunHelperAsync(
+            ["read-secrets-typed-ahead", $"{count}"],
+            [
+                .. Enumerable.Range(1, count).SelectMany(number => new[]
+                {
+                    PtyStep.TypeText($"Type {number}.", secret.Value), PtyStep.TypeText($"Secret {number}: ", "\n"),
+                }),
+            ]);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(Enumerable.Repeat(DigestOf(secret.Bytes), count), LinesOf(result.StandardOutput));
+    }
+
+    /// <summary>What wakes the prompt goes into the same queue as the keys, and may come between any two of them.</summary>
+    [Fact]
+    public async Task A_long_pasted_secret_is_complete_although_the_prompt_is_woken_all_the_time()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only the prompt of Windows has to be woken");
+        const int count = 20;
+        const int parts = 60;
+        var secrets = Enumerable.Range(0, count)
+            .Select(_ => Enumerable.Range(0, parts).Select(_ => RandomNumberGenerator.GetHexString(65)).ToList()).ToList();
+
+        // Every part arrives on its own, so that the console can be woken in between.
+        var result = await RunHelperAsync(
+            ["read-secrets-while-woken", $"{count}"],
+            [
+                .. secrets.SelectMany((secret, index) => secret.Append("\n").Select(
+                    (part, position) => PtyStep.TypeText(position == 0 ? $"Secret {index + 1}: " : "", part))),
+            ]);
 
         Assert.Equal(0, result.ExitCode);
         Assert.Equal(
-            Enumerable.Repeat(DigestOf(System.Text.Encoding.UTF8.GetBytes(secret)), count),
-            result.StandardOutput.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+            secrets.Select(secret => DigestOf(System.Text.Encoding.UTF8.GetBytes(string.Concat(secret)))),
+            LinesOf(result.StandardOutput));
+        var timesWoken = int.Parse(result.StandardError, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(timesWoken > count * parts, $"The prompt was woken only {timesWoken} times");
     }
 
     [Theory]
@@ -184,11 +204,16 @@ public sealed class UserTerminalTests : IDisposable
     }
 
     private static Task<PtyResult> RunHelperAsync(PtyStep[] steps, bool redirectStandardStreams = false) =>
-        PtyHarness.RunAsync(new PtyCommand(DotnetHost.FileName, [Helper, ReadSecret])
+        RunHelperAsync([ReadSecret], steps, redirectStandardStreams);
+
+    private static Task<PtyResult> RunHelperAsync(string[] arguments, PtyStep[] steps, bool redirectStandardStreams = true) =>
+        PtyHarness.RunAsync(new PtyCommand(DotnetHost.FileName, [Helper, .. arguments])
         {
             Steps = steps,
             RedirectStandardStreams = redirectStandardStreams,
         });
+
+    private static string[] LinesOf(string output) => output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
 
     private static string DigestOf(byte[] secret) => $"sha256:{Convert.ToHexStringLower(SHA256.HashData(secret))}";
 }

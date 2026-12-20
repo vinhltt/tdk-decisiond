@@ -61,6 +61,18 @@ internal static partial class WindowsConsole
         return (int)count;
     }
 
+    /// <summary>
+    /// Makes the console look again at what was typed. It adds an event that is no key, so it changes nothing in a line.
+    /// </summary>
+    public static void WakeReader(SafeFileHandle input)
+    {
+        // The console sends such events itself, and every reader of lines passes over them. A failure is left to the read, which
+        // reports it.
+        const ushort focus = 0x10; // FOCUS_EVENT
+        var nudge = new FocusEvent { Kind = focus, HasFocus = 1 };
+        _ = WriteConsoleInputW(input, ref nudge, 1, out _);
+    }
+
     public static void Write(SafeFileHandle output, ReadOnlySpan<char> text)
     {
         while (text.Length > 0)
@@ -88,10 +100,14 @@ internal static partial class WindowsConsole
     }
 
     /// <summary>
-    /// Wakes a read that sleeps although keys are waiting. The console first looks for keys and then puts the reader to sleep. In
-    /// many versions of Windows, a key that arrives in between wakes nobody. A pasted secret, or the Enter behind it, would
-    /// stay unread until the user presses another key. Any further event makes the console look again.
+    /// Wakes a read that sleeps although keys are waiting. The console first looks for keys and then puts the reader to sleep, and
+    /// a key that arrives in between wakes nobody. A pasted secret, or the Enter behind it, would stay unread until the user
+    /// presses another key.
     /// </summary>
+    /// <remarks>
+    /// Microsoft corrected this in https://github.com/microsoft/terminal/pull/18816. The console that comes with Windows Server 2025
+    /// still does it.
+    /// </remarks>
     private sealed class ReaderAlarm : IDisposable
     {
         private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(100);
@@ -102,7 +118,7 @@ internal static partial class WindowsConsole
         public ReaderAlarm(SafeFileHandle input)
         {
             _input = input;
-            _timer = new Timer(_ => WakeReader(), null, Interval, Interval);
+            _timer = new Timer(_ => WakeIfKeysWait(), null, Interval, Interval);
         }
 
         public void Dispose()
@@ -115,15 +131,12 @@ internal static partial class WindowsConsole
             }
         }
 
-        private void WakeReader()
+        private void WakeIfKeysWait()
         {
-            // A reader that is awake takes everything at once. Failures are left to the read itself, which reports them.
+            // A reader that is awake takes everything at once.
             if (GetNumberOfConsoleInputEvents(_input, out var waiting) != 0 && waiting > 0)
             {
-                // The console sends such events itself, and every reader of lines passes over them.
-                const ushort focus = 0x10; // FOCUS_EVENT
-                var nudge = new FocusEvent { Kind = focus, HasFocus = 1 };
-                _ = WriteConsoleInputW(_input, ref nudge, 1, out _);
+                WakeReader(_input);
             }
         }
     }
