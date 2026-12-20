@@ -169,9 +169,8 @@ internal static class HelperProgram
         {
             terminal.WriteLine($"Type {number}.");
 
-            // Time for the text to arrive. A sleep would take several times as long on Windows.
-            var waiting = Stopwatch.StartNew();
-            SpinWait.SpinUntil(() => waiting.ElapsedMilliseconds >= 3);
+            // Time for the text to arrive.
+            Thread.Sleep(20);
             PrintDigest(terminal.ReadSecret($"Secret {number}: "));
         }
 

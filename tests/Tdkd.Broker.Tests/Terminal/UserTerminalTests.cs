@@ -82,27 +82,31 @@ public sealed class UserTerminalTests : IDisposable
     }
 
     /// <summary>
-    /// The console of Windows can miss a key that arrives while a read starts, and then sleeps although the key is there. That
-    /// happens about once in a few hundred prompts when Enter follows a text that was there before.
+    /// The console of Windows can miss a key that arrives while a read starts, and then sleeps although the key is there. On a
+    /// busy machine that happens about once in three hundred prompts when Enter follows a text that was there before.
     /// </summary>
     [Fact]
     public async Task Enter_is_not_missed_while_the_prompt_starts_to_read()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "On other systems the prompt forgets what was typed before it");
-        const int count = 1000;
+        const int programs = 4;
+        const int count = 250;
         var secret = SentinelKey.Create();
 
-        var result = await RunHelperAsync(
+        var results = await Task.WhenAll(Enumerable.Range(0, programs).Select(_ => RunHelperAsync(
             ["read-secrets-typed-ahead", $"{count}"],
             [
                 .. Enumerable.Range(1, count).SelectMany(number => new[]
                 {
                     PtyStep.TypeText($"Type {number}.", secret.Value), PtyStep.TypeText($"Secret {number}: ", "\n"),
                 }),
-            ]);
+            ])));
 
-        Assert.Equal(0, result.ExitCode);
-        Assert.Equal(Enumerable.Repeat(DigestOf(secret.Bytes), count), LinesOf(result.StandardOutput));
+        Assert.All(results, result =>
+        {
+            Assert.Equal(0, result.ExitCode);
+            Assert.Equal(Enumerable.Repeat(DigestOf(secret.Bytes), count), LinesOf(result.StandardOutput));
+        });
     }
 
     /// <summary>What wakes the prompt goes into the same queue as the keys, and may come between any two of them.</summary>
