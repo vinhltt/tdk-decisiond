@@ -13,7 +13,6 @@ internal static class ClientFailure
             ExitCodes.ModelRefused, $"{exception.Message}. There is no judgment, and this is not a no"),
         UpstreamAnswerException => (
             ExitCodes.UpstreamFailed, $"the upstream gave no usable answer: {exception.Message}"),
-        OperationCanceledException => (ExitCodes.InvalidUsage, "canceled"),
         _ => (ExitCodes.InternalError, $"internal error: {exception.GetType().Name}: {SafeText.OneLine(exception.Message)}"),
     };
 }

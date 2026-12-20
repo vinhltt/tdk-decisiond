@@ -37,21 +37,57 @@ internal static class DecisionRequestValidator
             throw Invalid("the state must be a JSON string, object or array");
         }
 
-        if (state.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(TextOf(state)))
+        if (IsEmpty(state))
         {
             throw Invalid("the state is empty, so there is nothing to judge");
         }
     }
 
-    private static string? TextOf(JsonElement state)
+    private static bool IsEmpty(JsonElement state)
     {
         try
         {
-            return state.GetString();
+            ReadAllText(state);
         }
         catch (InvalidOperationException)
         {
             throw Invalid("the state is not valid Unicode text");
+        }
+
+        return state.ValueKind switch
+        {
+            JsonValueKind.String => string.IsNullOrWhiteSpace(state.GetString()),
+            JsonValueKind.Object => state.GetPropertyCount() == 0,
+            _ => state.GetArrayLength() == 0,
+        };
+    }
+
+    /// <summary>The parser accepts an escape such as <c>\ud800</c> without its other half; only reading the text finds it.</summary>
+    /// <exception cref="InvalidOperationException">A name or a text in the value is not valid Unicode.</exception>
+    private static void ReadAllText(JsonElement value)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.String:
+                value.GetString();
+                break;
+
+            case JsonValueKind.Array:
+                foreach (var item in value.EnumerateArray())
+                {
+                    ReadAllText(item);
+                }
+
+                break;
+
+            case JsonValueKind.Object:
+                foreach (var property in value.EnumerateObject())
+                {
+                    _ = property.Name;
+                    ReadAllText(property.Value);
+                }
+
+                break;
         }
     }
 

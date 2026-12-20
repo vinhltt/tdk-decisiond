@@ -47,6 +47,9 @@ internal static class ClientCommandLine
                 Output = output,
                 Error = error,
                 EnableDefaultExceptionHandler = false,
+
+                // The library would cancel the command on a signal, and then nothing tells a signal from a failure.
+                ProcessTerminationTimeout = null,
             });
         }
         catch (Exception exception)

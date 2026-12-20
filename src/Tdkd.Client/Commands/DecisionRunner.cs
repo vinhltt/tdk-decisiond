@@ -62,7 +62,7 @@ internal sealed class DecisionRunner(ClientContext context)
     {
         var upstream = adapter.BuildRequest(request);
         var body = await UpstreamCall.SendAsync(
-            source.Provider, token => sendAsync(upstream, token), context.Delay, cancellationToken);
+            source.Provider, token => sendAsync(upstream, token), adapter.ReadError, context.Delay, cancellationToken);
         return adapter.ParseResponse(request, source, body);
     }
 }
