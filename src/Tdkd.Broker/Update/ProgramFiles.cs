@@ -112,11 +112,11 @@ internal static class ProgramFiles
     /// </summary>
     public static void DeletePrevious(IEnumerable<string> targets)
     {
-        foreach (var target in targets)
+        foreach (var file in targets.SelectMany(PreviousFiles))
         {
             try
             {
-                File.Delete(PreviousName(target));
+                File.Delete(file);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -150,7 +150,30 @@ internal static class ProgramFiles
         }
     }
 
-    private static string PreviousName(string target) => target + ".old";
+    /// <summary>
+    /// On Windows a new name each time, as the install script does. The program of an earlier update may still run, and then its
+    /// file can be neither overwritten nor deleted.
+    /// </summary>
+    private static string PreviousName(string target) =>
+        OperatingSystem.IsWindows() ? $"{target}.old-{Guid.NewGuid():N}" : target + ".old";
+
+    private static string[] PreviousFiles(string target)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return [PreviousName(target)];
+        }
+
+        try
+        {
+            return Directory.GetFiles(Path.GetDirectoryName(target)!, $"{Path.GetFileName(target)}.old*");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Whoever may replace the programs need not be allowed to list the folder. The update itself is complete by now.
+            return [];
+        }
+    }
 
     private static string FileName(string program, string platform) =>
         platform.StartsWith("win-", StringComparison.Ordinal) ? $"{program}.exe" : program;

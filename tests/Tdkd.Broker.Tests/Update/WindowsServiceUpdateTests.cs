@@ -90,9 +90,9 @@ public sealed class WindowsServiceUpdateTests : IDisposable
 
         // Still a program that only administrators can change, and the next update removes the rest of this one.
         _service.RequireTrustedProgram(Broker);
-        Assert.Subset(
-            new HashSet<string?> { "tdkd.exe", "tdkd-broker.exe", "tdkd-broker.exe.old" },
-            Directory.EnumerateFileSystemEntries(WindowsServiceManager.ProgramFolder).Select(Path.GetFileName).ToHashSet());
+        Assert.All(
+            Directory.EnumerateFileSystemEntries(WindowsServiceManager.ProgramFolder).Except([Broker, Client]),
+            leftover => Assert.StartsWith($"{Broker}.old-", leftover));
     }
 
     [Fact]
