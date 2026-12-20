@@ -7,7 +7,6 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Protocol;
 using Tdkd.Contracts.Upstream;
@@ -48,8 +47,7 @@ internal sealed class FakeBroker : IAsyncDisposable
     /// <param name="location">Path of the socket, or name of the pipe on Windows.</param>
     public static async Task<FakeBroker> StartAsync(string location)
     {
-        var builder = WebApplication.CreateSlimBuilder();
-        builder.Logging.ClearProviders();
+        var builder = TestServer.CreateBuilder();
         if (OperatingSystem.IsWindows())
         {
             ListenOnPipe(builder, location);
