@@ -19,7 +19,8 @@ public class NetworkVariableTests
     {
         Assert.SkipWhen(
             !OperatingSystem.IsLinux() && scheme == "https",
-            "Only on Linux does a variable make an ordinary client trust the proxy, so nothing would show that the trap works");
+            "Only on Linux does a variable make an ordinary client trust the proxy. macOS and Windows have tests of their own, which "
+            + "make the machine trust it");
         await using var user = new BrokerSandbox();
         using var authority = new TestCertificateAuthority();
         await using var upstream = await StartAsync(scheme == "https" ? authority : null);
@@ -50,25 +51,28 @@ public class NetworkVariableTests
     [Theory]
     [InlineData("SSL_CERT_FILE")]
     [InlineData("SSL_CERT_DIR")]
-    [Trait("OnlyOn", "Linux")]
     public async Task No_variable_adds_an_authority_the_broker_trusts(string variable)
     {
-        Requirements.Linux(
-            "These variables belong to OpenSSL. An authority that only the user trusts has its own test on Windows. macOS asks on "
-            + "the screen before it trusts one, so no test can add it there");
+        Assert.SkipWhen(
+            OperatingSystem.IsWindows(),
+            "These variables belong to OpenSSL. An authority that only the user trusts has its own test on Windows");
         await using var user = new BrokerSandbox();
         using var authority = new TestCertificateAuthority();
         await using var upstream = await StartAsync(authority);
         var folder = Directory.CreateDirectory(user.TestFile("authorities")).FullName;
         var caFile = Path.Combine(folder, "sample.pem");
         await File.WriteAllTextAsync(caFile, authority.CertificatePem, TestContext.Current.CancellationToken);
+        if (OperatingSystem.IsMacOS())
+        {
+            // LibreSSL finds an authority in a folder only by the hash of its name.
+            var hash = await ProcessRunner.RunAsync("/usr/bin/openssl", ["x509", "-noout", "-hash", "-in", caFile]);
+            File.Copy(caFile, Path.Combine(folder, $"{hash.StandardOutput.Trim()}.0"));
+        }
+
         var variables = new Dictionary<string, string?> { [variable] = variable == "SSL_CERT_DIR" ? folder : caFile };
 
-        var token = user.FileWith(SentinelKey.Create());
-        var distrusting = await DefaultHttpClient.RunAsync(upstream.Origin, token, user.Environment);
-        Assert.Equal((1, "SecureConnectionError"), (distrusting.ExitCode, distrusting.StandardOutput.Trim()));
-        var trusting = await DefaultHttpClient.RunAsync(upstream.Origin, token, variables);
-        Assert.Equal((0, "200"), (trusting.ExitCode, trusting.StandardOutput.Trim()));
+        Assert.False(await AcceptsCertificateAsync(upstream.Origin, user, user.Environment));
+        Assert.True(await AcceptsCertificateAsync(upstream.Origin, user, variables), "No ordinary client follows the variable");
         Assert.Single(upstream.Requests);
 
         var key = await user.SetUpWithEndpointAsync(upstream.Origin);
@@ -101,6 +105,28 @@ public class NetworkVariableTests
 
         Assert.Single(upstream.Requests);
         Assert.False(File.Exists(sessionSecrets));
+    }
+
+    /// <summary>
+    /// Whether an ordinary client that follows such variables trusts the server. On Linux that is one of .NET. On macOS, .NET asks
+    /// the system instead, and <c>curl</c> follows them.
+    /// </summary>
+    private static async Task<bool> AcceptsCertificateAsync(
+        string address, BrokerSandbox user, IReadOnlyDictionary<string, string?> variables)
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            const int certificateNotTrusted = 60;
+            var curl = await ProcessRunner.RunAsync(
+                "/usr/bin/curl", ["--silent", "--show-error", address], new ProcessOptions { Environment = variables });
+            Assert.True(curl.ExitCode is 0 or certificateNotTrusted, $"curl ended with {curl.ExitCode}: {curl.StandardError}");
+            return curl.ExitCode == 0;
+        }
+
+        var client = await DefaultHttpClient.RunAsync(address, user.FileWith(SentinelKey.Create()), variables);
+        var outcome = (client.ExitCode, client.StandardOutput.Trim());
+        Assert.Contains(outcome, new[] { (0, "200"), (1, "SecureConnectionError") });
+        return client.ExitCode == 0;
     }
 
     private static async Task<FakeUpstream> StartAsync(TestCertificateAuthority? authority)
