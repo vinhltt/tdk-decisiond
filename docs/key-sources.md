@@ -38,6 +38,12 @@ You paste the key once. From then on it exists only in the encrypted vault and, 
 
    The key is neither in the command line of a program nor in the history of your shell, because both hold only the command that fetches it. Keep the parentheses: without them, Bash still had the key in its memory afterwards.
 
+   **Close the secret manager after the unlock.** While it is open, every program of yours can get the key from it, agents included. GnuPG, for example, remembers the passphrase for a while, and `pass` then printed the key to another program without asking. This makes it forget:
+
+   ```sh
+   gpgconf --kill gpg-agent
+   ```
+
    A secret manager that starts a program with the key in a variable works too. The program must still have your terminal, because `unlock` asks for the passphrase there.
 
 3. Check that the client finds the broker:
