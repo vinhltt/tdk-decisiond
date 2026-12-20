@@ -15,18 +15,22 @@ namespace Tdkd.E2E.Tests.MacOS;
 public sealed class MachineTrust : IAsyncDisposable
 {
     private const string Keychain = "/Library/Keychains/System.keychain";
+    private const string ConsentVariable = "TDKD_TRUST_TESTS";
 
     private readonly TemporaryDirectory _directory = new();
     private bool _isAdded;
 
     internal TestCertificateAuthority Authority { get; } = new();
 
-    /// <summary>It changes what the whole machine trusts, which is acceptable only where the machine is thrown away afterwards.</summary>
+    /// <summary>
+    /// It changes what the whole machine trusts, which is acceptable only where the machine is thrown away afterwards. The script
+    /// for the security tests says so, and no other step of a CI job does, because the authority can be added only once.
+    /// </summary>
     public static async Task RequireAsync()
     {
         Requirements.Need(
-            Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true",
-            "Makes the whole machine trust an authority, so it runs only on a CI runner");
+            Environment.GetEnvironmentVariable(ConsentVariable) == "1",
+            $"Makes the whole machine trust an authority, so it runs only on a machine that is thrown away ({ConsentVariable}=1)");
         Requirements.Need(
             (await ProcessRunner.RunAsync("/usr/bin/sudo", ["-n", "true"])).ExitCode == 0, "Needs sudo without a password");
     }

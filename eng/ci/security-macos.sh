@@ -57,6 +57,8 @@ settings=(
   "TDKD_BIN_DIR=$copy/programs"
   "TDKD_CONTROL_BIN_DIR=$copy/control"
   "TDKD_REQUIRE_SECURITY_TOOLS=1"
+  # Lets a test make the whole machine trust an authority. macOS allows that once without a question on the screen.
+  "TDKD_TRUST_TESTS=1"
   "TDKD_STANDARD_USER=$TDKD_STANDARD_USER"
 )
 
