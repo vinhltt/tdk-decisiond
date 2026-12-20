@@ -104,7 +104,7 @@ The line asks the user to act and gives no reason for the result, so it also fit
 
 Everywhere else:
 
-- **The broker is locked or not running (exit code 20):** stop and ask the user to run `tdkd-broker unlock --profile <name>` in their own terminal, with the profile that `tdkd status` shows as selected, and say why you need it. Name plain `tdkd-broker unlock` only when no profile is selected.
+- **The broker is locked or not running (exit code 20):** stop and ask the user to run `tdkd-broker unlock --profile <name>` in their own terminal, with the profile that `tdkd status` shows as selected, and say why you need it. Name plain `tdkd-broker unlock` only when no profile is selected. When the message says that the broker service is installed, pass on the command it names instead, word for word; never run it yourself.
 - **The profile is not unlocked (exit code 21):** stop and ask the user to run `tdkd-broker unlock --profile <name>` in their own terminal. Name the profile exactly as the message does, and say why you need it, for example "the judge step of this review needs the profile sample". Do not ask for any other profile.
 - The unlock screen shows what is about to be unlocked, so the user can see what they open. Run `tdkd status` again after the user confirms.
 - **The budget is used up (exit code 30):** stop and tell the user. Do not switch profile or provider to carry on.

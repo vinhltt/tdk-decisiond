@@ -21,6 +21,11 @@ internal sealed record ClientContext
 
     public required IBrokerTransport Transport { get; init; }
 
+    /// <summary>
+    /// What an administrator types to start the broker service again. Null when this machine has none, or when that is not known.
+    /// </summary>
+    public string? ServiceRestartCommand { get; init; }
+
     public required IHostInspector Host { get; init; }
 
     public required IUpdateCheck Updates { get; init; }
@@ -31,7 +36,7 @@ internal sealed record ClientContext
     public static ClientContext ForThisProcess()
     {
         var user = UserEnvironment.Current;
-        var (transport, host) = ForThisSystem();
+        var (transport, host, serviceRestartCommand) = ForThisSystem();
         return new ClientContext
         {
             User = user,
@@ -39,21 +44,26 @@ internal sealed record ClientContext
             OpenStandardInput = Console.OpenStandardInput,
             BrokerAddresses = BrokerAddress.Candidates(user),
             Transport = transport,
+            ServiceRestartCommand = serviceRestartCommand,
             Host = host,
             Updates = new ReleaseUpdateCheck(),
             Delay = Task.Delay,
         };
     }
 
-    private static (IBrokerTransport Transport, IHostInspector Host) ForThisSystem()
+    private static (IBrokerTransport Transport, IHostInspector Host, string? ServiceRestartCommand) ForThisSystem()
     {
         if (OperatingSystem.IsWindows())
         {
-            return (NamedPipeTransport.ForThisUser(), new WindowsHostInspector());
+            return (NamedPipeTransport.ForThisUser(), new WindowsHostInspector(), null);
         }
 
+        // The account comes and goes with the service.
         var system = new UnixSystem();
-        var trust = new BrokerTrust(system.UserId, system.FindUserId(BrokerAddress.ServiceAccount));
-        return (new UnixSocketTransport(trust), new UnixHostInspector(system));
+        var service = system.FindUserId(BrokerAddress.ServiceAccount);
+        return (
+            new UnixSocketTransport(new BrokerTrust(system.UserId, service)),
+            new UnixHostInspector(system),
+            service is null ? null : ServicePaths.RestartCommandFor(OperatingSystem.IsMacOS() ? OsFamily.MacOS : OsFamily.Linux));
     }
 }

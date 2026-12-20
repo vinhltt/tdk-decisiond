@@ -24,7 +24,7 @@ internal sealed class SystemdServiceManager() : UnixServiceManager(ServicePaths.
 
     public override string LogCommand => $"sudo journalctl --unit {SystemdUnit.Name} --lines 20";
 
-    public override string RestartCommand => $"sudo systemctl restart {SystemdUnit.Name}";
+    public override string RestartCommand => ServicePaths.RestartCommandFor(OsFamily.Linux);
 
     public override ServiceState ReadState()
     {

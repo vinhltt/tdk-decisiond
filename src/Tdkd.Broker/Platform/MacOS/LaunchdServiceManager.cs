@@ -29,8 +29,7 @@ internal sealed class LaunchdServiceManager() : UnixServiceManager(ServicePaths.
 
     public override string LogCommand => $"sudo tail -n 20 '{DataFile(LaunchdJob.LogFile)}'";
 
-    /// <summary>The commands of launchd differ for a job that runs, one that was stopped and one that was switched off.</summary>
-    public override string RestartCommand => ServicePlatform.AdministratorCommand("service install");
+    public override string RestartCommand => ServicePaths.RestartCommandFor(OsFamily.MacOS);
 
     public override ServiceState ReadState()
     {

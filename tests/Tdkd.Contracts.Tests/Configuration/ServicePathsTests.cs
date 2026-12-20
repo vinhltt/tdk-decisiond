@@ -19,6 +19,12 @@ public class ServicePathsTests
     public void The_socket_of_the_service_is_in_its_runtime_folder(OsFamily os) =>
         Assert.Equal($"{ServicePaths.For(os).RuntimeDirectory}/broker.sock", BrokerAddress.ForService(os).Location);
 
+    [Theory]
+    [InlineData(OsFamily.Linux, "sudo systemctl restart tdkd-broker")]
+    [InlineData(OsFamily.MacOS, "sudo /opt/tdkd/bin/tdkd-broker service install")]
+    public void The_command_that_starts_the_service_again_fits_the_system(OsFamily os, string command) =>
+        Assert.Equal(command, ServicePaths.RestartCommandFor(os));
+
     [Fact]
     public void The_data_is_apart_from_what_everyone_may_read() => Assert.All(
         Enum.GetValues<OsFamily>(),
