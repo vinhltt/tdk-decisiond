@@ -405,7 +405,7 @@ print_next_steps() {
   if [ "$system_install" = yes ]; then
     if [ "$mac_system_install" = yes ]; then
       echo "A new terminal window finds them there."
-      restart='sudo launchctl kickstart -k system/tdkd-broker'
+      restart='sudo /bin/launchctl kickstart -k system/tdkd-broker'
     else
       restart='sudo systemctl restart tdkd-broker'
     fi

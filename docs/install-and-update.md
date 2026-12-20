@@ -10,7 +10,7 @@ No release has been published yet. The commands on this page work from the first
 Run this as your own user. You need `curl` and `openssl`.
 
 ```sh
-/usr/bin/curl -q -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | /bin/sh
+curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | sh
 ```
 
 Both programs go into `~/.local/bin`. If that folder is not in your `PATH`, the script tells you what to add. Open a new terminal and check:
@@ -39,7 +39,7 @@ Both programs go into `%LOCALAPPDATA%\tdkd\bin`, and the script adds that folder
 Add the version when you do not want the newest release, for example to keep several machines the same.
 
 ```sh
-/usr/bin/curl -q -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | /bin/sh -s -- --version 1.0.0
+curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | sh -s -- --version 1.0.0
 ```
 
 ```powershell
@@ -80,7 +80,7 @@ If the script is cut off between replacing the two programs, for example by a po
 
 Some things remain that the script cannot check:
 
-- **What runs before the script.** Your shell and `curl` start first, and the script cannot guard against them. Run the command from a shell you trust, with the whole paths shown above.
+- **What runs before the script.** Your shell and `curl` start first, and the script cannot guard against them. For a system install, run the command from a shell you trust, with the whole paths shown for it above.
 - **The script itself** comes from GitHub over HTTPS and is not signed. If you would rather read it first, download it, read it and run the file.
 - **An older release.** Whoever controls the answer to "which release is the newest?" can name an older release that was really signed. When programs are installed, the script compares and refuses to go back on its own. A first installation cannot notice it. Compare the version with [the releases page](https://github.com/vinhltt/tdk-decisiond/releases), or name the version yourself. `tdkd-broker update` does not go back to an older version on its own either.
 - **A mirror.** The variable `TDKD_INSTALL_BASE_URL` makes the script load from another address. A mirror can offer only files that were signed with the same key, but it can offer old ones.
