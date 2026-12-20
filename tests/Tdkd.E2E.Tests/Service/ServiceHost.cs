@@ -137,8 +137,12 @@ internal sealed class SystemdHost : ServiceHost
     public override async Task<bool> RestartAsync(ServiceMachine machine) =>
         (await machine.RunAsRootAsync("systemctl", "restart", Unit)).ExitCode == ExitCodes.Success;
 
+    /// <summary>
+    /// Only the main process, and the service has no other. For all of them, systemd 255 also goes through the threads, and it
+    /// reports an error when it meets one that is still ending.
+    /// </summary>
     public override Task<ProcessResult> InterruptAsync(ServiceMachine machine) =>
-        machine.RunAsRootAsync("systemctl", "kill", "--signal=KILL", Unit);
+        machine.RunAsRootAsync("systemctl", "kill", "--kill-whom=main", "--signal=KILL", Unit);
 
     public override async Task<string> LogAsync(ServiceMachine machine) =>
         (await machine.RunAsRootAsync("journalctl", "--unit", Unit, "--no-pager", "--output=cat")).StandardOutput;
