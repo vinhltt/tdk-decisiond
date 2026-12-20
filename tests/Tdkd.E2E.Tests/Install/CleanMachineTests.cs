@@ -172,6 +172,33 @@ public sealed class CleanMachineTests : IAsyncLifetime
         Assert.DoesNotContain("tdkd-broker", result.StandardOutput);
     }
 
+    [Fact]
+    public async Task Without_getfacl_an_access_list_on_the_system_folder_stops_the_installation()
+    {
+        var result = await RunAsync(
+            Debian,
+            $"{AptInstall} && {{ apt-get install -y -qq --no-install-recommends acl >/dev/null 2>&1; }} && "
+            + "setfacl -m u:nobody:rwx /usr/local/bin && mv /usr/bin/getfacl /usr/bin/getfacl.off && "
+            + "{ sh /script/install.sh --system; echo status=$?; ls -A /usr/local/bin; }");
+
+        Assert.Contains("status=1", result.StandardOutput);
+        Assert.Contains("getfacl", result.StandardError);
+        Assert.DoesNotContain("tdkd-broker", result.StandardOutput);
+    }
+
+    [Fact]
+    public async Task A_system_folder_that_only_its_mode_opens_to_a_group_gets_the_advice_about_the_mode()
+    {
+        var result = await RunAsync(
+            Debian,
+            $"{AptInstall} && {{ apt-get install -y -qq --no-install-recommends acl >/dev/null 2>&1; }} && "
+            + "chgrp staff /usr/local/bin && chmod 2775 /usr/local/bin && { sh /script/install.sh --system; echo status=$?; }");
+
+        Assert.Contains("status=1", result.StandardOutput);
+        Assert.Contains("Run: chmod go-w /usr/local/bin", result.StandardError);
+        Assert.DoesNotContain("setfacl -b", result.StandardError);
+    }
+
     private Task<ProcessResult> RunAsync(string image, string commands) => ProcessRunner.RunAsync(
         "podman",
         [

@@ -532,12 +532,15 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
     }
 
     if ($System) {
+        # The whole path: the name alone is looked up in the folders of the user first.
+        Write-Host "Next, unless the broker service is installed already, run this yourself in a terminal that you started as administrator: & '$installFolder\tdkd-broker.exe' service install"
         Write-Host 'A service that is installed already still runs the old version until you restart it: Restart-Service tdkd-broker'
     }
-
-    Write-Host 'Next, unless you have a vault already, run this yourself in a terminal: tdkd-broker setup'
-    if ($replacesBroker -and -not $System) {
-        Write-Host 'A broker that is unlocked still runs the old version until you run: tdkd-broker unlock'
+    else {
+        Write-Host 'Next, unless you have a vault already, run this yourself in a terminal: tdkd-broker setup'
+        if ($replacesBroker) {
+            Write-Host 'A broker that is unlocked still runs the old version until you run: tdkd-broker unlock'
+        }
     }
 }
 
