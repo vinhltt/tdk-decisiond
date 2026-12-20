@@ -83,10 +83,7 @@ public sealed class ExecKeySourceTests : IDisposable
         Assert.Equal("sample-key"u8.ToArray(), Resolve(helper));
         File.Delete(marker);
 
-        using (var file = File.Open(program, FileMode.Append))
-        {
-            file.WriteByte(0);
-        }
+        LinuxProgram.Append(program, "x");
 
         Assert.Contains("its content is different", Refusal(helper));
         Assert.False(File.Exists(marker), "The changed program was started");
@@ -146,7 +143,7 @@ public sealed class ExecKeySourceTests : IDisposable
     public void A_script_is_refused_although_its_content_is_the_recorded_one()
     {
         var script = _directory.PathOf("sample-helper");
-        File.WriteAllText(script, "#!/bin/sh\necho sample-key\n");
+        LinuxProgram.Write(script, "#!/bin/sh\necho sample-key\n");
         File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserExecute);
 
         Assert.Contains("is a script", Refusal(LinuxProgram.Helper(script, [])));
@@ -159,7 +156,7 @@ public sealed class ExecKeySourceTests : IDisposable
         var pipe = _directory.PathOf("pipe");
         LinuxProgram.CreateNamedPipe(pipe);
         var text = _directory.PathOf("text");
-        File.WriteAllText(text, "sample");
+        LinuxProgram.Write(text, "sample");
         var link = _directory.PathOf("sh");
         File.CreateSymbolicLink(link, LinuxProgram.Shell);
 

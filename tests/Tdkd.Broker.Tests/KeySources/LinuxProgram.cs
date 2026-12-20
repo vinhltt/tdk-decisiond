@@ -34,22 +34,24 @@ internal static class LinuxProgram
     /// Copies a program of the system to a file that this user owns and may change. The file keeps its name, because some
     /// systems have one program for all their commands, which goes by the name it is started with.
     /// </summary>
-    /// <remarks>
-    /// Another program writes the copy. A descriptor of this process would be inherited for a moment by any program that a
-    /// test running at the same time starts, and the file would count as open for writing until then.
-    /// </remarks>
+    /// <inheritdoc cref="Write" path="/remarks"/>
     public static string CopyOf(string program, TemporaryDirectory directory)
     {
         var copy = directory.PathOf(Path.GetFileName(program));
-        using (var writer = Process.Start("/bin/cp", [program, copy]))
-        {
-            writer.WaitForExit();
-            Assert.Equal(0, writer.ExitCode);
-        }
-
+        RunWriter("/bin/cp", program, copy);
         File.SetUnixFileMode(copy, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return copy;
     }
+
+    /// <summary>Writes a file that the broker looks at right afterwards.</summary>
+    /// <remarks>
+    /// Another program writes it. A descriptor of this process would be inherited for a moment by any program that a test running
+    /// at the same time starts, and the file would count as open for writing until then.
+    /// </remarks>
+    public static void Write(string file, string content) => RunWriter(Shell, "-c", "printf %s \"$1\" >\"$2\"", "sh", content, file);
+
+    /// <inheritdoc cref="Write"/>
+    public static void Append(string file, string content) => RunWriter(Shell, "-c", "printf %s \"$1\" >>\"$2\"", "sh", content, file);
 
     /// <summary>Opens a file the way a process does that does not want to wait for it. Returns false when it is refused.</summary>
     public static bool TryOpenForWriting(string file)
@@ -93,6 +95,13 @@ internal static class LinuxProgram
         }
 
         return false;
+    }
+
+    private static void RunWriter(string program, params string[] arguments)
+    {
+        using var writer = Process.Start(program, arguments);
+        writer.WaitForExit();
+        Assert.Equal(0, writer.ExitCode);
     }
 
     [DllImport("libc")]
