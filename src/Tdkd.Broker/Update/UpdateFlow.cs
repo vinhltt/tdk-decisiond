@@ -203,7 +203,7 @@ internal static class UpdateFlow
         var kept = new Dictionary<string, string>();
         foreach (var candidate in candidates)
         {
-            CheckWriteAccess(candidate);
+            CheckWriteAccess(candidate, isServiceFolder: IsSameFolder(candidate.Folder, service));
             var installed = await ReadVersionsAsync(candidate, cancellationToken);
             if (options.Version is null && installed.Find(one => one is not null && ReleaseVersion.IsNewer(one, version)) is { } newer)
             {
@@ -223,16 +223,18 @@ internal static class UpdateFlow
         return (targets, kept);
     }
 
-    private static void CheckWriteAccess(Target target)
+    private static void CheckWriteAccess(Target target, bool isServiceFolder)
     {
+        Action<string> requireFolder = isServiceFolder ? WriteAccess.RequireExclusiveForService : WriteAccess.RequireExclusiveChain;
+        Action<string> requireProgram = isServiceFolder ? WriteAccess.RequireExclusiveForService : WriteAccess.RequireExclusive;
         try
         {
-            WriteAccess.RequireExclusiveChain(target.Folder);
+            requireFolder(target.Folder);
             foreach (var program in target.Programs.Select(program => Path.Combine(target.Folder, program.FileName)))
             {
                 if (File.Exists(program))
                 {
-                    WriteAccess.RequireExclusive(program);
+                    requireProgram(program);
                 }
             }
         }

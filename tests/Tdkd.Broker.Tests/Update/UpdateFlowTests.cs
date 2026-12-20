@@ -417,6 +417,22 @@ public sealed class UpdateFlowTests : IDisposable
         Assert.Equal(["latest"], _source.Asked);
     }
 
+    /// <summary>Who can change the folder that a link leads to decides what the service starts.</summary>
+    [Fact]
+    public async Task A_program_of_the_service_behind_a_link_that_others_can_lead_elsewhere_is_refused()
+    {
+        var open = CreateFolder("open");
+        Write(Path.Combine(open, "tdkd-broker"), SampleRelease.Program("tdkd-broker", "1.0.0"));
+        File.SetUnixFileMode(open, Executable | UnixFileMode.OtherWrite);
+        Directory.CreateDirectory(Service);
+        File.SetUnixFileMode(Service, Executable);
+        File.CreateSymbolicLink(Path.Combine(Service, "tdkd-broker"), Path.Combine(open, "tdkd-broker"));
+
+        var refusal = await AssertRefusedAsync(ExitCodes.UnsafeEnvironment);
+
+        Assert.Contains(open, refusal.Message);
+    }
+
     [Fact]
     public async Task When_the_copy_of_the_service_cannot_be_changed_nothing_is()
     {
