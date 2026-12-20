@@ -19,8 +19,8 @@ public class NetworkVariableTests
     {
         Assert.SkipWhen(
             !OperatingSystem.IsLinux() && scheme == "https",
-            "Only on Linux does a variable make an ordinary client trust the proxy. On macOS, a test of its own makes the machine "
-            + "trust it; on Windows, nothing would show that the trap works");
+            "Only on Linux does a variable make an ordinary client trust the proxy. macOS and Windows have tests of their own, which "
+            + "make the machine trust it");
         await using var user = new BrokerSandbox();
         using var authority = new TestCertificateAuthority();
         await using var upstream = await StartAsync(scheme == "https" ? authority : null);

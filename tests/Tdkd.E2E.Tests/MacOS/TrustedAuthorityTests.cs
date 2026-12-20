@@ -13,9 +13,15 @@ namespace Tdkd.E2E.Tests.MacOS;
 /// </summary>
 [SupportedOSPlatform("macos")]
 [Trait("Category", "NeedsAdministrator")]
-public sealed class TrustedAuthorityTests
+public sealed class TrustedAuthorityTests : IClassFixture<MachineTrust>
 {
-    public TrustedAuthorityTests() => MacRequirements.System();
+    private readonly MachineTrust _trust;
+
+    public TrustedAuthorityTests(MachineTrust trust)
+    {
+        MacRequirements.System();
+        _trust = trust;
+    }
 
     /// <summary>
     /// The endpoint is declared with the same authority, so the broker would accept the certificate of the proxy as well. Only one
@@ -26,26 +32,26 @@ public sealed class TrustedAuthorityTests
     {
         await MachineTrust.RequireAsync();
         await using var user = new BrokerSandbox();
-        using var authority = new TestCertificateAuthority();
-        await using var upstream = await StartAsync(authority);
-        await using var proxy = new RecordingProxy(authority.IssueServerCertificate());
-        await using var trust = await MachineTrust.AddAsync(authority.CertificatePem);
+        await using var upstream = await StartAsync();
+        await using var proxy = new RecordingProxy(_trust.Authority.IssueServerCertificate());
+        await TrustAuthorityAsync(upstream, user);
         var variables = new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY" }
             .SelectMany(name => new[] { name, name.ToLowerInvariant() })
             .ToDictionary(name => name, _ => (string?)proxy.Address);
 
+        var before = upstream.Requests.Count;
         var trapped = SentinelKey.Create();
         await DefaultHttpClient.RunAsync(upstream.Origin, user.FileWith(trapped), variables);
         Assert.True(trapped.IsIn(proxy.Received), "The proxy does not see what an ordinary client sends");
-        Assert.Empty(upstream.Requests);
+        Assert.Empty(upstream.Requests.Skip(before));
         var connections = proxy.Connections;
 
-        var key = await user.SetUpWithEndpointAsync(upstream.Origin, user.FileWith(authority.CertificatePem));
+        var key = await user.SetUpWithEndpointAsync(upstream.Origin, user.FileWith(_trust.Authority.CertificatePem));
         BrokerSandbox.AssertSuccess(await user.TryUnlockAsync([], variables), "unlock");
         var answer = await user.RunClientInAsync(null, ["is", "--question", "Is this a sample?"], variables);
 
         Assert.Equal(ExitCodes.Success, answer.ExitCode);
-        Assert.Equal($"Bearer {key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
+        Assert.Equal($"Bearer {key.Value}", Assert.Single(upstream.Requests.Skip(before)).Headers["Authorization"]);
         Assert.Equal(connections, proxy.Connections);
         Assert.False(LeakScan.IsIn(key, Encoding.UTF8.GetBytes(proxy.Received)));
     }
@@ -56,16 +62,10 @@ public sealed class TrustedAuthorityTests
     {
         await MachineTrust.RequireAsync();
         await using var user = new BrokerSandbox();
-        using var authority = new TestCertificateAuthority();
-        await using var upstream = await StartAsync(authority);
-        var token = user.FileWith(SentinelKey.Create());
-        var distrusting = await DefaultHttpClient.RunAsync(upstream.Origin, token, user.Environment);
-        Assert.Equal((1, "SecureConnectionError"), (distrusting.ExitCode, distrusting.StandardOutput.Trim()));
-
-        await using var trust = await MachineTrust.AddAsync(authority.CertificatePem);
-        var trusting = await DefaultHttpClient.RunAsync(upstream.Origin, token, user.Environment);
-        Assert.Equal((0, "200"), (trusting.ExitCode, trusting.StandardOutput.Trim()));
-        Assert.Single(upstream.Requests);
+        await using var upstream = await StartAsync();
+        await TrustAuthorityAsync(upstream, user);
+        Assert.True(await IsTrustedAsync(upstream, user), "An ordinary client does not accept the certificate");
+        var before = upstream.Requests.Count;
 
         var key = await user.SetUpWithEndpointAsync(upstream.Origin);
         await user.UnlockAsync();
@@ -73,13 +73,23 @@ public sealed class TrustedAuthorityTests
 
         Assert.Equal(ExitCodes.UpstreamFailed, answer.ExitCode);
         Assert.Contains("upstream_tls_failed", answer.StandardError);
-        Assert.Single(upstream.Requests);
+        Assert.Equal(before, upstream.Requests.Count);
         user.AssertNothingLeaked(key);
     }
 
-    private static async Task<FakeUpstream> StartAsync(TestCertificateAuthority authority)
+    private Task TrustAuthorityAsync(FakeUpstream upstream, BrokerSandbox user) => _trust.AddAsync(() => IsTrustedAsync(upstream, user));
+
+    private static async Task<bool> IsTrustedAsync(FakeUpstream upstream, BrokerSandbox user)
     {
-        var upstream = await FakeUpstream.StartAsync(authority.IssueServerCertificate());
+        var client = await DefaultHttpClient.RunAsync(upstream.Origin, user.FileWith(SentinelKey.Create()), user.Environment);
+        var outcome = (client.ExitCode, client.StandardOutput.Trim());
+        Assert.Contains(outcome, new[] { (0, "200"), (1, "SecureConnectionError") });
+        return client.ExitCode == 0;
+    }
+
+    private async Task<FakeUpstream> StartAsync()
+    {
+        var upstream = await FakeUpstream.StartAsync(_trust.Authority.IssueServerCertificate());
         upstream.Respond = _ => SystemOne.Noul();
         return upstream;
     }

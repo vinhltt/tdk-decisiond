@@ -2,61 +2,64 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography.X509Certificates;
 using Tdkd.E2E.Tests.Support;
 using Tdkd.TestSupport;
+using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.E2E.Tests.MacOS;
 
-/// <summary>An authority that every program on this machine trusts, as long as this object exists.</summary>
+/// <summary>An authority that every program on this machine trusts, until the tests that share it are done.</summary>
+/// <remarks>
+/// macOS lets root add the first authority without a question, and asks on the screen for a second one. Nobody answers there, so
+/// the tests share one.
+/// </remarks>
 [SupportedOSPlatform("macos")]
-internal sealed class MachineTrust : IAsyncDisposable
+public sealed class MachineTrust : IAsyncDisposable
 {
     private const string Keychain = "/Library/Keychains/System.keychain";
 
     private readonly TemporaryDirectory _directory = new();
-    private readonly string _file;
-    private readonly string _thumbprint;
+    private bool _isAdded;
 
-    private MachineTrust(string certificatePem)
-    {
-        _file = _directory.PathOf("authority.pem");
-        File.WriteAllText(_file, certificatePem);
-        using var certificate = X509Certificate2.CreateFromPem(certificatePem);
-        _thumbprint = certificate.Thumbprint;
-    }
+    internal TestCertificateAuthority Authority { get; } = new();
 
-    /// <summary>
-    /// The system asks on the screen before it trusts a new authority, also when root adds it. The script for the security tests
-    /// makes it go without that, on a machine that is thrown away afterwards. Everywhere else the test does not run.
-    /// </summary>
+    /// <summary>It changes what the whole machine trusts, which is acceptable only where the machine is thrown away afterwards.</summary>
     public static async Task RequireAsync()
     {
-        var rule = await ProcessRunner.RunAsync(
-            "/usr/bin/security", ["authorizationdb", "read", "com.apple.trust-settings.admin"]);
         Requirements.Need(
-            rule.StandardOutput.Contains("<string>allow</string>", StringComparison.Ordinal),
-            "Needs a machine where an administrator may add an authority without a question on the screen");
+            Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true",
+            "Makes the whole machine trust an authority, so it runs only on a CI runner");
         Requirements.Need(
             (await ProcessRunner.RunAsync("/usr/bin/sudo", ["-n", "true"])).ExitCode == 0, "Needs sudo without a password");
     }
 
-    public static async Task<MachineTrust> AddAsync(string certificatePem)
+    /// <param name="isTrusted">Whether an ordinary client of this machine accepts a certificate of the authority.</param>
+    public async Task AddAsync(Func<Task<bool>> isTrusted)
     {
-        var trust = new MachineTrust(certificatePem);
-        try
+        if (_isAdded)
         {
-            await ChangeAsync("add-trusted-cert", "-d", "-r", "trustRoot", "-k", Keychain, trust._file);
-            return trust;
+            return;
         }
-        catch
-        {
-            trust._directory.Dispose();
-            throw;
-        }
+
+        Assert.False(await isTrusted(), "The machine trusted the authority before it was added");
+        var file = _directory.PathOf("authority.pem");
+        await File.WriteAllTextAsync(file, Authority.CertificatePem, TestContext.Current.CancellationToken);
+        _isAdded = true;
+        await ChangeAsync("add-trusted-cert", "-d", "-r", "trustRoot", "-k", Keychain, file);
+        Assert.True(await isTrusted(), "The machine does not trust the authority that was added");
     }
 
+    /// <summary>
+    /// Deletes the certificate, and with it nobody can trust it any more. The other way, which takes the trust back, asks on the
+    /// screen.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
-        await ChangeAsync("remove-trusted-cert", "-d", _file);
-        await ChangeAsync("delete-certificate", "-Z", _thumbprint, Keychain);
+        if (_isAdded)
+        {
+            using var certificate = X509Certificate2.CreateFromPem(Authority.CertificatePem);
+            await ChangeAsync("delete-certificate", "-Z", certificate.Thumbprint, Keychain);
+        }
+
+        Authority.Dispose();
         _directory.Dispose();
     }
 
