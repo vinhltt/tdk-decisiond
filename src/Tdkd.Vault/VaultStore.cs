@@ -132,9 +132,13 @@ public sealed class VaultStore : IVaultStore
         catch
         {
             session.Dispose();
-            if (wrappedIdentity is not null && !File.Exists(_files.VaultFile))
+
+            // Nobody has seen the recovery key or the identity of this vault, and it is empty. What is left of it would only
+            // stand in the way of the next attempt.
+            File.Delete(_files.VaultFile);
+            if (wrappedIdentity is not null)
             {
-                File.Delete(_files.IdentityFile); // It opens nothing and would stand in the way of the next attempt.
+                File.Delete(_files.IdentityFile);
             }
 
             throw;

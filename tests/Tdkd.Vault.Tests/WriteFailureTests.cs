@@ -1,0 +1,186 @@
+using Tdkd.Vault.Payload;
+using Tdkd.Vault.Storage;
+using static Tdkd.Vault.Tests.VaultSandbox;
+
+namespace Tdkd.Vault.Tests;
+
+/// <summary>
+/// The disk fails at one of the writes of an operation. Whatever is reported has to be true for the files it leaves behind:
+/// which passphrase opens the vault, and whether a change is in it.
+/// </summary>
+public sealed class WriteFailureTests : IDisposable
+{
+    private readonly VaultSandbox _sandbox = new();
+
+    private VaultStore Store => _sandbox.Store;
+
+    public void Dispose() => _sandbox.Dispose();
+
+    /// <summary>The writes are the vault for both identities, identity.age, the vault for the new one, and the generation.</summary>
+    [Theory]
+    [InlineData(1, false, false, false)]
+    [InlineData(1, true, false, false)]
+    [InlineData(2, false, false, false)]
+    [InlineData(2, true, true, true)]
+    [InlineData(3, false, true, true)]
+    [InlineData(3, true, true, true)]
+    [InlineData(4, false, true, false)]
+    [InlineData(4, true, true, false)]
+    public void The_message_names_the_passphrase_that_is_in_force(
+        int failingWrite, bool isReplaced, bool isChanged, bool mayOldStillCount)
+    {
+        _sandbox.CreateVault();
+        using (var session = FailingStore(failingWrite, isReplaced).Open(Passphrase))
+        {
+            var failure = Assert.Throws<VaultException>(() => session.ChangePassphrase(OtherPassphrase));
+
+            Assert.Equal(isChanged ? VaultError.ChangedWithFailure : VaultError.NotChanged, failure.Error);
+            Assert.StartsWith(
+                isChanged
+                    ? "The new passphrase is in force, so keep it."
+                    : "The passphrase was not changed, so the old one is still in force.",
+                failure.Message);
+            Assert.Contains(FailingFiles.Reason, failure.Message);
+            Assert.NotEqual(isChanged, failure.Message.Contains("run the command again"));
+            Assert.Equal(mayOldStillCount, failure.Message.Contains("change the passphrase once more"));
+        }
+
+        VaultAssert.Fails(
+            VaultError.WrongUnlockSecret, () => Store.Open(isChanged ? Passphrase : OtherPassphrase));
+        using var reopened = Store.Open(isChanged ? OtherPassphrase : Passphrase);
+        Assert.Equal(["sample-dev"], NamesOf(reopened));
+        Assert.False(reopened.CheckRollback().IsRollback);
+        reopened.Save(reopened.Payload);
+    }
+
+    /// <summary>
+    /// When the system does not confirm the new identity.age, the old one may be back after a power loss. It has to open the
+    /// vault then.
+    /// </summary>
+    [Fact]
+    public void An_unconfirmed_change_survives_the_return_of_the_old_file()
+    {
+        _sandbox.CreateVault();
+        var old = File.ReadAllBytes(_sandbox.Files.IdentityFile);
+        using (var session = FailingStore(2, isReplaced: true).Open(Passphrase))
+        {
+            Assert.Throws<VaultException>(() => session.ChangePassphrase(OtherPassphrase));
+        }
+
+        File.WriteAllBytes(_sandbox.Files.IdentityFile, old);
+
+        Store.Open(Passphrase).Dispose();
+    }
+
+    [Theory]
+    [InlineData(1, false, false)]
+    [InlineData(1, true, false)]
+    [InlineData(2, false, false)]
+    [InlineData(2, true, true)]
+    [InlineData(3, false, true)]
+    [InlineData(4, true, true)]
+    public void A_failed_recovery_says_whether_there_is_a_new_passphrase(int failingWrite, bool isReplaced, bool isChanged)
+    {
+        var recoveryKey = _sandbox.CreateVault();
+        using (var session = FailingStore(failingWrite, isReplaced).OpenWithRecovery(recoveryKey))
+        {
+            var failure = Assert.Throws<VaultException>(() => session.ChangePassphrase(OtherPassphrase));
+
+            Assert.StartsWith(
+                isChanged ? "The new passphrase is in force, so keep it." : "The vault has no new passphrase yet.",
+                failure.Message);
+
+            // The first write already shuts the old identity out, because nobody here knows it.
+            Assert.DoesNotContain("once more", failure.Message);
+        }
+
+        Store.OpenWithRecovery(recoveryKey).Dispose();
+        if (isChanged)
+        {
+            Store.Open(OtherPassphrase).Dispose();
+        }
+    }
+
+    /// <summary>The writes are the vault and the generation.</summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public void A_save_that_took_effect_is_not_reported_as_one_to_repeat(int failingWrite, bool isReplaced)
+    {
+        _sandbox.CreateVault();
+        using (var session = FailingStore(failingWrite, isReplaced).Open(Passphrase))
+        {
+            session.Payload.Profiles.Add(new VaultProfile { Name = "sample-new" });
+
+            var failure = VaultAssert.Fails(VaultError.ChangedWithFailure, () => session.Save(session.Payload));
+
+            Assert.StartsWith("The change is saved, so do not make it again.", failure.Message);
+            Assert.Contains(FailingFiles.Reason, failure.Message);
+
+            // The session knows what is on the disk, so it does not take its own write for the one of another process.
+            session.Save(session.Payload);
+        }
+
+        using var reopened = Store.Open(Passphrase);
+        Assert.Equal(["sample-dev", "sample-new"], NamesOf(reopened));
+        Assert.False(reopened.CheckRollback().IsRollback);
+    }
+
+    /// <summary>The old vault may be back after a power loss, and must not look like a copy that somebody put there.</summary>
+    [Fact]
+    public void An_unconfirmed_save_does_not_make_the_old_vault_a_rollback()
+    {
+        _sandbox.CreateVault();
+        var old = File.ReadAllBytes(_sandbox.Files.VaultFile);
+        using (var session = FailingStore(1, isReplaced: true).Open(Passphrase))
+        {
+            Assert.Throws<VaultException>(() => session.Save(session.Payload));
+        }
+
+        File.WriteAllBytes(_sandbox.Files.VaultFile, old);
+
+        using var reopened = Store.Open(Passphrase);
+        Assert.False(reopened.CheckRollback().IsRollback);
+    }
+
+    /// <summary>The recovery key of such a vault was never shown, so nobody may start to use it.</summary>
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    [InlineData(3, true)]
+    public void A_setup_that_fails_leaves_no_vault_behind(int failingWrite, bool isReplaced)
+    {
+        var failing = FailingStore(failingWrite, isReplaced);
+
+        Assert.ThrowsAny<IOException>(() => failing.Create(Passphrase, withRecovery: true));
+
+        Assert.False(Store.Exists);
+        Assert.False(File.Exists(_sandbox.Files.IdentityFile));
+        Store.Create(OtherPassphrase, withRecovery: true).Dispose();
+        Store.Open(OtherPassphrase).Dispose();
+    }
+
+    [Fact]
+    public void A_rollback_is_accepted_although_the_system_does_not_confirm_it()
+    {
+        _sandbox.CreateVault();
+        var old = File.ReadAllBytes(_sandbox.Files.VaultFile);
+        _sandbox.AddProfile("sample-work");
+        File.WriteAllBytes(_sandbox.Files.VaultFile, old);
+
+        using (var session = FailingStore(1, isReplaced: true).Open(Passphrase))
+        {
+            session.AcceptRollback();
+        }
+
+        using var reopened = Store.Open(Passphrase);
+        Assert.False(reopened.CheckRollback().IsRollback);
+    }
+
+    private VaultStore FailingStore(int failingWrite, bool isReplaced) => new(
+        new FailingFiles(_sandbox.DataDirectory, _sandbox.StateDirectory, failingWrite, isReplaced), LowWorkFactor);
+}
