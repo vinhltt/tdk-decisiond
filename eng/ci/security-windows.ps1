@@ -67,7 +67,7 @@ exit $LASTEXITCODE
 '@
 
 $log = Join-Path $results 'standard-user.log'
-$filter = 'FullyQualifiedName~.Windows.|FullyQualifiedName~.NoTerminalTests.'
+$filter = '(FullyQualifiedName~.Windows.|FullyQualifiedName~.NoTerminalTests.)&Category!=NeedsAdministrator'
 $process = Start-Process pwsh -PassThru -WindowStyle Hidden -WorkingDirectory $copy -LoadUserProfile `
     -Credential (Import-Clixml $env:TDKD_STANDARD_USER_CREDENTIAL) `
     -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, $copy, "`"$filter`"", $log
@@ -86,8 +86,18 @@ if ($process.ExitCode -ne 0) {
     throw "The tests ended with $($process.ExitCode)"
 }
 
+# What only an administrator can set up, such as an authority that the whole machine trusts.
+$env:TDKD_REQUIRE_SECURITY_TOOLS = '1'
+$administratorLog = Join-Path $results 'administrator.log'
+dotnet test tests/Tdkd.E2E.Tests --no-build --filter 'FullyQualifiedName~.Windows.&Category=NeedsAdministrator' `
+    --logger 'console;verbosity=normal' --blame-hang-timeout 5m --blame-hang-dump-type none `
+    -- RunConfiguration.TreatNoTestsAsError=true | Tee-Object $administratorLog
+if ($LASTEXITCODE -ne 0) {
+    throw "The tests of the administrator ended with $LASTEXITCODE"
+}
+
 # A probe that did not run proves nothing, and the run counts as successful all the same.
-if (Select-String -Path $log -Pattern '^\s*Skipped ' -Quiet) {
+if (Select-String -Path $log, $administratorLog -Pattern '^\s*Skipped ' -Quiet) {
     throw 'Some of these tests did not run'
 }
 

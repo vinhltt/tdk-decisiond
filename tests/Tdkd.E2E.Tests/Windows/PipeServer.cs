@@ -15,6 +15,7 @@ internal sealed class PipeServer : IAsyncDisposable
 
     public PipeServer(string name)
     {
+        Name = name;
         using var identity = WindowsIdentity.GetCurrent();
         var security = new PipeSecurity();
 
@@ -25,6 +26,8 @@ internal sealed class PipeServer : IAsyncDisposable
             name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, security);
         _received = CountAsync();
     }
+
+    public string Name { get; }
 
     /// <summary>Completes when a client sent something.</summary>
     public Task FirstBytes => _firstBytes.Task;
