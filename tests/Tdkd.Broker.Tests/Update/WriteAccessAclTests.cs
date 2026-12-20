@@ -277,6 +277,31 @@ public sealed class WriteAccessAclTests : IDisposable
         Assert.Contains(open, refusal.Message);
     }
 
+    /// <summary>The system looks up the two dots in that folder, so whoever replaces it decides where they lead.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_folder_that_is_only_left_again_counts_as_well(bool behindLink)
+    {
+        var safe = Directory.CreateDirectory(_directory.PathOf("safe")).FullName;
+        File.SetUnixFileMode(safe, Private);
+        var open = Directory.CreateDirectory(_directory.PathOf("open")).FullName;
+        File.SetUnixFileMode(open, Private | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute);
+        var path = $"{open}/../safe";
+        if (behindLink)
+        {
+            path = _directory.PathOf("link");
+            Directory.CreateSymbolicLink(path, "open/../safe");
+        }
+
+        Assert.Contains(open, PathLookup.Of(path).Folders);
+        var refusal = Assert.Throws<CommandException>(() => WriteAccess.RequireExclusiveChain(path));
+
+        Assert.Contains(open, refusal.Message);
+        File.SetUnixFileMode(open, Private);
+        WriteAccess.RequireExclusiveChain(path);
+    }
+
     /// <summary>In such a folder only its owner can replace an entry, so the owner of a link there decides where it leads.</summary>
     [Fact]
     public void A_link_of_somebody_else_in_a_folder_for_everybody_is_refused()

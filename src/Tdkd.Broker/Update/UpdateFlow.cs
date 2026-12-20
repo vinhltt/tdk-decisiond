@@ -157,7 +157,13 @@ internal static class UpdateFlow
         return await StopBrokerAsync(environment, terminal, concernsService);
     }
 
-    private static bool IsSameFolder(string one, string other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// A program learns its own path without links, and some systems reach the folder of the service through one. Taken for two
+    /// folders, they would be prepared twice, and the second time fails.
+    /// </summary>
+    private static bool IsSameFolder(string one, string other) =>
+        string.Equals(one, other, StringComparison.OrdinalIgnoreCase)
+        || (!OperatingSystem.IsWindows() && UnixFile.IdentityOf(one) is { } folder && folder == UnixFile.IdentityOf(other));
 
     private static Version ParseVersion(string text) => ReleaseVersion.Parse(text)
         ?? throw new CommandException("The version must be three numbers, for example 1.0.0");
@@ -361,10 +367,30 @@ internal static class UpdateFlow
     /// The service manager is asked and not the socket, because an administrator is not on the list of users whom the service
     /// answers. A service that failed is started too: the old program may have been the reason.
     /// </summary>
-    /// <returns>False when the service should run the new program and does not run.</returns>
+    /// <returns>False when an administrator asks and the service may not run the new program.</returns>
     private static bool RestartService(IServiceManager? service, IUserTerminal terminal)
     {
-        if (service?.ReadState() is not { } state || !(state.IsRunning || state.HasFailed))
+        if (service is null)
+        {
+            return true;
+        }
+
+        ServiceState state;
+        try
+        {
+            state = service.ReadState();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or CommandException)
+        {
+            // The programs are replaced already, and the broker of this user still has to stop.
+            terminal.WriteLine(
+                $"The programs are updated, but it is not known whether the broker service runs: {exception.Message}");
+            terminal.WriteLine("If you use the service, restart it:");
+            terminal.WriteLine($"  {service.RestartCommand}");
+            return !service.IsAdministrator;
+        }
+
+        if (!(state.IsRunning || state.HasFailed))
         {
             return true;
         }

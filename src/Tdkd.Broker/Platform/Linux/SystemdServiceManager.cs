@@ -40,16 +40,15 @@ internal sealed class SystemdServiceManager() : UnixServiceManager(ServicePaths.
 
         var properties = ReadProperties();
         var state = properties.GetValueOrDefault("ActiveState");
-        return new ServiceState
+        return Examine(new ServiceState
         {
             IsInstalled = true,
             IsRunning = state == "active",
             HasFailed = state == "failed" || properties.GetValueOrDefault("SubState") == "auto-restart",
             StartsWithSystem = properties.GetValueOrDefault("UnitFileState") == "enabled",
             Identity = SystemdUnit.IdentityOf(unit),
-            Exposure = FindExposure(),
             Users = AllowedNames(),
-        };
+        });
     }
 
     public override void Restart()

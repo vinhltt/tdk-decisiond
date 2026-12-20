@@ -125,6 +125,36 @@ public sealed class ServiceFoldersTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Whoever made the folder also made what is in it. Giving all of that to root would hide it, and the service would use it.
+    /// </summary>
+    [Fact]
+    public void The_folder_of_another_account_is_to_be_moved_away_and_not_taken_over()
+    {
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "Files of root are trusted by everybody");
+        var folders = new ServiceFolders(_paths, administrator: Stranger);
+
+        AssertRefused($"{_paths.SettingsDirectory} belongs to another account", () => folders.RequirePlaces());
+        AssertRefused("Find out who made it before you move it away", () => folders.RequireTrusted(Me));
+        Assert.DoesNotContain("must belong to", Assert.Throws<CommandException>(() => folders.RequireTrusted(Me)).Message);
+    }
+
+    /// <summary>What others put there keeps its owner, so the next run finds it.</summary>
+    [Fact]
+    public void Closing_a_folder_that_others_could_change_does_not_hide_what_they_put_there()
+    {
+        foreach (var folder in (string[])[Above, _paths.SettingsDirectory, _paths.DataDirectory, _paths.RuntimeDirectory])
+        {
+            File.SetUnixFileMode(folder, Private | UnixFileMode.OtherWrite);
+            var refusal = Assert.Throws<CommandException>(() => Folders.RequireTrusted(Me));
+            File.SetUnixFileMode(folder, Private);
+
+            Assert.Contains("chmod go-w", refusal.Message);
+            Assert.Contains("Leave the owner of what is in it as it is", refusal.Message);
+            Assert.DoesNotContain("and what is in it must belong", refusal.Message);
+        }
+    }
+
     /// <summary>The user of the tests has an account here that is neither the administrator nor the service.</summary>
     [Fact]
     public void What_belongs_to_another_account_is_refused()
@@ -188,6 +218,31 @@ public sealed class ServiceFoldersTests : IDisposable
 
         File.SetUnixFileMode(Identity, PrivateFile);
         Assert.Null(Folders.FindExposure(Me));
+    }
+
+    /// <summary>Such a folder may be open to a group, so whoever may not look cannot say that it is closed.</summary>
+    [Theory]
+    [InlineData("settings")]
+    [InlineData("data")]
+    public void Whoever_may_not_look_learns_that_and_keeps_the_rest_of_the_state(string name)
+    {
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "Root may look everywhere");
+        WriteFile(Identity);
+        var state = new ServiceState { IsInstalled = true, IsRunning = true };
+        Assert.Equal(state, Folders.Examine(state, Me));
+        var closed = name == "settings" ? _paths.SettingsDirectory : _paths.DataDirectory;
+        File.SetUnixFileMode(closed, UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
+        try
+        {
+            var examined = Folders.Examine(state, Me);
+
+            Assert.Contains(_paths.DataDirectory, examined.NotExamined);
+            Assert.Equal(state, examined with { NotExamined = null });
+        }
+        finally
+        {
+            File.SetUnixFileMode(closed, Private);
+        }
     }
 
     /// <summary>The mode says that only the owner can read it, and the list of macOS counts first.</summary>

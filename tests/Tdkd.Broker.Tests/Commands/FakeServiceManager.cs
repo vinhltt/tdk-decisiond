@@ -43,7 +43,10 @@ internal sealed class FakeServiceManager(string directory) : IServiceManager
 
     public IdentityProtection StoredWith { get; set; } = IdentityProtection.Encrypted;
 
-    public ServiceState ReadState() => State;
+    /// <summary>Why nobody can tell the state, or null when it is known.</summary>
+    public Exception? StateFailure { get; set; }
+
+    public ServiceState ReadState() => StateFailure is null ? State : throw StateFailure;
 
     public void RequireTrustedProgram(string program)
     {

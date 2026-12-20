@@ -31,7 +31,7 @@ internal sealed class ServiceFolders(ServicePaths paths, uint administrator = Un
     private const UnixFileMode ReadByOthers = UnixFileMode.GroupRead | UnixFileMode.OtherRead;
 
     private const string NothingChanged = " Nothing was changed. ";
-    private const string MoveAway = "Move it away and run the command again.";
+    private const string MoveAway = "Find out who made it before you move it away, and then run the command again.";
 
     /// <summary>The service cannot do without these, and it only gets to them when they are its own.</summary>
     private static readonly string[] NeededByService =
@@ -45,13 +45,20 @@ internal sealed class ServiceFolders(ServicePaths paths, uint administrator = Un
     {
         foreach (var folder in (string[])[paths.SettingsDirectory, paths.DataDirectory, paths.RuntimeDirectory])
         {
-            if (UnixFile.FindEntry(folder) is { IsDirectory: false } entry)
+            var entry = UnixFile.FindEntry(folder);
+            if (entry is { IsDirectory: false })
             {
                 throw Refusal(
                     entry.IsLink
                         ? $"{folder} is a link, so whoever can change it decides which files the service uses."
                         : $"{folder} is not a folder.",
                     MoveAway);
+            }
+
+            // Only the other two are ever the service's own.
+            if (entry is not null && folder == paths.SettingsDirectory)
+            {
+                RequireOwner(folder, entry, service: null);
             }
 
             var above = Path.GetDirectoryName(folder)!;
@@ -84,7 +91,8 @@ internal sealed class ServiceFolders(ServicePaths paths, uint administrator = Un
             RequireOwner(folder, entry, service);
             if (WriteAccess.OthersCanChange(folder, entry.Owner))
             {
-                throw Refusal($"Accounts other than root and the service can change {folder}.", WriteAccess.Remedy("the service"));
+                throw Refusal(
+                    $"Accounts other than root and the service can change {folder}.", CloseFolder("the service"));
             }
         }
 
@@ -128,11 +136,31 @@ internal sealed class ServiceFolders(ServicePaths paths, uint administrator = Un
         }
     }
 
-    /// <summary>Says whether others can read what opens the vault. This takes no rights, so anybody can find it out.</summary>
+    /// <summary>
+    /// Adds to the state of the service whether others can read what opens the vault. An administrator may have closed the folders in
+    /// a way that this account cannot tell, and the rest of the state holds all the same.
+    /// </summary>
+    public ServiceState Examine(ServiceState state, uint? service)
+    {
+        try
+        {
+            return state with { Exposure = FindExposure(service) };
+        }
+        catch (IOException exception)
+        {
+            return state with { NotExamined = exception.Message };
+        }
+    }
+
+    /// <summary>
+    /// Says whether others can read what opens the vault. This takes no rights as long as the folders are as the installation made
+    /// them: one that is closed to everybody else tells enough.
+    /// </summary>
+    /// <exception cref="IOException">This account may not look, or something else is in the way.</exception>
     public IdentityExposure? FindExposure(uint? service)
     {
         var folder = paths.DataDirectory;
-        if (!Directory.Exists(folder))
+        if (UnixFile.FindEntry(folder) is null)
         {
             return null;
         }
@@ -172,6 +200,16 @@ internal sealed class ServiceFolders(ServicePaths paths, uint administrator = Un
 
     private static string BelongsToOther(string path) => $"{path} belongs to another account, so what it holds cannot be trusted.";
 
+    /// <summary>
+    /// How to take away what others may do, for the folder alone: they may have put something into it, and giving that to root or the
+    /// service would hide where it comes from.
+    /// </summary>
+    /// <param name="owner">Who has to own the folder.</param>
+    private static string CloseFolder(string owner) =>
+        $"The folder itself must belong to {owner}; 'chmod go-w' takes the write access of others away, and "
+        + (OperatingSystem.IsMacOS() ? "'chmod -N'" : "'setfacl -b'") + " takes away the extra access rules of an ACL. Leave the owner "
+        + "of what is in it as it is, because it shows who put it there.";
+
     private static CommandException Refusal(string problem, string advice) =>
         new(problem + NothingChanged + advice, ExitCodes.UnsafeEnvironment);
 
@@ -198,7 +236,7 @@ internal sealed class ServiceFolders(ServicePaths paths, uint administrator = Un
         {
             throw Refusal(
                 $"Users other than root can change {changeable}, so they could replace the files of the service.",
-                WriteAccess.Remedy("root"));
+                CloseFolder("root"));
         }
     }
 }

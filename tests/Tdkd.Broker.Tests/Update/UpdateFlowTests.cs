@@ -198,6 +198,29 @@ public sealed class UpdateFlowTests : IDisposable
         Assert.Contains("The programs are updated. sample failure", _terminal.Screen);
     }
 
+    /// <summary>The programs are replaced by then, so whatever is wrong with the service must not stop the rest.</summary>
+    [Theory]
+    [InlineData(false, ExitCodes.Success)]
+    [InlineData(true, ExitCodes.InternalError)]
+    public async Task An_update_goes_on_when_nobody_can_tell_whether_the_service_runs(bool isAdministrator, int expected)
+    {
+        Exception[] failures = [new IOException("sample failure"), new UnauthorizedAccessException("sample failure"), new CommandException("sample failure")];
+        foreach (var failure in failures)
+        {
+            _service = ServiceIn(new ServiceState { IsInstalled = true, IsRunning = true });
+            _service.IsAdministrator = isAdministrator;
+            _service.StateFailure = failure;
+
+            Assert.Equal(expected, await RunAsync(new UpdateOptions(null, Force: true)));
+
+            AssertInstalled(Own, "1.1.0");
+            Assert.Empty(_service.Actions);
+            Assert.Contains("sample failure", _terminal.Screen);
+            Assert.Contains(_service.RestartCommand, _terminal.Screen);
+            Assert.Contains("No broker of yours answers", _terminal.Screen);
+        }
+    }
+
     [Fact]
     public async Task A_refused_update_leaves_the_running_broker_alone()
     {
@@ -360,6 +383,20 @@ public sealed class UpdateFlowTests : IDisposable
         AssertInstalled(Own, "1.1.0");
         Assert.Equal(["tdkd-broker"], FilesIn(Service));
         Assert.Equal(SampleRelease.Program("tdkd-broker", "1.1.0"), File.ReadAllBytes(Path.Combine(Service, "tdkd-broker")));
+    }
+
+    /// <summary>Some systems have /usr/local somewhere else, and a program only learns its path without links.</summary>
+    [Fact]
+    public async Task A_folder_of_the_service_that_is_a_link_to_the_own_folder_is_updated_once()
+    {
+        Directory.CreateSymbolicLink(Service, Own);
+        _service = ServiceIn(new ServiceState { IsInstalled = true, IsRunning = true });
+
+        Assert.Equal(ExitCodes.Success, await RunAsync());
+
+        AssertInstalled(Own, "1.1.0");
+        Assert.Contains($"Installed version 1.1.0 in {Own}.", _terminal.Screen);
+        Assert.Equal(["restart"], _service.Actions);
     }
 
     [Theory]

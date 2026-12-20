@@ -35,6 +35,9 @@ internal sealed record ServiceState
     /// <summary>What lets other accounts read the identity, or null when nothing does. Windows is not examined for this.</summary>
     public IdentityExposure? Exposure { get; init; }
 
+    /// <summary>Why this account cannot tell whether others can read the identity, or null when that was examined.</summary>
+    public string? NotExamined { get; init; }
+
     /// <summary>Names of the users who may use the service, or their ids when they have no name.</summary>
     public IReadOnlyList<string> Users { get; init; } = [];
 }

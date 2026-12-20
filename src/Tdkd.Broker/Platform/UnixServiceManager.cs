@@ -63,7 +63,7 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
             throw new CommandException(
                 $"Do not run {program} as root: users other than root can change {changeable}, so they could replace the program. "
                 + "Nothing was changed. "
-                + (program == InstalledProgram
+                + (IsInstalledProgram(program)
                     ? WriteAccess.Remedy("root")
                     : $"Install the programs for the whole system with the install script and '--system', and run 'sudo {InstalledProgram}'."),
                 ExitCodes.UnsafeEnvironment);
@@ -91,7 +91,7 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
         WritePublicFile(AllowedUsersFile, AllowedUsers.Format(allowed));
         TakeOverData(account);
 
-        InstallService(program, account);
+        InstallService(InstalledProgram, account);
     }
 
     public void Uninstall(bool keepVault)
@@ -170,8 +170,8 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
     protected IReadOnlyList<string> AllowedNames() =>
         [.. ReadAllowedUsers().Select(account => FindByAccount(account)?.Name ?? account)];
 
-    /// <inheritdoc cref="ServiceFolders.FindExposure"/>
-    protected IdentityExposure? FindExposure() => _folders.FindExposure(FindServiceAccount()?.UserId);
+    /// <inheritdoc cref="ServiceFolders.Examine"/>
+    protected ServiceState Examine(ServiceState state) => _folders.Examine(state, FindServiceAccount()?.UserId);
 
     protected static CommandException IdentityIsMissing() => new(
         $"The identity that opens the vault of the service is missing. {StartOver}", ExitCodes.InternalError);
@@ -206,10 +206,12 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
         }
     }
 
-    /// <summary>The service runs the program as it is at every start, so nobody else may be able to replace it.</summary>
+    /// <summary>
+    /// The service runs the program as it is at every start, so nobody else may be able to replace it, nor a link on the way to it.
+    /// </summary>
     private void RequireSafeProgram(string program)
     {
-        if (program != InstalledProgram)
+        if (!IsInstalledProgram(program))
         {
             throw new CommandException(
                 $"The service runs the program in {ServicePlatform.ProgramFolder}, where only an administrator can change it, but "
@@ -217,8 +219,13 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
                 + $"'--system'. Then run 'sudo {InstalledProgram} service install'.");
         }
 
-        RequireTrustedProgram(program);
+        RequireTrustedProgram(InstalledProgram);
     }
+
+    /// <summary>A program learns its own path without links, and some systems have /usr/local somewhere else.</summary>
+    private static bool IsInstalledProgram(string program) =>
+        program == InstalledProgram
+        || (UnixFile.IdentityOf(program) is { } file && file == UnixFile.IdentityOf(InstalledProgram));
 
     private List<(string Account, string Name)> ChooseUsers(IReadOnlyList<string> names)
     {

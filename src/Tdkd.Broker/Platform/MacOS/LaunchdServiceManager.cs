@@ -45,7 +45,7 @@ internal sealed class LaunchdServiceManager() : UnixServiceManager(ServicePaths.
         var hasVault = LaunchdJob.HasVault(job);
         var isLoaded = IsLoaded();
         var isServing = IsServing();
-        return new ServiceState
+        return Examine(new ServiceState
         {
             IsInstalled = true,
             IsRunning = isServing,
@@ -55,9 +55,8 @@ internal sealed class LaunchdServiceManager() : UnixServiceManager(ServicePaths.
             StartsWithSystem = !LaunchdJob.IsSwitchedOff(
                 Encoding.UTF8.GetString(SystemProgram.Run(Launchctl, ["print-disabled", "system"]).Output)),
             Identity = hasVault ? IdentityProtection.FilePermissions : IdentityProtection.None,
-            Exposure = FindExposure(),
             Users = AllowedNames(),
-        };
+        });
     }
 
     /// <summary>Loads the job again and does not only restart its process, because the file of the job may have changed.</summary>

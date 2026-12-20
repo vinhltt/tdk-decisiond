@@ -40,18 +40,21 @@ public class ServiceFolderTests
         Assert.EndsWith($" 700 {elsewhere}", Assert.Single(await machine.FilesBelowAsync(elsewhere)));
     }
 
-    [Fact]
-    public async Task A_folder_of_another_account_stops_the_installation_before_anything_changes()
+    [Theory]
+    [InlineData("settings")]
+    [InlineData("data")]
+    public async Task A_folder_of_another_account_stops_the_installation_before_anything_changes(string name)
     {
         await using var machine = await ServiceMachine.StartAsync();
-        await machine.RequireRootAsync("mkdir", "-p", Host.Data);
-        await machine.RequireRootAsync("chown", machine.Agent, Host.Data);
+        var folder = name == "settings" ? Host.Settings : Host.Data;
+        await machine.RequireRootAsync("mkdir", "-p", folder);
+        await machine.RequireRootAsync("chown", machine.Agent, folder);
 
         var refused = await machine.RunBrokerAsync(["service", "install"]);
 
         Assert.True(refused.ExitCode == ExitCodes.UnsafeEnvironment, refused.Screen);
-        Assert.Contains("belongs to another account", refused.Screen);
-        Assert.Contains("Nothing was changed.", refused.Screen);
+        Assert.Contains($"{folder} belongs to another account", refused.Screen);
+        Assert.Contains("Nothing was changed. Find out who made it before you move it away", refused.Screen);
         Assert.False(await Host.HasAccountAsync(machine));
         Assert.False(await machine.ExistsAsync(Host.ServiceFile));
         Assert.False(await machine.ExistsAsync(ServiceMachine.AllowedUsers));
@@ -107,6 +110,60 @@ public class ServiceFolderTests
         Assert.Contains($"{Host.Settings} is a link", refused.Screen);
         Assert.Equal(before, await machine.FilesBelowAsync(elsewhere));
         Assert.True(await Host.IsKnownToTheServiceManagerAsync(machine));
+    }
+
+    /// <summary>An administrator may close the folder in another way than the installation does.</summary>
+    [Theory]
+    [InlineData("700", true)]
+    [InlineData("710", false)]
+    [InlineData("750", false)]
+    public async Task Who_may_not_look_into_the_folder_still_sees_the_state_of_the_service(string mode, bool isKnown)
+    {
+        await using var machine = await ServiceMachine.StartAsync();
+        await machine.RequireBrokerAsync(["service", "install", "--user", machine.Agent]);
+        await machine.ProvisionAsync(SentinelKey.Create());
+        await machine.RequireRootAsync("chmod", mode, Host.Data);
+
+        var shown = await machine.RunAsAgentAsync(ServiceMachine.Broker, "service", "status");
+        var ofRoot = await machine.RequireBrokerAsync(["service", "status"]);
+
+        var text = $"{shown.ExitCode}\n{shown.StandardOutput}{shown.StandardError}";
+        Assert.True(shown.ExitCode == ExitCodes.Success, text);
+        Assert.Matches(@"Running:\s+yes", shown.StandardOutput);
+        Assert.Contains(machine.Agent, shown.StandardOutput);
+        Assert.True(isKnown != shown.StandardOutput.Contains("could not be examined", StringComparison.Ordinal), text);
+        Assert.True(isKnown != shown.StandardOutput.Contains(Host.AdministratorCommand("service status"), StringComparison.Ordinal), text);
+        Assert.DoesNotContain("could not be examined", ofRoot.Screen);
+    }
+
+    /// <summary>Some systems have the folder of their programs somewhere else, and a link of root leads there.</summary>
+    [Fact]
+    public async Task A_link_to_the_programs_is_accepted_when_only_root_can_change_it()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        await using var machine = await ServiceMachine.StartAsync();
+        var elsewhere = $"{Host.Programs}-sample";
+        await machine.RequireRootAsync("mv", Host.Programs, elsewhere);
+        try
+        {
+            await machine.RequireRootAsync("ln", "-s", Path.GetFileName(elsewhere), Host.Programs);
+            await machine.RequireRootAsync("chown", "-h", machine.Agent, Host.Programs);
+            var refused = await machine.RunBrokerAsync(["service", "install", "--user", machine.Agent]);
+
+            Assert.True(refused.ExitCode == ExitCodes.UnsafeEnvironment, refused.Screen);
+            Assert.Contains($"can change {Host.Programs}", refused.Screen);
+            Assert.False(await machine.ExistsAsync(Host.ServiceFile));
+
+            await machine.RequireRootAsync("chown", "-h", "0", Host.Programs);
+            await machine.SetUpAsync(upstream.Origin);
+
+            Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
+            Assert.Contains($"{Host.Programs}/tdkd-broker", await machine.RequireRootAsync("cat", Host.ServiceFile));
+        }
+        finally
+        {
+            await machine.RequireRootAsync("sh", "-c", $"rm -f '{Host.Programs}' && mv '{elsewhere}' '{Host.Programs}'");
+        }
     }
 
     /// <summary>A copy made with sudo belongs to root, so the service cannot open it until an installation hands it over.</summary>
