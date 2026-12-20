@@ -55,6 +55,8 @@ tdkd-broker vault change-passphrase
 
 The recovery key stays valid. The old passphrase still opens older copies of the vault, such as backups. If somebody may have such a copy, replace the keys too.
 
+If the disk fails in the middle of the change, the command ends with exit code 70 and says which passphrase is in force. When it is the new one, keep it and do not repeat the command because of the error.
+
 ## Set a new passphrase with the recovery key
 
 ```sh

@@ -231,6 +231,16 @@ internal sealed class BrokerSandbox : IAsyncDisposable
         return result;
     }
 
+    /// <summary>
+    /// Unlocks while other unlocks do the same. The broker can be replaced before this returns, so nobody asks the address who
+    /// serves there. The test finds the brokers itself and names them to <see cref="EndWithSandbox"/>.
+    /// </summary>
+    public Task<PtyResult> UnlockNextToOthersAsync(params string[] options) =>
+        RunBrokerAsync(["unlock", .. options], [PtyStep.TypeFile(VaultPrompt, PassphraseFile)]);
+
+    /// <summary>Ends these brokers with the sandbox when the test has not done it. Not for several threads at once.</summary>
+    public void EndWithSandbox(IEnumerable<int> daemons) => _daemons.UnionWith(daemons);
+
     /// <returns>The process id of the broker that now serves.</returns>
     public async Task<int> UnlockAsync(params string[] options)
     {

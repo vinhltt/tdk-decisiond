@@ -18,7 +18,7 @@ public interface IVaultStore
 {
     bool Exists { get; }
 
-    /// <summary>Creates both files around an empty payload.</summary>
+    /// <summary>Creates both files around an empty payload. Whatever makes it fail, neither file is left behind.</summary>
     /// <exception cref="VaultException"><see cref="VaultError.AlreadyExists"/> when either file exists.</exception>
     NewVault Create(ReadOnlySpan<byte> passphrase, bool withRecovery);
 
@@ -60,14 +60,20 @@ public interface IVaultSession : IDisposable
     /// </summary>
     /// <exception cref="VaultException">
     /// <see cref="VaultError.Conflict"/> when another process saved the vault after this session opened it, or
-    /// <see cref="VaultError.RolledBack"/> when the vault is older than one this machine has seen.
+    /// <see cref="VaultError.RolledBack"/> when the vault is older than one this machine has seen. With
+    /// <see cref="VaultError.ChangedWithFailure"/> the vault is saved all the same, and only a step after that failed.
     /// </exception>
+    /// <exception cref="IOException">The vault could not be written. It is unchanged.</exception>
+    /// <exception cref="UnauthorizedAccessException">The same.</exception>
     /// <exception cref="InvalidOperationException">The session was opened with the recovery key.</exception>
     void Save(VaultPayload payload);
 
     /// <summary>Creates a new main identity, encrypts the vault to it, and wraps it with the new passphrase.</summary>
     /// <remarks>An old copy of <c>identity.age</c> with the old passphrase cannot open the result.</remarks>
-    /// <exception cref="VaultException">As for <see cref="Save"/>.</exception>
+    /// <exception cref="VaultException">
+    /// As for <see cref="Save"/>. With <see cref="VaultError.ChangedWithFailure"/> the new passphrase is in force. With
+    /// <see cref="VaultError.NotChanged"/> a file could not be written, and what opened the vault still does.
+    /// </exception>
     /// <exception cref="InvalidOperationException">The session was opened with the main identity itself.</exception>
     void ChangePassphrase(ReadOnlySpan<byte> newPassphrase);
 
