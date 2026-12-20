@@ -57,13 +57,16 @@ public sealed class ServiceUseTests
         await using var upstream = await SystemOne.StartAsync();
         var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
         await using var cleanup = machine;
+        string[] install = ["service", "install", "--user", machine.Agent.Name];
+        await machine.RequireBrokerAsync([.. install, "--user", machine.Administrator.Name, "--user", Environment.UserName]);
         var listed = await machine.RunAsAsync(machine.Administrator, "", ServiceMachine.Client, "status");
+        var listedStranger = await ServiceMachine.RunAsync(ServiceMachine.Client, "status");
 
-        await machine.RequireBrokerAsync(["service", "install", "--user", machine.Agent.Name]);
+        await machine.RequireBrokerAsync(install);
         var removed = await machine.RunAsAsync(machine.Administrator, "", ServiceMachine.Client, "status");
         var stranger = await ServiceMachine.RunAsync(ServiceMachine.Client, "status");
 
-        Assert.Contains(ServiceMachine.Profile, listed.StandardOutput);
+        Assert.All([listed, listedStranger], status => Assert.Contains(ServiceMachine.Profile, status.StandardOutput));
         Assert.All([removed, stranger], status =>
         {
             Assert.Contains("this user may not use the pipe", status.StandardOutput + status.StandardError);

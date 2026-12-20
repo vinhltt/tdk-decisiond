@@ -109,6 +109,14 @@ public sealed class KeyExposureTests
             var folder = await machine.RunAsAsync(user, "", "cmd.exe", "/c", "dir", ServiceMachine.Data);
             Assert.True(folder.ExitCode != 0, folder.StandardOutput);
         }
+
+        // Only the access lists stood in the way: the same commands work once an administrator has changed them.
+        foreach (var path in files.Append(ServiceMachine.Data))
+        {
+            await ServiceMachine.RequireAsync("icacls.exe", path, "/grant", $"{machine.Agent.Name}:F");
+            var shown = await machine.RunAsAgentAsync("cmd.exe", "/c", path == ServiceMachine.Data ? "dir" : "type", path);
+            Assert.True(shown.ExitCode == 0 && shown.StandardOutput.Length > 0, $"{path}: {shown.StandardError}");
+        }
     }
 
     [Fact]
@@ -119,23 +127,27 @@ public sealed class KeyExposureTests
         await using var cleanup = machine;
         var service = await ServiceMachine.ProcessIdAsync();
         var list = Path.Combine(ServiceMachine.Settings, "allowed-users");
+        var library = Path.Combine(ServiceMachine.Programs, "version.dll");
+        string[] stop = ["sc.exe", "stop", ServiceMachine.Service];
+        string[] end = ["taskkill.exe", "/f", "/pid", $"{service}"];
+
+        // In an order in which an administrator can do all of it.
         string[][] attempts =
         [
-            ["sc.exe", "stop", ServiceMachine.Service],
             ["sc.exe", "config", ServiceMachine.Service, "binPath=", "cmd.exe"],
             ["sc.exe", "sdset", ServiceMachine.Service, "D:(A;;GA;;;WD)"],
-            ["sc.exe", "delete", ServiceMachine.Service],
-            ["taskkill.exe", "/f", "/pid", $"{service}"],
-            ["cmd.exe", "/c", "copy", "/y", @"%SystemRoot%\System32\cmd.exe", ServiceMachine.Broker],
-            ["cmd.exe", "/c", "copy", "/y", @"%SystemRoot%\System32\cmd.exe", Path.Combine(ServiceMachine.Programs, "version.dll")],
-            ["cmd.exe", "/c", "move", "/y", ServiceMachine.Broker, $"{ServiceMachine.Broker}.old"],
             ["cmd.exe", "/c", "copy", "/y", @"%SystemRoot%\win.ini", list],
+            ["cmd.exe", "/c", "copy", "/y", @"%SystemRoot%\System32\cmd.exe", library],
+            ["cmd.exe", "/c", "move", "/y", ServiceMachine.Broker, $"{ServiceMachine.Broker}.old"],
+            ["cmd.exe", "/c", "copy", "/y", @"%SystemRoot%\System32\cmd.exe", ServiceMachine.Broker],
+            stop,
+            ["sc.exe", "delete", ServiceMachine.Service],
             ["cmd.exe", "/c", "rmdir", "/s", "/q", ServiceMachine.Settings],
         ];
 
         foreach (var user in new[] { machine.Agent, machine.Administrator })
         {
-            foreach (var attempt in attempts)
+            foreach (var attempt in attempts.Append(end))
             {
                 var result = await machine.RunAsAsync(user, "", attempt[0], attempt[1..]);
                 Assert.True(
@@ -146,8 +158,24 @@ public sealed class KeyExposureTests
 
         Assert.Equal(service, await ServiceMachine.ProcessIdAsync());
         Assert.Contains(machine.Agent.Name, await File.ReadAllTextAsync(list, TestContext.Current.CancellationToken));
-        Assert.False(File.Exists(Path.Combine(ServiceMachine.Programs, "version.dll")));
+        Assert.False(File.Exists(library));
         await machine.RequireAnswerAsync();
+
+        // The same commands with the rights of an administrator. The test of the budget ends the process with such a command.
+        foreach (var attempt in attempts)
+        {
+            await ServiceMachine.RequireAsync(attempt[0], attempt[1..]);
+            if (attempt == stop)
+            {
+                await machine.WaitUntilAsync(
+                    () => Task.FromResult(Process.GetProcessesByName("tdkd-broker").Length == 0), "The end of the service");
+            }
+        }
+
+        Assert.True(File.Exists(library) && File.Exists($"{ServiceMachine.Broker}.old"));
+        Assert.False(Directory.Exists(ServiceMachine.Settings), ServiceMachine.Settings);
+        Assert.Equal(
+            ServiceMachine.NoSuchService, (await ServiceMachine.RunAsync("sc.exe", "query", ServiceMachine.Service)).ExitCode);
     }
 
     [Fact]
