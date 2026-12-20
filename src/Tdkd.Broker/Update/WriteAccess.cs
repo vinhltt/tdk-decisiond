@@ -32,45 +32,176 @@ internal static class WriteAccess
     {
         var othersCanWrite = OperatingSystem.IsWindows()
             ? OthersCanWriteWindows(path, CurrentUserAndAdministrators(), AnyChange)
-            : OthersCanWrite(UnixFile.Read(path), UnixFile.CurrentUser, ReadLines("/etc/passwd"), ReadLines("/etc/group"))
-                || (OperatingSystem.IsMacOS() && MacAccessList.OthersCanChange(path, UnixFile.CurrentUser));
+            : OthersCanWriteOnUnix(path, UnixFile.CurrentUser, ancestor: false);
         if (othersCanWrite)
         {
-            throw new CommandException(
-                $"Another user can change {path} and could replace a program after it was checked. Nothing was changed. "
-                + (OperatingSystem.IsWindows()
-                    ? "Remove the write access of other users and try again."
-                    : "The folder and the programs must belong to you; 'chmod go-w' takes the write access of others away."
-                        + (OperatingSystem.IsMacOS() ? " 'ls -lde' shows an access list, and 'chmod -N' removes it." : "")),
-                ExitCodes.UnsafeEnvironment);
+            throw Refusal($"Another user can change {path} and could replace a program after it was checked.");
         }
     }
 
     /// <summary>
-    /// The same for every folder above as well, because whoever can write to one of them can put something else in its place.
+    /// Like <see cref="RequireExclusive"/>, and for every folder above the real place of <paramref name="path"/> as well: who can
+    /// rename a folder can put another one with other programs in its place. A folder that everybody may write to and that has the
+    /// sticky bit, such as /tmp, is no harm, because only the owner of an entry can rename it.
     /// </summary>
-    /// <exception cref="CommandException">Someone else can change the file or a folder above it.</exception>
-    [UnsupportedOSPlatform("windows")]
-    public static void RequireExclusiveWithParents(string path)
+    /// <exception cref="CommandException">Someone else can change the path or a folder above it.</exception>
+    public static void RequireExclusiveChain(string path)
     {
-        for (var part = path; part is not null; part = Path.GetDirectoryName(part))
+        RequireExclusive(path);
+        if (OperatingSystem.IsWindows())
         {
-            RequireExclusive(part);
+            // The check of Windows reads the rights of the folders above on its own.
+            return;
         }
+
+        if (FindChangeableParent(path, UnixFile.CurrentUser) is { } parent)
+        {
+            throw Refusal($"Another user can change {parent}, which holds {path}, and could replace a program after it was checked.");
+        }
+    }
+
+    /// <summary>
+    /// For a program that runs as root. The user who asks is not trusted here, because the other programs of that user have the
+    /// same rights.
+    /// </summary>
+    /// <returns>The path or a folder above its real place, when others than root can change it, and null when only root can.</returns>
+    [UnsupportedOSPlatform("windows")]
+    public static string? FindChangeableByOthersThanRoot(string path)
+    {
+        const uint root = 0;
+        return OthersCanWriteOnUnix(path, root, ancestor: false) ? path : FindChangeableParent(path, root);
+    }
+
+    /// <summary>How to take away what others may do on Linux and macOS.</summary>
+    /// <param name="owner">Who has to own everything.</param>
+    public static string Remedy(string owner) =>
+        $"The folder and the programs must belong to {owner}; 'chmod go-w' takes the write access of others away, and "
+        + (OperatingSystem.IsMacOS() ? "'chmod -N'" : "'setfacl -b'") + " takes away the extra access rules of an ACL.";
+
+    [UnsupportedOSPlatform("windows")]
+    private static string? FindChangeableParent(string path, uint user)
+    {
+        for (var parent = Path.GetDirectoryName(PhysicalPath(path)); parent is not null; parent = Path.GetDirectoryName(parent))
+        {
+            if (OthersCanWriteOnUnix(parent, user, ancestor: true))
+            {
+                return parent;
+            }
+        }
+
+        return null;
+    }
+
+    private static CommandException Refusal(string problem) => new(
+        problem + " Nothing was changed. "
+        + (OperatingSystem.IsWindows()
+            ? "Remove the write access of other users and try again."
+            : Remedy("you")),
+        ExitCodes.UnsafeEnvironment);
+
+    [UnsupportedOSPlatform("windows")]
+    private static bool OthersCanWriteOnUnix(string path, uint user, bool ancestor) =>
+        OthersCanWrite(
+            UnixFile.Read(path),
+            user,
+            ReadLines("/etc/passwd"),
+            ReadLines("/etc/group"),
+            PosixAcl.Read(path),
+            ancestor)
+        || (OperatingSystem.IsMacOS() && MacAccessList.OthersCanChange(path, user));
+
+    /// <summary>The path without links in any of its parts, so that the folders above are those of the real place.</summary>
+    [UnsupportedOSPlatform("windows")]
+    internal static string PhysicalPath(string path)
+    {
+        const int MaxLinks = 40;
+        var pending = new Stack<string>(Path.GetFullPath(path).Split('/', StringSplitOptions.RemoveEmptyEntries).Reverse());
+        var current = "/";
+        for (var links = 0; pending.Count > 0;)
+        {
+            var part = pending.Pop();
+            if (part == ".")
+            {
+                continue;
+            }
+
+            if (part == "..")
+            {
+                current = Path.GetDirectoryName(current) ?? "/";
+                continue;
+            }
+
+            var next = Path.Combine(current, part);
+            if (new FileInfo(next).LinkTarget is not { } target)
+            {
+                current = next;
+                continue;
+            }
+
+            if (++links > MaxLinks)
+            {
+                throw new IOException($"{path}: too many links");
+            }
+
+            if (Path.IsPathRooted(target))
+            {
+                current = "/";
+            }
+
+            foreach (var piece in target.Split('/', StringSplitOptions.RemoveEmptyEntries).Reverse())
+            {
+                pending.Push(piece);
+            }
+        }
+
+        return current;
     }
 
     /// <param name="accounts">Lines of <c>/etc/passwd</c>.</param>
     /// <param name="groups">Lines of <c>/etc/group</c>.</param>
     [UnsupportedOSPlatform("windows")]
-    internal static bool OthersCanWrite(UnixFile file, uint user, IReadOnlyList<string> accounts, IReadOnlyList<string> groups)
+    /// <param name="acl">The extended ACL of the file, as stored, or null when it has none.</param>
+    /// <param name="ancestor">The file is a folder above the one that holds the programs.</param>
+    internal static bool OthersCanWrite(
+        UnixFile file, uint user, IReadOnlyList<string> accounts, IReadOnlyList<string> groups, byte[]? acl = null, bool ancestor = false)
     {
-        if ((file.Owner != 0 && file.Owner != user) || file.Mode.HasFlag(UnixFileMode.OtherWrite))
+        if (file.Owner != 0 && file.Owner != user)
         {
             return true;
         }
 
-        return file.Mode.HasFlag(UnixFileMode.GroupWrite) && file.Group != 0
-            && !IsPrivateGroup(file.Group, user, accounts, groups);
+        // Only the owner of an entry may rename or delete it in such a folder, and the entry below is checked in turn.
+        if (ancestor && file.Mode.HasFlag(UnixFileMode.StickyBit))
+        {
+            return false;
+        }
+
+        if (file.Mode.HasFlag(UnixFileMode.OtherWrite))
+        {
+            return true;
+        }
+
+        // With an ACL the group part of the mode is the mask, so the right of the group is the one of its own entry.
+        AclWriters? writers;
+        try
+        {
+            writers = acl is null ? null : PosixAcl.Parse(acl);
+        }
+        catch (FormatException)
+        {
+            // An access list that cannot be read cannot be shown to be harmless.
+            return true;
+        }
+
+        var groupWrites = writers?.GroupOwner ?? file.Mode.HasFlag(UnixFileMode.GroupWrite);
+        if (groupWrites && file.Group != 0 && !IsPrivateGroup(file.Group, user, accounts, groups))
+        {
+            return true;
+        }
+
+        return writers is not null
+            && (writers.Users.Any(id => id != 0 && id != user)
+                || writers.Groups.Any(id => id != 0 && !IsPrivateGroup(id, user, accounts, groups)));
     }
 
     /// <summary>
@@ -135,6 +266,23 @@ internal static class WriteAccess
                 $"Users who are no administrators can change {changeable}, so they could replace {path}. Nothing was changed.",
                 ExitCodes.UnsafeEnvironment);
         }
+    }
+
+    [SupportedOSPlatform("windows")]
+    public static bool IsOfAdministrators(string folder) =>
+        new DirectoryInfo(folder).GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) is
+            SecurityIdentifier owner && owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid);
+
+    /// <summary>
+    /// Makes the group of administrators the owner of a file that this process created. Windows takes the person instead, who
+    /// keeps the rights of an owner in programs without administrator rights as well.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    public static void GiveToAdministrators(string file)
+    {
+        var security = new FileSecurity();
+        security.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
+        new FileInfo(file).SetAccessControl(security);
     }
 
     [SupportedOSPlatform("windows")]

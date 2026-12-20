@@ -5,6 +5,7 @@ using Tdkd.Broker.KeySources;
 using Tdkd.Broker.KeySources.Helper;
 using Tdkd.TestSupport;
 using Tdkd.Vault.Payload;
+using Tdkd.Vault.Storage;
 
 namespace Tdkd.Broker.Tests.KeySources;
 
@@ -241,6 +242,38 @@ public sealed class ExecKeySourceTests : IDisposable
         finally
         {
             LinuxProgram.CloseDescriptor(inherited);
+        }
+    }
+
+    /// <summary>
+    /// The broker marks what is open right before it starts a helper. What another thread opens after that has to keep itself out.
+    /// </summary>
+    [Fact]
+    public void A_vault_that_is_saved_at_the_same_time_leaves_nothing_open_in_the_helper()
+    {
+        using var stop = new CancellationTokenSource();
+        var saver = new Thread(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                PrivateFile.Replace(_directory.PathOf("sample"), "sample"u8);
+            }
+        });
+        saver.Start();
+        try
+        {
+            for (var start = 0; start < 100; start++)
+            {
+                var descriptors = Resolve(LinuxProgram.ShellHelper(
+                    "for entry in /proc/$$/fd/*; do [ -e \"$entry\" ] && printf '%s ' \"${entry##*/}\"; done; :"));
+
+                Assert.Equal("0 1 2 ", Encoding.ASCII.GetString(descriptors));
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            saver.Join();
         }
     }
 

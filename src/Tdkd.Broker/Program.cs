@@ -1,4 +1,12 @@
 using Tdkd.Broker;
 using Tdkd.Broker.Hardening;
+using Tdkd.Broker.Platform.Windows;
 
-return ProcessHardening.ApplyAtStartup(args) ?? BrokerCommandLine.Run(args, Console.Out, Console.Error);
+if (ProcessHardening.ApplyAtStartup(args) is { } exitCode)
+{
+    return exitCode;
+}
+
+return OperatingSystem.IsWindows() && WindowsServiceHost.IsStartedBy(args)
+    ? WindowsServiceHost.Run(error => BrokerCommandLine.Run(args, TextWriter.Null, error))
+    : BrokerCommandLine.Run(args, Console.Out, Console.Error);

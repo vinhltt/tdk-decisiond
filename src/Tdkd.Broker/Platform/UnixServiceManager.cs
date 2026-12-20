@@ -48,6 +48,24 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
         $"The vault cannot be opened without it. To start over, run '{ServicePlatform.AdministratorCommand("service uninstall")}', "
         + "let it delete the vault, install the service again and store your keys again.";
 
+    /// <summary>
+    /// A program that others can replace may already be another one than was installed. The check helps while nobody has done
+    /// so, and keeps people from getting used to such a place.
+    /// </summary>
+    public void RequireTrustedProgram(string program)
+    {
+        if (WriteAccess.FindChangeableByOthersThanRoot(program) is { } changeable)
+        {
+            throw new CommandException(
+                $"Do not run {program} as root: users other than root can change {changeable}, so they could replace the program. "
+                + "Nothing was changed. "
+                + (program == InstalledProgram
+                    ? WriteAccess.Remedy("root")
+                    : $"Install the programs for the whole system with the install script and '--system', and run 'sudo {InstalledProgram}'."),
+                ExitCodes.UnsafeEnvironment);
+        }
+    }
+
     public abstract ServiceState ReadState();
 
     public void Install(string program, IReadOnlyList<string> users)
@@ -160,7 +178,7 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
     }
 
     /// <summary>The service runs the program as it is at every start, so nobody else may be able to replace it.</summary>
-    private static void RequireSafeProgram(string program)
+    private void RequireSafeProgram(string program)
     {
         if (program != InstalledProgram)
         {
@@ -170,7 +188,7 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
                 + $"'--system'. Then run 'sudo {InstalledProgram} service install'.");
         }
 
-        WriteAccess.RequireExclusiveWithParents(program);
+        RequireTrustedProgram(program);
     }
 
     private List<(string Account, string Name)> ChooseUsers(IReadOnlyList<string> names)

@@ -229,7 +229,9 @@ public class LaunchdServiceTests
     }
 
     [Theory]
-    [InlineData("chmod +a 'everyone allow add_subdirectory' /opt/tdkd", "has an access list")]
+    [InlineData("chmod +a 'everyone allow add_subdirectory' /opt/tdkd", "has an access control list")]
+    [InlineData("chmod +a 'everyone allow add_file' /opt/tdkd/bin && xattr -w sample sample /opt/tdkd/bin", "has an access control list")]
+    [InlineData("chmod +a 'everyone deny delete' /opt/tdkd/bin && chgrp staff /opt/tdkd/bin && chmod g+w /opt/tdkd/bin", "can be changed by users other than root")]
     [InlineData("chown nobody /opt/tdkd", "does not belong to root")]
     [InlineData("chmod o+w /opt/tdkd/bin", "can be changed by users other than root")]
     public async Task The_install_script_refuses_a_folder_that_others_can_change(string change, string reason)

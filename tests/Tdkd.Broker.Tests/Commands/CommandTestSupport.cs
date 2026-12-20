@@ -118,9 +118,6 @@ internal sealed class CommandWorld : IDisposable
     /// <summary>The broker service of this machine, which is not installed at first.</summary>
     public FakeServiceManager Service { get; }
 
-    /// <summary>Refuses the program of a command that runs as root; accepts every one at first.</summary>
-    public Action<string> RequireProtectedProgram { get; set; } = _ => { };
-
     public IReadOnlyDictionary<string, string?> Variables { get; }
 
     public UserEnvironment User { get; }
@@ -238,7 +235,6 @@ internal sealed class CommandWorld : IDisposable
             OpenTerminal = () => user,
             Service = () => Service,
             Program = "/usr/local/bin/tdkd-broker",
-            RequireProtectedProgram = RequireProtectedProgram,
         };
         var exitCode = await Task.Run(() => BrokerCommandLine.Run(args, output, error, () => environment));
         var result = new CommandResult(exitCode, output.ToString(), error.ToString(), user);

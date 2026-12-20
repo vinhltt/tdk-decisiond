@@ -113,6 +113,16 @@ public sealed class GitHubReleasesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_connection_that_breaks_while_the_file_is_read_is_reported_as_nothing_changed()
+    {
+        _handler.BrokenBody = new IOException("Unable to read data from the transport connection: Connection reset by peer.");
+
+        var refusal = await AssertFailsAsync(ExitCodes.InternalError);
+
+        Assert.Equal("GitHub broke off the download. Nothing was changed.", refusal.Message);
+    }
+
+    [Fact]
     public async Task Requests_name_only_the_program()
     {
         _handler.Contents[File100] = "sample";
@@ -141,6 +151,9 @@ public sealed class GitHubReleasesTests : IDisposable
 
         public Exception? Failure { get; set; }
 
+        /// <summary>The answer is 200, and reading its body fails with this.</summary>
+        public IOException? BrokenBody { get; set; }
+
         public List<string> Asked { get; } = [];
 
         public List<string> Headers { get; } = [];
@@ -156,7 +169,12 @@ public sealed class GitHubReleasesTests : IDisposable
             }
 
             var response = new HttpResponseMessage(HttpStatusCode.NotFound);
-            if (Redirects.TryGetValue(address, out var location))
+            if (BrokenBody is not null)
+            {
+                response.StatusCode = HttpStatusCode.OK;
+                response.Content = new StreamContent(new BrokenStream(BrokenBody));
+            }
+            else if (Redirects.TryGetValue(address, out var location))
             {
                 response.StatusCode = HttpStatusCode.Found;
                 response.Headers.TryAddWithoutValidation("Location", location);
@@ -169,5 +187,38 @@ public sealed class GitHubReleasesTests : IDisposable
 
             return Task.FromResult(response);
         }
+    }
+
+    private sealed class BrokenStream(IOException failure) : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw failure;
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => throw failure;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => throw failure;
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

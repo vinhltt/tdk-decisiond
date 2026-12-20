@@ -78,8 +78,10 @@ run_tests() {
 
 # Tests of other systems, of the installer, of real providers and of age run elsewhere. A test that is marked with OnlyOn says
 # in its code why it means nothing here.
-elsewhere="FullyQualifiedName!~.Windows.&FullyQualifiedName!~.Service.&OnlyOn!=Linux"
+elsewhere="FullyQualifiedName!~.Windows.&FullyQualifiedName!~.WindowsService.&FullyQualifiedName!~.Service.&OnlyOn!=Linux"
 elsewhere="$elsewhere&FullyQualifiedName!~.Install.&FullyQualifiedName!~.Live.&Category!=AgeInterop"
+# It runs the scripts of the repository, which the copy of the tests does not hold. The step that runs every test covers it.
+elsewhere="$elsewhere&FullyQualifiedName!~.ReleaseCommitCheckTests"
 
 # "sudo --user" would start the tests with a core limit of 0 that nobody but root can raise, and then no program leaves a dump.
 as_standard_user=(

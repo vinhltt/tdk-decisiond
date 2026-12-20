@@ -125,25 +125,144 @@ check_program() {
     fail "${1##*/} is version $printed and not $version, so an old release was served under a new number. Nothing was installed."
 }
 
-# The service account trusts what is in this folder, so nobody but root may change it.
-check_system_folder() {
-  [ -z "$(find -H "$1" -prune ! -user 0)" ] ||
-    fail "$1 does not belong to root, so its owner could replace the broker. Nothing was installed."
-  [ -z "$(find -H "$1" -prune \( -perm -0002 -o -perm -0020 ! -group 0 \))" ] ||
-    fail "$1 can be changed by users other than root, who could replace the broker. Nothing was installed."
+# The group of this user when nobody else belongs to it. Many systems give every user such a group and let it write to new
+# folders, which is no access for others.
+private_group() {
+  [ -r /etc/passwd ] && [ -r /etc/group ] || return 0
+  awk -F: -v gid="$(id -g)" -v me="$(id -u)" '
+    FILENAME == "/etc/passwd" { if ($4 == gid) { names[$1] = 1; if ($3 != me) shared = 1 } next }
+    $3 == gid { found = 1; n = split($4, members, ","); for (i = 1; i <= n; i++) if (members[i] != "" && !(members[i] in names)) shared = 1 }
+    END { if (found && !shared) print gid }' /etc/passwd /etc/group
 }
 
-# Creates the folder for macOS, whose parts may all be new. An access list there can let others in whatever the mode says. The
-# entries that deny something do no harm.
-prepare_mac_system_folder() {
-  for folder in / /opt /opt/tdkd "$install_folder"; do
-    [ -d "$folder" ] || mkdir -m 755 "$folder" || fail "could not create $folder"
-    check_system_folder "$folder"
-    entries="$(/bin/ls -lde "$folder")" || fail "could not examine $folder"
-    case "$entries" in
-      *' allow '*) fail "$folder has an access list that may let other users change it. Nothing was installed." ;;
-    esac
+# Succeeds when the folder has an access control list beyond its mode; "ls -l" marks it with a plus sign.
+has_acl() {
+  # shellcheck disable=SC2012 # only ls prints the ACL marker, the owner and the group in one place
+  ls -ld "$1" | awk '{ exit !($1 ~ /[+]$/) }'
+}
+
+# Prints "unsafe" when an access control list of macOS lets an account other than this one change the folder. An entry that denies
+# something does no harm.
+mac_acl_verdict() {
+  # The one of the system: another ls in the PATH may not know these lists.
+  entries="$(/bin/ls -led "$1")" || fail "could not examine $1"
+  echo "$entries" | awk -v me="$(id -un)" '
+    /^ *[0-9]+: / {
+      for (i = 2; i < NF; i++) if ($i == "allow") {
+        if ($(i + 1) ~ /(write|delete|append|add_file|add_subdirectory|delete_child|writeattr|writeextattr|chown|writesecurity)/ \
+          && $2 != "user:" me && $2 != "user:root") print "unsafe"
+      }
+    }'
+}
+
+# Prints "unsafe" when an access control list lets an account other than this one write to the folder. getfacl lists the entries;
+# the group part of the mode is only the mask there, so the entries decide.
+acl_verdict() {
+  command -v getfacl >/dev/null 2>&1 ||
+    fail "$1 has an access control list that this script cannot read without getfacl. Install it (package acl), or remove the list with: setfacl -b $1. Nothing was installed."
+  getfacl -cn -- "$1" 2>/dev/null | awk -F: -v me="$safe_user" -v private="$private" -v group="$2" '
+    function writes(entry) { return substr(entry, 2, 1) == "w" }
+    /^default:/ { next }
+    $1 == "mask" { mask = substr($3, 1, 3); next }
+    { kind[++n] = $1; id[n] = $2; perm[n] = substr($3, 1, 3) }
+    END {
+      allowed = (mask == "" || writes(mask))
+      for (i = 1; i <= n; i++) {
+        if (!allowed || !writes(perm[i])) continue
+        if (kind[i] == "user" && id[i] != "" && id[i] != 0 && id[i] != me) print "unsafe"
+        if (kind[i] == "group" && id[i] != "" && id[i] != 0 && id[i] != private) print "unsafe"
+        if (kind[i] == "group" && id[i] == "" && group != 0 && group != private) print "unsafe"
+      }
+    }'
+}
+
+# check_folder <folder> <yes when it is above the install folder>
+# Stops when another account could change the folder: that account could put other programs in the place of the ones
+# installed. A folder above that every user may write to and that has the sticky bit, such as /tmp, is no harm, because only
+# the owner of an entry can rename it.
+check_folder() {
+  if [ -n "$(find -H "$1" -prune ! -user 0 ! -user "$safe_user")" ]; then
+    fail "$1 does not belong to $trusted_owner, so its owner could replace the programs. Nothing was installed."
+  fi
+  if [ "$2" = yes ] && [ -n "$(find -H "$1" -prune -perm -1000)" ]; then return 0; fi
+  if [ -n "$(find -H "$1" -prune -perm -0002)" ]; then
+    fail "$1 can be changed by users other than $trusted_writer, who could replace the programs. Nothing was installed. Run: chmod go-w $1"
+  fi
+  # shellcheck disable=SC2012 # only ls prints the ACL marker, the owner and the group in one place
+  group="$(ls -ldn "$1" | awk '{ print $4 }')"
+  acl_problem="$1 has an access control list that lets users other than $trusted_writer change it, and they could replace the programs. Nothing was installed."
+  if [ "$(uname -s)" = Darwin ]; then
+    # It counts on top of the mode there. "ls -l" shows no plus sign when the folder has extended attributes as well.
+    verdict="$(mac_acl_verdict "$1")" || exit 1
+    [ -z "$verdict" ] || fail "$acl_problem Run: chmod -N $1"
+  elif has_acl "$1"; then
+    [ -z "$(acl_verdict "$1" "$group")" ] || fail "$acl_problem Run: setfacl -b $1"
+    return 0
+  fi
+  if [ -n "$(find -H "$1" -prune -perm -0020)" ] && [ "$group" != 0 ] && [ "$group" != "$private" ]; then
+    fail "$1 can be changed by users other than $trusted_writer, who could replace the programs. Nothing was installed. Run: chmod go-w $1"
+  fi
+}
+
+# The programs that the system or the user starts later are in this folder, so nobody else may change it, nor any folder above
+# it, nor the folder a link leads to.
+check_install_folder() {
+  if [ "$system_install" = yes ]; then
+    safe_user=0
+    trusted_owner=root
+    trusted_writer=root
+  else
+    safe_user="$(id -u)"
+    trusted_owner='you or root'
+    trusted_writer=you
+  fi
+  private="$(private_group)"
+  checked="$(cd "$install_folder" && pwd -P)" || fail "could not find the real place of $install_folder"
+  check_folder "$checked" no
+  while [ "$checked" != / ]; do
+    checked="$(dirname "$checked")"
+    check_folder "$checked" yes
   done
+}
+
+# Succeeds when version $1 comes after version $2. A suffix, as in 0.0.0-dev, comes before the release with the same numbers.
+version_after() {
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    split(a, x, "-"); split(b, y, "-")
+    na = split(x[1], p, "."); split(y[1], q, ".")
+    for (i = 1; i <= 3; i++) if (p[i] + 0 != q[i] + 0) exit !(p[i] + 0 > q[i] + 0)
+    if (x[2] == y[2]) exit 1
+    if (x[2] == "") exit 0
+    if (y[2] == "") exit 1
+    exit !(x[2] > y[2])
+  }'
+}
+
+# Prints the version of an installed program, or nothing when it is missing or does not print a version.
+installed_version() {
+  [ -x "$install_folder/$1" ] || return 0
+  shown="$("$install_folder/$1" --version 2>/dev/null)" || return 0
+  if check_version "$shown"; then echo "$shown"; fi
+}
+
+# Without --version the newest release is installed, and it can be older than what is installed when the page of the releases
+# answers with an old one. Going back is done only when it is asked for.
+check_not_older() {
+  for program in tdkd tdkd-broker; do
+    installed="$(installed_version "$program")"
+    if [ -n "$installed" ] && version_after "$installed" "$version"; then
+      if [ "$version_asked" = yes ]; then
+        echo "Going back from $installed to $version."
+        return 0
+      fi
+      fail "version $installed is installed, and the newest release is $version, which is older. Nothing was installed. To go back to it anyway, run this script again with --version $version."
+    fi
+  done
+}
+
+# Staging folders of runs that were cut off stay behind; one that is an hour old belongs to no run that is still going.
+remove_old_staging() {
+  find "$install_folder" -maxdepth 1 -type d -name '.tdkd-install.*' -mmin +60 -exec rm -rf {} + 2>/dev/null || true
 }
 
 # Every new terminal window on macOS looks for programs in the folders that these files name.
@@ -156,12 +275,9 @@ add_to_mac_path() {
 # The programs are started and renamed from inside the install folder: renaming is one step only within a file system, and
 # the folder for temporary files may not allow programs to run.
 install_programs() {
-  if [ "$mac_system_install" = yes ]; then
-    prepare_mac_system_folder
-  else
-    mkdir -p "$install_folder" || fail "could not create $install_folder"
-    if [ "$system_install" = yes ]; then check_system_folder "$install_folder"; fi
-  fi
+  mkdir -p "$install_folder" || fail "could not create $install_folder"
+  check_install_folder
+  remove_old_staging
   staging_folder="$(mktemp -d "$install_folder/.tdkd-install.XXXXXX")" || fail "you may not write to $install_folder"
   for program in tdkd tdkd-broker; do
     [ ! -d "$install_folder/$program" ] || fail "$install_folder/$program is a folder"
@@ -213,12 +329,14 @@ print_next_steps() {
 
 main() {
   version=''
+  version_asked=no
   system_install=no
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --version)
         [ "$#" -ge 2 ] || usage
         version="$2"
+        version_asked=yes
         check_version "$version" || fail "the version must look like 1.0.0"
         shift
         ;;
@@ -253,6 +371,7 @@ main() {
     version="$(find_latest)" || exit 1
   fi
   echo "Installing tdkd $version for $platform"
+  check_not_older
 
   trap clean_up EXIT
   trap 'exit 1' HUP INT TERM

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Tdkd.Broker.Commands;
 using Tdkd.Broker.Daemon;
 using Tdkd.Broker.Platform;
+using Tdkd.Broker.Platform.Windows;
 using Tdkd.Broker.Terminal;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Configuration;
@@ -133,8 +134,13 @@ internal static class UpdateFlow
         }
 
         terminal.WriteLine($"Installed version {version} in {string.Join(" and ", targets.Select(target => target.Folder))}.");
-        return await StopBrokerAsync(environment, terminal);
+
+        // On Windows only the service's own program replaces the service, so any other update leaves it as it was.
+        var concernsService = !OperatingSystem.IsWindows() || targets.Any(target => IsSameFolder(target.Folder, environment.ServiceFolder));
+        return await StopBrokerAsync(environment, terminal, concernsService);
     }
+
+    private static bool IsSameFolder(string one, string other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
 
     private static Version ParseVersion(string text) => ReleaseVersion.Parse(text)
         ?? throw new CommandException("The version must be three numbers, for example 1.0.0");
@@ -165,7 +171,7 @@ internal static class UpdateFlow
         var (client, broker) = (ProgramFiles.Client(platform), ProgramFiles.Broker(platform));
         List<Target> candidates = [new(folder, [client, broker])];
         var service = environment.ServiceFolder;
-        if (!string.Equals(service, folder, StringComparison.OrdinalIgnoreCase)
+        if (!IsSameFolder(service, folder)
             && File.Exists(Path.Combine(service, broker.FileName)))
         {
             candidates.Add(new Target(
@@ -178,7 +184,12 @@ internal static class UpdateFlow
             CheckWriteAccess(candidate);
             if ((force && candidate.Folder == folder) || !await HasVersionAsync(candidate, version, cancellationToken))
             {
-                targets.Add(candidate);
+                targets.Add(
+                    candidate.Folder == folder || !OperatingSystem.IsWindows()
+                        ? candidate
+                        : throw new CommandException(
+                            "The broker service has an older version, and only its own program can replace it. "
+                            + $"{AsAdministrator(candidate.Folder, broker, version)} After that, update this one."));
             }
         }
 
@@ -189,7 +200,7 @@ internal static class UpdateFlow
     {
         try
         {
-            WriteAccess.RequireExclusive(target.Folder);
+            WriteAccess.RequireExclusiveChain(target.Folder);
             foreach (var program in target.Programs.Select(program => Path.Combine(target.Folder, program.FileName)))
             {
                 if (File.Exists(program))
@@ -228,12 +239,9 @@ internal static class UpdateFlow
         }
         catch (UnauthorizedAccessException)
         {
-            var program = Path.Combine(folder, ProgramFiles.Broker(platform).FileName);
             throw new CommandException(
                 $"You may not change the programs in {folder}, so nothing was changed. "
-                + (OperatingSystem.IsWindows()
-                    ? "Run the update in a terminal that was opened as administrator."
-                    : $"Run 'sudo {program} update --version {version}' first."));
+                + AsAdministrator(folder, ProgramFiles.Broker(platform), version));
         }
         catch (IOException exception)
         {
@@ -241,6 +249,19 @@ internal static class UpdateFlow
                 $"{folder} cannot be prepared for the update, or another update is running: {exception.Message}",
                 ExitCodes.InternalError);
         }
+    }
+
+    /// <summary>
+    /// Names the program in that folder, and on Windows never one in a folder of the user, which other programs could replace
+    /// before an administrator starts it.
+    /// </summary>
+    private static string AsAdministrator(string folder, ReleaseProgram broker, Version version)
+    {
+        var program = Path.Combine(folder, broker.FileName);
+        return !OperatingSystem.IsWindows() ? $"Run 'sudo {program} update --version {version}' first."
+            : IsSameFolder(folder, WindowsServiceManager.ProgramFolder)
+                ? $"Run '& \"{program}\" update --version {version}' in a PowerShell that was started with \"Run as administrator\"."
+                : "Give your account the right to change that folder, or run the install script again.";
     }
 
     private static async Task<IReadOnlyDictionary<ReleaseProgram, byte[]>> DownloadAsync(
@@ -303,9 +324,9 @@ internal static class UpdateFlow
     /// Makes the old program stop running: the service starts again, and the broker of this user ends the way
     /// <c>tdkd-broker lock</c> does, because only the user can unlock the next one.
     /// </summary>
-    private static async Task<int> StopBrokerAsync(UpdateEnvironment environment, IUserTerminal terminal)
+    private static async Task<int> StopBrokerAsync(UpdateEnvironment environment, IUserTerminal terminal, bool concernsService)
     {
-        var serviceIsCurrent = RestartService(environment.FindService(), terminal);
+        var serviceIsCurrent = !concernsService || RestartService(environment.FindService(), terminal);
         var exitCode = await StopOwnBrokerAsync(environment, terminal);
         return serviceIsCurrent ? exitCode : ExitCodes.InternalError;
     }

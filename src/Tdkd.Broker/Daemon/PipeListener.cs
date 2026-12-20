@@ -27,6 +27,8 @@ internal sealed partial class PipeListener : IBrokerListener
     private readonly string _pipeName;
     private readonly HashSet<SecurityIdentifier> _clients;
     private readonly byte[] _security;
+    private readonly Lock _gate = new();
+    private readonly List<SafePipeHandle> _instances = [];
     private NamedPipeServerStream? _first;
 
     private PipeListener(string pipeName, IEnumerable<SecurityIdentifier> clients)
@@ -60,7 +62,7 @@ internal sealed partial class PipeListener : IBrokerListener
             _ => Interlocked.Exchange(ref _first, null) ?? CreateInstance(isFirst: false))
         .ConfigureKestrel(options => options.ListenNamedPipe(_pipeName, configure));
 
-    /// <summary>Nothing to do: the server has taken the first instance and closes every one it has.</summary>
+    /// <summary>Nothing to do: the server has taken the first instance.</summary>
     public void HandOver()
     {
     }
@@ -87,7 +89,18 @@ internal sealed partial class PipeListener : IBrokerListener
     {
     }
 
-    public void Dispose() => Interlocked.Exchange(ref _first, null)?.Dispose();
+    /// <summary>
+    /// Closes what the server left open. It can lose an instance whose client comes and goes while it stops, and the name
+    /// would stay taken until this process ends.
+    /// </summary>
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _instances.ForEach(instance => instance.Dispose());
+            _instances.Clear();
+        }
+    }
 
     /// <summary>
     /// Asks Windows under which account the client opened the pipe. The client allows no more than that, so this process
@@ -158,6 +171,12 @@ internal sealed partial class PipeListener : IBrokerListener
             var failure = new Win32Exception(Marshal.GetLastPInvokeError());
             handle.Dispose();
             throw failure;
+        }
+
+        lock (_gate)
+        {
+            _instances.RemoveAll(instance => instance.IsClosed);
+            _instances.Add(handle);
         }
 
         return new NamedPipeServerStream(PipeDirection.InOut, isAsync: true, isConnected: false, handle);

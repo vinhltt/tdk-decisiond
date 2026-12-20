@@ -2,7 +2,7 @@
 
 Run the broker as a system service when you want the operating system to keep your keys away from your own programs, agents included. This level is called L2. The broker you unlock yourself is L1: it runs under your account, and so does an agent. [The threat model](threat-model.md) compares the two.
 
-The service works on Linux with systemd and on macOS. [Windows](#windows) does not have it yet.
+The service works on Linux with systemd, on macOS and on Windows. The steps on this page are for Linux and macOS. On Windows the service works in the same way, but the commands and places are others: read [Windows](#windows) instead.
 
 **On macOS, write `sudo /opt/tdkd/bin/tdkd-broker` wherever this page says `sudo tdkd-broker`.** There, `sudo` looks for a program in your own folders first, and any program of yours can put a false broker into one of them.
 
@@ -141,5 +141,82 @@ If macOS refuses to delete the account, allow your terminal under System Setting
 
 ## Windows
 
-<!-- pending: windows -->
-On Windows there is no service yet. `service install` and `provision` refuse to run.
+### Work with a standard account
+
+The service is a boundary only for an account without administrator rights. Run `tdkd status` and look at the line `account:`.
+
+- **`account: standard`:** your programs cannot reach the keys in the service, as long as you do not enter the password of an administrator for one of them.
+- **`account: administrator`:** the service only makes it harder. A program of yours needs no more than your click on "Yes", and it can wait for the right moment to ask. Windows does not treat that prompt as a security boundary either. Use a standard account for your daily work if you want one.
+
+### Install the service on Windows
+
+Do the first three steps in a PowerShell that you started with "Run as administrator".
+
+1. Install the programs for the whole computer. They go into `C:\Program Files\tdkd`, where only administrators can change them.
+
+   <!-- pending: first release -->
+
+   ```powershell
+   & ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps1))) -System
+   ```
+
+2. Install the service. Always write the whole path in a PowerShell with administrator rights. The short name could find the copy in your own folder, which any program of yours can replace. The broker refuses such a copy, but a false one would not.
+
+   ```powershell
+   & "C:\Program Files\tdkd\tdkd-broker.exe" service install
+   ```
+
+   The user who is logged on to the desktop may use the service, also when you entered the password of somebody else to get the rights. Through SSH, name the user yourself with `--user`.
+
+3. Give it a key. The first use creates the vault of the service and starts it. You type the key at a prompt.
+
+   ```powershell
+   & "C:\Program Files\tdkd\tdkd-broker.exe" provision --profile sample-dev --provider openrouter
+   ```
+
+4. Open a new terminal as yourself, without administrator rights. Choose the profile that `tdkd` uses, and check the result. The `protection:` line must say L2.
+
+   ```powershell
+   tdkd-broker profile set-default sample-dev
+   tdkd-broker service status
+   tdkd status
+   ```
+
+### Change, stop and remove it on Windows
+
+Every command from the sections above works with the whole path instead of `sudo tdkd-broker`, for example:
+
+```powershell
+& "C:\Program Files\tdkd\tdkd-broker.exe" budget set --profile sample-dev --provider openrouter --requests-per-day 200 --service
+```
+
+An administrator stops and starts the service like any other. When it does not start, the event log of Windows says why:
+
+```powershell
+Stop-Service tdkd-broker
+Start-Service tdkd-broker
+wevtutil qe Application "/q:*[System[Provider[@Name='tdkd-broker']]]" /c:5 /rd:true /f:text
+```
+
+To remove the service and its settings. You are asked whether to delete the vault:
+
+```powershell
+& "C:\Program Files\tdkd\tdkd-broker.exe" service uninstall
+```
+
+Windows made a folder for the account of the service, `C:\Windows\ServiceProfiles\tdkd-broker`, and keeps it. The broker stores nothing in it.
+
+| What | Place on Windows |
+|---|---|
+| Vault, what opens it, budget count and audit log | `C:\ProgramData\tdkd\data` |
+| List of allowed users | `C:\ProgramData\tdkd\allowed-users` |
+| Pipe | `\\.\pipe\tdkd-broker` |
+| Messages | Event log "Application", source `tdkd-broker` |
+
+### What you should know on Windows
+
+- **The access list of the folder is what protects the vault.** Windows encrypts what opens the vault, but with a key that every program on the same computer may use. Never copy `C:\ProgramData\tdkd\data` to a place where others can read it. The copy is as good as the keys for every user of that computer. We tried this.
+- **A copy of the whole disk opens the vault**, because Windows keeps that key on the same disk. Turn on BitLocker if somebody could copy it. We conclude this from how Windows stores the key; we have not tried it.
+- **There is no recovery key**, as on Linux. If the vault is lost, or Windows was installed again, provision the keys again.
+- **The service refuses a folder that somebody else created first.** Every user may create folders in `C:\ProgramData`. If `service install` says that `C:\ProgramData\tdkd` belongs to another account, find out who made it before you move it away.
+- **Tested on** Windows Server 2025, with a standard account and with an administrator account, and with a stand-in for the provider. Windows 10 and 11 have not been tested, and neither has a restart of the whole computer.

@@ -1,8 +1,7 @@
 using Tdkd.Broker.Commands;
 using Tdkd.Broker.Platform.Linux;
 using Tdkd.Broker.Platform.MacOS;
-using Tdkd.Broker.Update;
-using Tdkd.Contracts;
+using Tdkd.Broker.Platform.Windows;
 
 namespace Tdkd.Broker.Platform;
 
@@ -14,14 +13,15 @@ internal static class ServicePlatform
     /// <c>/usr/local/bin</c> belongs to the user who installed Homebrew, so it is not used there.
     /// </summary>
     public static string ProgramFolder { get; } =
-        OperatingSystem.IsWindows()
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "tdkd")
-            : OperatingSystem.IsMacOS() ? "/opt/tdkd/bin" : "/usr/local/bin";
+        OperatingSystem.IsWindows() ? WindowsServiceManager.ProgramFolder
+        : OperatingSystem.IsMacOS() ? "/opt/tdkd/bin"
+        : "/usr/local/bin";
 
     /// <summary>Returns null when this build cannot install a service on this system.</summary>
     public static IServiceManager? FindManager() =>
         OperatingSystem.IsLinux() ? new SystemdServiceManager()
         : OperatingSystem.IsMacOS() ? new LaunchdServiceManager()
+        : OperatingSystem.IsWindows() ? new WindowsServiceManager()
         : null;
 
     /// <exception cref="CommandException">This build has no service support for this system.</exception>
@@ -31,43 +31,19 @@ internal static class ServicePlatform
     public static IServiceRuntime Runtime() =>
         OperatingSystem.IsLinux() ? new SystemdServiceRuntime()
         : OperatingSystem.IsMacOS() ? new LaunchdServiceRuntime()
+        : OperatingSystem.IsWindows() ? new WindowsServiceRuntime()
         : throw NotSupported();
 
     /// <summary>A command that has to be run with the rights of an administrator, as it is typed in a terminal.</summary>
     /// <remarks>
-    /// With the whole path on macOS: sudo looks for a program in the folders of the caller there, and the first one is often
-    /// a folder that every program of that user can write to.
+    /// With the whole path on macOS and Windows: there the short name is looked for in the folders of the caller, and the first
+    /// ones are often folders that every program of that user can write to. Whoever can replace a copy there would get the
+    /// rights. On Windows the command is one for PowerShell.
     /// </remarks>
     public static string AdministratorCommand(string command) =>
-        OperatingSystem.IsWindows() ? $"tdkd-broker {command}"
+        OperatingSystem.IsWindows() ? $"& \"{Path.Combine(ProgramFolder, "tdkd-broker.exe")}\" {command}"
         : OperatingSystem.IsMacOS() ? $"sudo {ProgramFolder}/tdkd-broker {command}"
         : $"sudo tdkd-broker {command}";
-
-    /// <summary>
-    /// For a command that runs as root. If another user can change its program, or a folder above it, it may not be the program
-    /// that was installed. The check helps while nobody has replaced it, and keeps people from getting used to such a place.
-    /// </summary>
-    /// <exception cref="CommandException">Somebody other than root can replace the program.</exception>
-    public static void RequireProtectedProgram(string program)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        try
-        {
-            WriteAccess.RequireExclusiveWithParents(program);
-        }
-        catch (CommandException)
-        {
-            throw new CommandException(
-                $"This command runs as root, but other users can replace its program {program}. Nothing was changed. Install the "
-                + "programs for the whole system with the install script and '--system', and run the command as "
-                + $"'sudo {ProgramFolder}/tdkd-broker'.",
-                ExitCodes.UnsafeEnvironment);
-        }
-    }
 
     private static CommandException NotSupported() =>
         new("The broker service is not available on this system yet. Use 'tdkd-broker unlock' instead.");

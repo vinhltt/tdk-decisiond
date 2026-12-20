@@ -8,7 +8,11 @@
 #
 # The SDK version is the one in global.json. The lock files name the compiler
 # packages of exactly that SDK, so another version fails a locked restore.
-FROM mcr.microsoft.com/dotnet/sdk:10.0.405-alpine3.24
+# The digest is that of the list of images for all platforms, so the amd64 and the arm64 build use the same toolchain, and a tag
+# that is pushed again changes nothing. To update it, take the new tag and its digest together:
+#   curl -sI -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
+#     https://mcr.microsoft.com/v2/dotnet/sdk/manifests/<tag> | grep -i docker-content-digest
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405-alpine3.24@sha256:044eb0d119adb0b9f8a2a9ad039742d61aa70ff17a8e9d67648464250da0193e
 
 # clang, build-base and the *-dev / *-static packages are the static link
 # toolchain. cmake builds the runtime's OpenSSL shim, which StaticOpenSslLinking

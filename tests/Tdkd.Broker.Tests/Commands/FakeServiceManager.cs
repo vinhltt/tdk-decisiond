@@ -26,6 +26,9 @@ internal sealed class FakeServiceManager(string directory) : IServiceManager
 
     public bool IsAdministrator { get; set; } = true;
 
+    /// <summary>The program that may use the rights of an administrator, or null when it does not matter.</summary>
+    public string? TrustedProgram { get; set; }
+
     public bool HasVault => File.Exists(VaultFile);
 
     public string VaultFile => Path.Combine(Paths.DataDirectory, VaultStore.FileName);
@@ -41,6 +44,14 @@ internal sealed class FakeServiceManager(string directory) : IServiceManager
     public IdentityProtection StoredWith { get; set; } = IdentityProtection.Encrypted;
 
     public ServiceState ReadState() => State;
+
+    public void RequireTrustedProgram(string program)
+    {
+        if (TrustedProgram is not null && program != TrustedProgram)
+        {
+            throw new CommandException($"sample distrusts {program}");
+        }
+    }
 
     public FakeServiceManager Installed()
     {

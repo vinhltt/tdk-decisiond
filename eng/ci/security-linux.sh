@@ -75,8 +75,11 @@ run_tests() {
 }
 
 # Tests of other systems, of the system service, of the installer, of real providers and of age run in jobs of their own.
-elsewhere="FullyQualifiedName!~.Windows.&FullyQualifiedName!~.MacOS.&FullyQualifiedName!~.Service."
+elsewhere="FullyQualifiedName!~.Windows.&FullyQualifiedName!~.WindowsService.&FullyQualifiedName!~.MacOS."
+elsewhere="$elsewhere&FullyQualifiedName!~.Service."
 elsewhere="$elsewhere&FullyQualifiedName!~.Install.&FullyQualifiedName!~.Live.&Category!=AgeInterop"
+# It runs the scripts of the repository, which the copy of the tests does not hold. The job that runs every test covers it.
+elsewhere="$elsewhere&FullyQualifiedName!~.ReleaseCommitCheckTests"
 
 # "sudo --user" would start the tests with a core limit of 0, and then no program at all leaves a dump.
 run_tests standard-user "$elsewhere&Category!=NeedsAdministrator" \

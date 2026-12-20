@@ -108,7 +108,7 @@ internal sealed class LaunchdServiceManager() : UnixServiceManager(ServicePaths.
     protected override void InstallService(string program, UnixAccount account)
     {
         // The list of users and the vault are below this folder, so nobody may put another one in its place.
-        WriteAccess.RequireExclusiveWithParents(Paths.SettingsDirectory);
+        WriteAccess.RequireExclusiveChain(Paths.SettingsDirectory);
 
         // Everybody may look for the socket, and only the service can put one there.
         Directory.CreateDirectory(Paths.RuntimeDirectory, PublicDirectory);

@@ -45,7 +45,8 @@ internal sealed class VaultAccess : IDisposable
             return new VaultAccess(OpenVault.Unlock(environment, terminal, acceptOlder), null);
         }
 
-        var service = environment.RequireInstalledService();
+        var service = environment.Service();
+        service.RequireInstalled(environment.Program);
         if (!service.HasVault)
         {
             if (choice != VaultChoice.NewOrServices)
@@ -136,37 +137,32 @@ internal sealed class VaultAccess : IDisposable
 /// <summary>What a command checks before it changes the service.</summary>
 internal static class ServiceChecks
 {
+    /// <param name="program">The program that runs the command.</param>
     /// <exception cref="CommandException">This process may not change the service.</exception>
-    public static void RequireAdministrator(this IServiceManager service)
+    public static void RequireAdministrator(this IServiceManager service, string program)
     {
+        // First, so that nobody is told to give more rights to a program that should not have them.
+        service.RequireTrustedProgram(program);
         if (!service.IsAdministrator)
         {
             throw new CommandException(
                 OperatingSystem.IsWindows()
-                    ? "Only an administrator can change the broker service. Run the command in a terminal that was opened as "
-                        + "administrator."
+                    ? "Only an administrator can change the broker service. Run the command again in a PowerShell that was started "
+                        + "with \"Run as administrator\"."
                     : "Only an administrator can change the broker service. Run the command again with sudo.");
         }
     }
 
-    /// <summary>The service of this machine, for a command that changes it with the program as it is installed.</summary>
-    /// <exception cref="CommandException">This process may not change the service, or others can replace the program.</exception>
-    public static IServiceManager RequireService(this CommandEnvironment environment)
+    /// <param name="program">The program that runs the command.</param>
+    /// <exception cref="CommandException">This process may not change the service, or there is none.</exception>
+    public static void RequireInstalled(this IServiceManager service, string program)
     {
-        var service = environment.Service();
-        service.RequireAdministrator();
-        environment.RequireProtectedProgram(environment.Program);
-        return service;
-    }
-
-    /// <exception cref="CommandException">The same as for <see cref="RequireService"/>, or there is no service.</exception>
-    public static IServiceManager RequireInstalledService(this CommandEnvironment environment)
-    {
-        var service = environment.RequireService();
-        return service.ReadState().IsInstalled
-            ? service
-            : throw new CommandException(
+        service.RequireAdministrator(program);
+        if (!service.ReadState().IsInstalled)
+        {
+            throw new CommandException(
                 "The broker service is not installed. Install it with "
                 + $"'{ServicePlatform.AdministratorCommand("service install")}'.");
+        }
     }
 }

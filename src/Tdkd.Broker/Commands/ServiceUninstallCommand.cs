@@ -21,7 +21,8 @@ internal static class ServiceUninstallCommand
         {
             var surroundings = environment();
             using var terminal = surroundings.OpenTerminal();
-            var service = surroundings.RequireService();
+            var service = surroundings.Service();
+            service.RequireAdministrator(surroundings.Program);
             var output = parsed.InvocationConfiguration.Output;
             var hasVault = service.HasVault;
             var keepVault = false;

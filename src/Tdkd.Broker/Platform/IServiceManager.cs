@@ -60,6 +60,16 @@ internal interface IServiceManager
     /// </summary>
     bool IsAdministrator { get; }
 
+    /// <summary>
+    /// For a system where an administrator starts programs by the name that the user knows: refuses a program that others can
+    /// replace, before it uses any right. Nothing is refused where this is not a danger of its own.
+    /// </summary>
+    /// <param name="program">The program that runs the command.</param>
+    /// <exception cref="CommandException">The message says which program to use instead.</exception>
+    void RequireTrustedProgram(string program)
+    {
+    }
+
     /// <summary>Needs no rights, and reports a service that is not installed when this system cannot run one.</summary>
     ServiceState ReadState();
 
@@ -94,6 +104,10 @@ internal interface IServiceManager
     /// belongs to the service, and a link inside the service's folder leads nowhere the service could not go itself.
     /// Programs that need an administrator cannot be started meanwhile.
     /// </summary>
+    /// <remarks>
+    /// On Windows nobody can take those rights. There the folder decides who may use a new file, and an account that may not
+    /// create links has nothing to lead an administrator somewhere else with.
+    /// </remarks>
     IDisposable ActAsService();
 
     /// <summary>Keeps the identity of a new vault for the next start of the service, as well protected as the system can.</summary>
