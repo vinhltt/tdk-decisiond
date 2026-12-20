@@ -107,6 +107,10 @@ To repair a refusal, the owner of the folder or root runs one of these commands:
 - `chmod go-w <folder>` takes away what the mode allows others.
 - `setfacl -b <folder>` on Linux, or `chmod -N <folder>` on macOS, takes away the access control list.
 
+Then run the install script again, also when it was `tdkd-broker update` that refused. While others could write to the folder, somebody may have changed the programs in it, and the script replaces both of them. Anything else in the folder that you do not know deserves a look as well.
+
+The check believes what the file system reports. It cannot see access lists of the NFSv4 kind, which NFS and ZFS use. It also cannot see who really owns a file where the file system does not keep that, as on FAT, or on an external disk for which macOS ignores ownership. Do not install the programs in such a place when other people use the computer.
+
 On Windows the install script judges the install folder itself. It must belong to you, to the administrators or to the system, must not point to another place, and nobody else may have a right to change it. With `-System`, `Program Files` is judged as well, and your own account does not count as trusted either.
 
 ## Check a release by hand
