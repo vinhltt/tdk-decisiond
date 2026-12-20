@@ -54,6 +54,26 @@ public sealed class WindowsPtyTests
     }
 
     [Fact]
+    public async Task A_program_that_does_not_end_is_described_without_what_was_typed()
+    {
+        // Without Enter, the prompt goes on waiting.
+        var command = new PtyCommand(DotnetHost.FileName, [Helper, "read-secret"])
+        {
+            Steps = [PtyStep.TypeText("Secret: ", "sample-text")],
+            Timeout = TimeSpan.FromSeconds(3),
+            RedirectStandardStreams = true,
+        };
+
+        var exception = await Assert.ThrowsAsync<TimeoutException>(() => PtyHarness.RunAsync(command));
+
+        Assert.Contains("for the program to end", exception.Message);
+        Assert.Contains("Typed 11 bytes at 'Secret: '", exception.Message);
+        Assert.Matches(@"Running dotnet \d+: threads .*waiting \(\w+\)", exception.Message);
+        Assert.Contains("the cursor is behind a text", exception.Message);
+        Assert.DoesNotContain("sample-text", exception.Message);
+    }
+
+    [Fact]
     public async Task A_program_without_a_terminal_still_has_its_streams()
     {
         var result = await NoControllingTerminal.RunAsync(

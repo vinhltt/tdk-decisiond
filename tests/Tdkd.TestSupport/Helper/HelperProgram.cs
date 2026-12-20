@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Tdkd.Broker.Terminal;
 using Tdkd.TestSupport.Memory;
+using Tdkd.TestSupport.Pty;
 using Tdkd.TestSupport.Sockets;
 using Tdkd.TestSupport.Upstream;
 using Tdkd.TestSupport.Windows;
@@ -19,12 +20,15 @@ internal static class HelperProgram
     public const string WithoutTerminal = "without-terminal";
     public const string WithoutConsole = "without-console";
     public const string ReadSecret = "read-secret";
+    public const string ReadSecretsTypedAhead = "read-secrets-typed-ahead";
+    public const string ReadSecretsWhileWoken = "read-secrets-while-woken";
     public const string CompareConsoleMode = "compare-console-mode";
     public const string AskOpenly = "ask-openly";
     public const string ShowArguments = "show-arguments";
     public const string SendBearer = "send-bearer";
     public const string Listen = "listen";
     public const string ProbeDaemon = "probe-daemon";
+    public const string DescribeConsole = "describe-console";
     public const string ProbeProcess = "probe-process";
     public const string ProbeWithoutDebugRight = "probe-without-debug-right";
     public const string SendRequest = "send-request";
@@ -39,12 +43,16 @@ internal static class HelperProgram
         [WithoutConsole, var fileName, .. var arguments] when OperatingSystem.IsWindows() =>
             SessionLauncher.RunOnWindows(fileName, arguments, ConsoleKind.None),
         [ReadSecret] => RunReadSecret(),
+        [ReadSecretsTypedAhead, var count] => RunReadSecretsTypedAhead(int.Parse(count, CultureInfo.InvariantCulture)),
+        [ReadSecretsWhileWoken, var count] when OperatingSystem.IsWindows() =>
+            RunReadSecretsWhileWoken(int.Parse(count, CultureInfo.InvariantCulture)),
         [CompareConsoleMode] when OperatingSystem.IsWindows() => RunCompareConsoleMode(),
         [AskOpenly] => RunAskOpenly(),
         [ShowArguments, .. var arguments] when OperatingSystem.IsWindows() => RunShowArguments(arguments),
         [SendBearer, var address, var tokenFile] => DefaultHttpClient.Send(address, tokenFile),
         [Listen, var socketPath, var recordFile] => RecordingListener.RunUntilInputEnds(socketPath, recordFile),
         [ProbeDaemon, var optionsFile] => DaemonProbeProgram.Run(optionsFile),
+        [DescribeConsole] when OperatingSystem.IsWindows() => ConsoleState.Print(),
         [ProbeProcess, var process] when OperatingSystem.IsWindows() => RunProbe(process, ProcessProbe.Open),
         [ProbeWithoutDebugRight, var process] when OperatingSystem.IsWindows() =>
             RunProbe(process, ProcessProbe.OpenWithoutDebugRight),
@@ -139,7 +147,7 @@ internal static class HelperProgram
         try
         {
             using var terminal = UserTerminal.Open();
-            Console.WriteLine($"sha256:{Convert.ToHexStringLower(SHA256.HashData(terminal.ReadSecret("Secret: ")))}");
+            PrintDigest(terminal.ReadSecret("Secret: "));
             return 0;
         }
         catch (Exception exception) when (
@@ -149,6 +157,58 @@ internal static class HelperProgram
             return 1;
         }
     }
+
+    /// <summary>
+    /// Reads secrets whose text is typed before the prompt, so that only Enter arrives while the prompt starts to read. Prints the
+    /// SHA-256 of each.
+    /// </summary>
+    private static int RunReadSecretsTypedAhead(int count)
+    {
+        using var terminal = UserTerminal.Open();
+        for (var number = 1; number <= count; number++)
+        {
+            terminal.WriteLine($"Type {number}.");
+
+            // Time for the text to arrive.
+            Thread.Sleep(20);
+            PrintDigest(terminal.ReadSecret($"Secret {number}: "));
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// Reads secrets while another thread wakes the reader all the time, far more often than the prompt does itself. Prints the
+    /// SHA-256 of each, and to standard error how often the reader was woken.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static int RunReadSecretsWhileWoken(int count)
+    {
+        using var terminal = UserTerminal.Open();
+        using var keyboard = WindowsConsole.Open(WindowsConsole.Input);
+        using var stop = new CancellationTokenSource();
+        var waking = Task.Run(() =>
+        {
+            var times = 0;
+            for (; !stop.IsCancellationRequested; times++)
+            {
+                WindowsConsole.WakeReader(keyboard);
+            }
+
+            return times;
+        });
+        for (var number = 1; number <= count; number++)
+        {
+            PrintDigest(terminal.ReadSecret($"Secret {number}: "));
+        }
+
+        stop.Cancel();
+        Console.Error.WriteLine(waking.Result);
+        return 0;
+    }
+
+    private static void PrintDigest(byte[] secret) =>
+        Console.WriteLine($"sha256:{Convert.ToHexStringLower(SHA256.HashData(secret))}");
 
     /// <summary>
     /// Runs <see cref="ReadSecret"/> in another process and shows whether the console is as before. The mode of a console

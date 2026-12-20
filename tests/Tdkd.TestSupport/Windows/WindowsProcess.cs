@@ -37,7 +37,13 @@ internal sealed class WindowsProcess : IDisposable
 
     private readonly SafeProcessHandle _process;
 
-    private WindowsProcess(SafeProcessHandle process) => _process = process;
+    private WindowsProcess(SafeProcessHandle process, uint processId)
+    {
+        _process = process;
+        ProcessId = (int)processId;
+    }
+
+    public int ProcessId { get; }
 
     public int ExitCode
     {
@@ -113,7 +119,7 @@ internal sealed class WindowsProcess : IDisposable
                 WindowsCalls.Require(WindowsCalls.CreateProcessW(
                     null, command, 0, 0, handles.Length > 0 ? 1 : 0, flags, block, directory, &startup, out var created));
                 _ = WindowsCalls.CloseHandle(created.Thread);
-                return new WindowsProcess(new SafeProcessHandle(created.Process, ownsHandle: true));
+                return new WindowsProcess(new SafeProcessHandle(created.Process, ownsHandle: true), created.ProcessId);
             }
             finally
             {
