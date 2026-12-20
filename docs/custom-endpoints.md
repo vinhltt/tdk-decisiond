@@ -41,7 +41,7 @@ tdkd-broker endpoint rm sample-gw --profile sample-dev
 
 An origin with `http` is accepted only for this machine, because the key would otherwise cross the network in plain text. Use `https` for everything else.
 
-With a key, write the address as a number: `http://127.0.0.1:8080` or `http://[::1]:8080`. `localhost` is a name, and what a name leads to can change, so it is refused together with a key. Without a key, and with `https`, it is fine. If your vault has such an endpoint from an earlier version, `unlock` stops and names it. Remove it and add it again with the number.
+With a key, write the address as a number: `http://127.0.0.1:8080` or `http://[::1]:8080`. `localhost` is a name, and what a name leads to can change, so it is refused together with a key. Without a key, and with `https`, it is fine.
 
 **Over plain http, whatever program answers at the port gets the key.** The broker cannot tell your server from another program. While your server is not running, any program on this machine can take its port, also a program of another account, and the next question hands it the key. The [broker service](provision-l2.md) does not prevent this either. So `endpoint add` and `key add` tell you and ask first, and the answer is no unless you type `y`.
 
