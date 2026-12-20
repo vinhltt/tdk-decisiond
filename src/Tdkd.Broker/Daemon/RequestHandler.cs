@@ -94,7 +94,7 @@ internal sealed class RequestHandler(
                 : null);
 
         var outcome = await forwarder.ForwardAsync(
-            call, context.Request.Body, context.Request.ContentLength, context.RequestAborted);
+            call, context.Request.Body, context.Request.ContentLength, context.RequestAborted, CancellationToken.None);
         if (outcome.ClientGone)
         {
             context.Abort();

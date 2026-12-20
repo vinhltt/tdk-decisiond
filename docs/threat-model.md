@@ -35,9 +35,9 @@ Everything below describes Linux, and the section about [Windows](#windows) says
 
 - **A key goes only to its own address.** The vault ties each key to one origin, and only the paths for decisions and model lists are open. A client cannot name another host, method or path.
 - **The key is in no output.** The broker writes it into no message, log, argument or file outside the encrypted vault. Lists show only a hint: the public start of the key and its last four characters, and nothing of a short key.
-- **An answer that repeats the key is withheld.** The broker searches each answer for the key before it passes the answer on, also in the escaped form JSON allows. An answer it cannot search, because it is compressed or not plain text, is withheld too.
+- **An answer that repeats the key is withheld.** The broker searches each answer for the key before it passes the answer on, also in the escaped form JSON allows, whether the answer is valid JSON or not, and in JSON inside a JSON text. An answer it cannot search, because it is compressed, not plain text or escaped more than 32 times over, is withheld too.
 - **Variables do not steer it.** Settings for preloaded libraries, proxies, certificates and the .NET runtime have no effect on the broker, because it drops every variable it does not need before anything else runs. The Linux programs are static, so there is no loader that would load a library into them.
-- **It follows no redirect and uses no proxy.**
+- **It follows no redirect and uses no proxy**, and it downloads no certificate that a server left out.
 - **It asks you.** Unlocking, adding a key and changing a limit need your passphrase, typed in a terminal. There is no option and no variable for it. Without a terminal these commands refuse to run, which stops an agent that tries them by mistake. A program can create a terminal for itself, but it still does not know the passphrase. Any program of yours can lock the broker.
 - **Limits are enforced in the broker**, not in the client: the [daily budget and the list of models](budget-and-audit.md).
 - **The client checks whom it talks to.** It sends a request only to a broker that runs under your account or under the account of the service.
@@ -118,6 +118,7 @@ A key in the vault (`local-vault`) has none of the limits in this section. [Key 
 ### The network
 
 - **A changed copy of the key is not found.** The broker looks for the key itself in an answer. An endpoint that sends it back in another form, such as Base64, gets it past the check. Keys shorter than 16 characters are not searched for at all.
+- **Plain http on this machine proves nothing.** If you declare [an endpoint with `http` and a key](custom-endpoints.md#plain-http-works-only-on-this-machine), the program that answers at that port gets the key. While your server is not running, any program on the machine can take the port, also one of another account. L2 does not help, because the service sends the key to the same port. `tdkd-broker` asks before it accepts such an endpoint. With `https` and a certificate of your own authority, the gap is closed.
 - **No check for revoked certificates.** A certificate that was revoked but has not expired is accepted.
 - **The certificate authorities of the system are trusted**, including those your administrator added. An endpoint of your own can be limited to [its own authority](custom-endpoints.md#use-a-private-certificate-authority).
 - **The provider sees everything you send.** Redact before you ask. [Providers](providers.md#what-leaves-your-machine) says who receives what.
@@ -148,7 +149,9 @@ The tests below run on every change, on Linux x64 and arm64, and those for Windo
 | No key in output, files or logs | [KeyExposureTests](../tests/Tdkd.E2E.Tests/Leak/KeyExposureTests.cs), [DaemonProcessTests](../tests/Tdkd.E2E.Tests/Leak/DaemonProcessTests.cs) |
 | Variables have no effect | [LibraryVariableTests](../tests/Tdkd.E2E.Tests/EnvHijack/LibraryVariableTests.cs), [NetworkVariableTests](../tests/Tdkd.E2E.Tests/EnvHijack/NetworkVariableTests.cs), [RuntimeVariableTests](../tests/Tdkd.E2E.Tests/EnvHijack/RuntimeVariableTests.cs) |
 | Fixed addresses and paths | [RouteTests](../tests/Tdkd.E2E.Tests/Routes/RouteTests.cs), [FixedBindingTests](../tests/Tdkd.E2E.Tests/Routes/FixedBindingTests.cs) |
-| Answers that repeat the key | [RepeatedKeyTests](../tests/Tdkd.E2E.Tests/CustomEndpoint/RepeatedKeyTests.cs) |
+| Answers that repeat the key | [RepeatedKeyTests](../tests/Tdkd.E2E.Tests/CustomEndpoint/RepeatedKeyTests.cs), [JsonEscapesTests](../tests/Tdkd.Broker.Tests/Daemon/JsonEscapesTests.cs) |
+| Limits and the list of models | [BudgetTests](../tests/Tdkd.E2E.Tests/Budget/BudgetTests.cs), [ModelListTests](../tests/Tdkd.E2E.Tests/Routes/ModelListTests.cs) |
+| No download of certificates | [IntermediateCertificateTests](../tests/Tdkd.Broker.Tests/Daemon/IntermediateCertificateTests.cs) |
 | False brokers | [OtherUserListenerTests](../tests/Tdkd.E2E.Tests/FakeBroker/OtherUserListenerTests.cs), [SocketTakeoverTests](../tests/Tdkd.E2E.Tests/FakeBroker/SocketTakeoverTests.cs) |
 | Windows: memory, threads, access token and dump | [UnlockedBrokerTests](../tests/Tdkd.E2E.Tests/Windows/UnlockedBrokerTests.cs), [ProcessProbeTests](../tests/Tdkd.E2E.Tests/Windows/ProcessProbeTests.cs) |
 | Windows: libraries next to the programs | [PlantedLibraryTests](../tests/Tdkd.E2E.Tests/Windows/PlantedLibraryTests.cs) |

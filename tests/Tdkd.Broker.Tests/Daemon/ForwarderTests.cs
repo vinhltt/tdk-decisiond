@@ -1,0 +1,212 @@
+using System.Diagnostics;
+using System.IO.Pipelines;
+using System.Text;
+using Tdkd.Broker.Daemon;
+using Tdkd.Contracts.Protocol;
+using Tdkd.Contracts.Upstream;
+using Tdkd.TestSupport;
+using Tdkd.TestSupport.Upstream;
+using Tdkd.Vault.Payload;
+
+namespace Tdkd.Broker.Tests.Daemon;
+
+/// <summary>How a call ends when its client leaves, when the keys are wiped, and when both happen.</summary>
+public sealed class ForwarderTests : IAsyncLifetime
+{
+    private const string Body = """{"model":"sample-1","state":"sample"}""";
+
+    /// <summary>Far below the time the upstream takes, and far above what a machine under load needs to notice.</summary>
+    private static readonly TimeSpan AtOnce = TimeSpan.FromSeconds(5);
+
+    private static readonly BudgetKey Binding = new("sample-dev", "sample-gw");
+
+    private readonly CancellationTokenSource _clientGone = new();
+    private readonly CancellationTokenSource _keysEnded = new();
+    private readonly RecordedAudit _audit = new();
+    private readonly ObservedLedger _ledger = new();
+    private readonly KeyStore _keys = new();
+    private FakeUpstream _upstream = null!;
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public async ValueTask InitializeAsync() => _upstream = await FakeUpstream.StartAsync();
+
+    public async ValueTask DisposeAsync()
+    {
+        _keys.Dispose();
+        _clientGone.Dispose();
+        _keysEnded.Dispose();
+        await _upstream.DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_end_of_the_keys_ends_a_call_whose_client_still_waits(bool hasKey)
+    {
+        AnswerAfter(TimeSpan.FromMinutes(1));
+        var call = await SendAsync(hasKey);
+
+        await EndKeysAsync();
+
+        var outcome = await call.WaitAsync(AtOnce, Token);
+        AssertEndedWithTheKeys(outcome);
+    }
+
+    [Fact]
+    public async Task After_its_client_left_a_call_goes_on_until_the_answer()
+    {
+        AnswerAfter(TimeSpan.FromSeconds(1));
+        var call = await SendAsync();
+
+        await _clientGone.CancelAsync();
+
+        var outcome = await call.WaitAsync(AtOnce, Token);
+        Assert.Equal((true, 0), (outcome.ClientGone, outcome.Body.Length));
+        Assert.Equal(7, _ledger.GetUsage(Binding).InputTokens);
+        var entry = Assert.Single(_audit.Entries);
+        Assert.Equal(("client_gone", 200, 7), (entry.Error, entry.UpstreamStatus, entry.InputTokens));
+    }
+
+    [Fact]
+    public async Task The_end_of_the_keys_ends_the_reading_for_a_client_that_left()
+    {
+        AnswerAfter(TimeSpan.FromMinutes(1));
+        var call = await SendAsync();
+        await _clientGone.CancelAsync();
+        await Task.Delay(300, Token);
+        Assert.False(call.IsCompleted, "The call ended with its client, so nobody knows what it cost");
+
+        await EndKeysAsync();
+
+        AssertEndedWithTheKeys(await call.WaitAsync(AtOnce, Token));
+    }
+
+    [Fact]
+    public async Task The_end_of_the_keys_counts_when_both_happen_together()
+    {
+        AnswerAfter(TimeSpan.FromMinutes(1));
+        var call = await SendAsync();
+
+        await Task.WhenAll(_clientGone.CancelAsync(), EndKeysAsync());
+
+        AssertEndedWithTheKeys(await call.WaitAsync(AtOnce, Token));
+    }
+
+    [Fact]
+    public async Task An_answer_that_is_complete_when_the_keys_end_counts_and_is_not_passed_on()
+    {
+        AnswerAfter(TimeSpan.Zero);
+        _ledger.TokensReported = _keysEnded.Cancel;
+
+        var outcome = await ForwardAsync(hasKey: false, new MemoryStream(Encoding.UTF8.GetBytes(Body)));
+
+        AssertEndedWithTheKeys(outcome, usedTokens: 7);
+    }
+
+    [Fact]
+    public async Task The_end_of_the_keys_ends_a_call_whose_client_is_still_sending()
+    {
+        var sending = new Pipe();
+        await sending.Writer.WriteAsync("{"u8.ToArray(), Token);
+        var call = ForwardAsync(hasKey: true, sending.Reader.AsStream());
+
+        await EndKeysAsync();
+
+        Assert.Equal(BrokerErrorCodes.ProfileNotUnlocked, (await call.WaitAsync(AtOnce, Token)).Error);
+        Assert.Equal((0, 0), (_ledger.GetUsage(Binding).Requests, _ledger.GetUsage(Binding).InputTokens));
+        Assert.Single(_audit.Entries);
+        Assert.Empty(_upstream.Requests);
+    }
+
+    /// <param name="usedTokens">One for each byte of the request, as long as the upstream did not say.</param>
+    private void AssertEndedWithTheKeys(ForwardOutcome outcome, long usedTokens = 37)
+    {
+        Assert.Equal((BrokerErrorCodes.UpstreamResponseWithheld, false), (outcome.Error, outcome.ClientGone));
+        Assert.Empty(outcome.Body);
+        Assert.Equal(BrokerErrorCodes.UpstreamResponseWithheld, Assert.Single(_audit.Entries).Error);
+        Assert.Equal((1, usedTokens), (_ledger.GetUsage(Binding).Requests, _ledger.GetUsage(Binding).InputTokens));
+    }
+
+    private void AnswerAfter(TimeSpan delay) =>
+        _upstream.Respond = _ => new FakeResponse(200, """{"usage":{"input_tokens":7}}""") { Delay = delay };
+
+    /// <summary>In the order of a lock: the keys first, and then the signal.</summary>
+    private Task EndKeysAsync()
+    {
+        _keys.Dispose();
+        return _keysEnded.CancelAsync();
+    }
+
+    /// <summary>Starts a call and returns once the upstream has the request.</summary>
+    private async Task<Task<ForwardOutcome>> SendAsync(bool hasKey = true)
+    {
+        var call = ForwardAsync(hasKey, new MemoryStream(Encoding.UTF8.GetBytes(Body)));
+        var patience = Stopwatch.StartNew();
+        while (_upstream.Requests.Count == 0)
+        {
+            Assert.False(call.IsCompleted || patience.Elapsed > AtOnce, "The upstream never got the request");
+            await Task.Delay(5, Token);
+        }
+
+        return call;
+    }
+
+    private async Task<ForwardOutcome> ForwardAsync(bool hasKey, Stream body)
+    {
+        var key = SentinelKey.Create();
+        using var payload = new VaultPayload();
+        var profile = new VaultProfile { Name = Binding.Profile };
+        profile.Bindings.Add(new VaultBinding
+        {
+            Name = Binding.Binding,
+            Endpoint = new VaultEndpoint
+            {
+                Origin = UpstreamOrigin.Parse(_upstream.Origin), Format = WireFormat.SystemOne, Auth = AuthHeader.Bearer,
+            },
+            Key = hasKey ? new StoredKey(key.Bytes, "sk-sample-…0000") : null,
+            Budget = new BudgetLimit(null, 1000),
+        });
+        payload.Profiles.Add(profile);
+        if (hasKey)
+        {
+            _keys.Add(Binding, AuthHeaderText.Create(AuthHeader.Bearer, key.Bytes));
+        }
+
+        var routes = RouteTable.Freeze(payload, [Binding.Profile]);
+        using var clients = new UpstreamClients(routes, () => [], ForwardLimits.Default);
+        var forwarder = new Forwarder(
+            routes, _keys, clients, _ledger, _audit, ForwardLimits.Default, TimeProvider.System, "0.0.0");
+        return await forwarder.ForwardAsync(
+            new ForwardCall(Binding.Profile, Binding.Binding, "POST", "/v1/systemone", null),
+            body, null, _clientGone.Token, _keysEnded.Token);
+    }
+
+    /// <summary>Tells a test when the answer was read, which is the last moment before it is passed on.</summary>
+    private sealed class ObservedLedger : IBudgetLedger
+    {
+        private readonly InMemoryBudgetLedger _inner = new(TimeProvider.System);
+
+        public Action? TokensReported { get; set; }
+
+        public CountedRequest? TryCountRequest(BudgetKey key, BudgetLimit limit, long expectedTokens) =>
+            _inner.TryCountRequest(key, limit, expectedTokens);
+
+        public void SetInputTokens(CountedRequest request, long tokens)
+        {
+            _inner.SetInputTokens(request, tokens);
+            TokensReported?.Invoke();
+        }
+
+        public BudgetUsage GetUsage(BudgetKey key) => _inner.GetUsage(key);
+
+        public void Restore(BudgetKey key, BudgetUsage usage) => _inner.Restore(key, usage);
+    }
+
+    private sealed class RecordedAudit : IAuditLog
+    {
+        public List<AuditEntry> Entries { get; } = [];
+
+        public void Write(AuditEntry entry) => Entries.Add(entry);
+    }
+}

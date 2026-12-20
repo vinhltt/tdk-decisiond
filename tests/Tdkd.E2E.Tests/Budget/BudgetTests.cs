@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Protocol;
 using Tdkd.E2E.Tests.Support;
@@ -85,5 +86,59 @@ public class BudgetTests
         Assert.Equal(5, answers.Count(answer => answer.Status == 200));
         Assert.Equal(35, answers.Count(answer => answer.Error == BrokerErrorCodes.BudgetExhausted));
         Assert.Equal(5, upstream.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Requests_that_arrive_together_do_not_slip_past_the_token_limit()
+    {
+        const string Body = """{"model":"sample-model-1"}""";
+        await using var upstream = await SystemOne.StartAsync();
+
+        // Long enough that all requests are there before the first answer says what one of them cost.
+        upstream.Respond = _ => SystemOne.Noul() with { Delay = TimeSpan.FromSeconds(3) };
+        await using var user = new BrokerSandbox();
+        await user.SetUpWithEndpointAsync(upstream.Origin);
+        await user.RunVaultCommandAsync([.. SetBudget, "--input-tokens-per-day", $"{2 * Body.Length}"]);
+        await user.UnlockAsync();
+        using var connection = user.Connect();
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 40).Select(_ => connection.ForwardAsync(body: Body)));
+
+        Assert.Equal(2, answers.Count(answer => answer.Status == 200));
+        Assert.Equal(38, answers.Count(answer => answer.Error == BrokerErrorCodes.BudgetExhausted));
+        Assert.Equal(2, upstream.Requests.Count);
+        Assert.Contains(
+            $"used today: 2 requests, {2 * SystemOne.InputTokens} of", (await user.RunClientAsync("status")).StandardOutput);
+    }
+
+    [Fact]
+    public async Task A_client_that_leaves_early_still_pays_for_its_request()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        upstream.Respond = _ => SystemOne.Noul() with { Delay = TimeSpan.FromSeconds(1) };
+        await using var user = new BrokerSandbox();
+        await user.SetUpWithEndpointAsync(upstream.Origin);
+        await user.RunVaultCommandAsync([.. SetBudget, "--input-tokens-per-day", "1000"]);
+        await user.UnlockAsync();
+
+        Task<(int Status, string? Error, string Body)> left;
+        using (var connection = user.Connect())
+        {
+            left = connection.ForwardAsync();
+            await WaitUntilAsync(() => Task.FromResult(upstream.Requests.Count == 1));
+        }
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => left);
+        await WaitUntilAsync(async () => (await user.RunClientAsync("status")).StandardOutput.Contains(
+            $"used today: 1 requests, {SystemOne.InputTokens} of 1000 input tokens", StringComparison.Ordinal));
+    }
+
+    private static async Task WaitUntilAsync(Func<Task<bool>> isTrue)
+    {
+        for (var patience = Stopwatch.StartNew(); !await isTrue();)
+        {
+            Assert.True(patience.Elapsed < TimeSpan.FromSeconds(15), "It did not happen in 15 seconds");
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
     }
 }

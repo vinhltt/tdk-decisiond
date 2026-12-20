@@ -5,6 +5,7 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text.Unicode;
 using Tdkd.Contracts.Protocol;
+using Tdkd.Contracts.Upstream;
 
 namespace Tdkd.Broker.Daemon;
 
@@ -59,8 +60,14 @@ internal sealed class Forwarder(
     /// <param name="body">The request body as the client sends it; read only after the route was accepted.</param>
     /// <param name="declaredLength">The length the client announced, if it did.</param>
     /// <param name="clientGone">Canceled when the client closes its connection.</param>
+    /// <param name="keysEnded">Canceled when the keys are wiped. Whatever still waits then ends at once.</param>
+    /// <remarks>
+    /// With a token limit, this reads the answer to its end even for a client that is gone, because nothing else says what the
+    /// request cost. Otherwise a client could use any number of tokens by leaving early. It returns only after that, so whoever
+    /// waits for it knows that nothing goes on behind it.
+    /// </remarks>
     public async Task<ForwardOutcome> ForwardAsync(
-        ForwardCall call, Stream body, long? declaredLength, CancellationToken clientGone)
+        ForwardCall call, Stream body, long? declaredLength, CancellationToken clientGone, CancellationToken keysEnded)
     {
         // Without a record of what the keys are used for, they are not used.
         if (_auditFailed)
@@ -83,11 +90,16 @@ internal sealed class Forwarder(
         var route = match.Route!;
 
         byte[]? content;
+        using var noRequest = CancellationTokenSource.CreateLinkedTokenSource(clientGone, keysEnded);
         try
         {
             content = declaredLength > limits.MaxRequestBytes
                 ? null
-                : await ReadLimitedAsync(body, limits.MaxRequestBytes, clientGone);
+                : await BodyReader.ReadAsync(body, limits.MaxRequestBytes, ArrayPool<byte>.Shared, noRequest.Token);
+        }
+        catch (OperationCanceledException) when (keysEnded.IsCancellationRequested)
+        {
+            return Record(call, match, Refused(BrokerErrorCodes.ProfileNotUnlocked), null);
         }
         catch (Exception exception) when (exception is OperationCanceledException or IOException)
         {
@@ -112,16 +124,19 @@ internal sealed class Forwarder(
 
         // Counts the request before it is sent. Check and count are one step, so requests that arrive together cannot
         // all slip under the limit.
+        CountedRequest? counted;
         try
         {
-            if (!ledger.TryCountRequest(binding.Id, binding.Budget))
-            {
-                return Record(call, match, Refused(BrokerErrorCodes.BudgetExhausted), null);
-            }
+            counted = ledger.TryCountRequest(binding.Id, binding.Budget, ExpectedInputTokens(binding, content));
         }
         catch (BudgetLedgerException)
         {
             return Record(call, match, Refused(BrokerErrorCodes.InternalError), null);
+        }
+
+        if (counted is null)
+        {
+            return Record(call, match, Refused(BrokerErrorCodes.BudgetExhausted), null);
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Parse(route.Method), route.Target);
@@ -138,36 +153,40 @@ internal sealed class Forwarder(
         // Nothing the client sent besides the body is passed on, so there is no client header to strip.
         if (binding.KeySource is not null && !keys.TryAttach(binding.Id, binding.Auth.Name, request))
         {
+            ledger.SetInputTokens(counted, 0);
             return Record(call, match, Refused(BrokerErrorCodes.ProfileNotUnlocked), null);
         }
 
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(clientGone);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
+            keysEnded, binding.Budget.InputTokensPerDay is null ? clientGone : CancellationToken.None);
         deadline.CancelAfter(limits.UpstreamTimeout);
         try
         {
             using var response = await clients.For(binding.Id).SendAsync(request, deadline.Token);
             var status = (int)response.StatusCode;
             await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
-            var answer = await ReadLimitedAsync(stream, limits.MaxResponseBytes, deadline.Token);
+            var answer = await BodyReader.ReadAsync(
+                stream, limits.MaxResponseBytes, ArrayPool<byte>.Shared, deadline.Token);
             if (answer is null)
             {
-                return Record(call, match, Refused(BrokerErrorCodes.UpstreamResponseTooLarge), status, AuditEntry.UsageUnknown);
+                return Finish(Refused(BrokerErrorCodes.UpstreamResponseTooLarge), status, AuditEntry.UsageUnknown);
             }
 
-            // Known only now, so the request that crosses the token limit still went out; the next one is refused.
+            // Where nothing is reported, what was booked stays, unless the upstream refused the request or failed.
             var tokens = BodyInspector.ReadInputTokens(binding.Format, answer);
-            if (tokens is not null)
+            if (tokens is not null || status >= 400)
             {
-                ledger.AddInputTokens(binding.Id, tokens.Value);
+                ledger.SetInputTokens(counted, tokens ?? 0);
             }
 
             var usage = tokens is null ? AuditEntry.UsageUnknown : AuditEntry.UsageReported;
 
             // An upstream that repeats the key, for example in an error message, must not hand it to the client.
-            if (binding.KeySource is not null && (!IsPlainText(response, answer) || keys.MayBeIn(binding.Id, answer)))
+            if (clientGone.IsCancellationRequested || keysEnded.IsCancellationRequested
+                || (binding.KeySource is not null && (!IsPlainText(response, answer) || keys.MayBeIn(binding.Id, answer))))
             {
                 CryptographicOperations.ZeroMemory(answer);
-                return Record(call, match, Refused(BrokerErrorCodes.UpstreamResponseWithheld), status, usage, tokens);
+                return Finish(Refused(BrokerErrorCodes.UpstreamResponseWithheld), status, usage, tokens);
             }
 
             var outcome = new ForwardOutcome
@@ -179,44 +198,67 @@ internal sealed class Forwarder(
                 RetryAfter = SecondsToWait(response),
                 Body = answer,
             };
-            return Record(call, match, outcome, status, usage, tokens);
-        }
-        catch (OperationCanceledException) when (clientGone.IsCancellationRequested)
-        {
-            return Record(call, match, new ForwardOutcome { ClientGone = true }, null);
+            return Finish(outcome, status, usage, tokens);
         }
         catch (OperationCanceledException)
         {
-            return Record(call, match, Refused(BrokerErrorCodes.UpstreamTimeout), null);
+            // Without the key, an answer could not be searched for it any more.
+            return Finish(Refused(
+                keysEnded.IsCancellationRequested ? BrokerErrorCodes.UpstreamResponseWithheld : BrokerErrorCodes.UpstreamTimeout));
         }
         catch (HttpRequestException exception)
         {
             var isTls = exception.HttpRequestError == HttpRequestError.SecureConnectionError
                 || exception.InnerException is AuthenticationException;
-            var refused = isTls
-                ? Refused(BrokerErrorCodes.UpstreamTlsFailed) with { Advice = AdviceOnAuthority(binding) }
-                : Refused(BrokerErrorCodes.UpstreamUnreachable);
-            return Record(call, match, refused, null);
+            if (isTls || exception.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError)
+            {
+                // There was no connection yet, so the request was not sent. After any other failure, nobody knows how far the
+                // upstream came with it.
+                ledger.SetInputTokens(counted, 0);
+            }
+
+            return Finish(isTls
+                ? Refused(BrokerErrorCodes.UpstreamTlsFailed) with { Advice = AdviceOnCertificate(binding) }
+                : Refused(BrokerErrorCodes.UpstreamUnreachable));
         }
         catch (IOException)
         {
-            return Record(call, match, Refused(BrokerErrorCodes.UpstreamUnreachable), null);
+            return Finish(Refused(BrokerErrorCodes.UpstreamUnreachable));
         }
+
+        // The end of the keys is the reason that counts when the client left as well.
+        ForwardOutcome Finish(ForwardOutcome outcome, int? status = null, string? usage = null, long? tokens = null) => Record(
+            call, match,
+            clientGone.IsCancellationRequested && !keysEnded.IsCancellationRequested
+                ? new ForwardOutcome { ClientGone = true }
+                : outcome,
+            status, usage, tokens);
     }
 
     private static ForwardOutcome Refused(string error) => new() { Error = error };
 
     /// <summary>
-    /// A new Windows does not have every public authority yet. It downloads one when a program checks a certificate in the
-    /// usual way. The broker does not do that itself, because it would be a connection that nobody asked for, made by the
-    /// process that holds the keys. It reads the authorities when it starts.
+    /// What to book for a request until its answer says more: one token for each byte of it. A token of a text has at least
+    /// one byte, so this is rarely too low, and only by what the provider adds to the request itself.
     /// </summary>
-    private static string? AdviceOnAuthority(UnlockedBinding binding) =>
-        OperatingSystem.IsWindows() && binding.CaCertificatePem is null
-            ? "Windows may not have downloaded the certificate authority of this server yet. The user can run "
-                + $"'Invoke-WebRequest -UseBasicParsing {binding.Origin}' in PowerShell, whatever it answers, and then "
+    private static long ExpectedInputTokens(UnlockedBinding binding, byte[] content) =>
+        binding.Budget.InputTokensPerDay is null ? 0 : content.Length;
+
+    /// <summary>
+    /// The broker downloads nothing to check a certificate, because that would be a connection that nobody asked for, made by
+    /// the process that holds the keys. So the server has to send what is missing. A new Windows does not have every public
+    /// authority either. It downloads one when another program checks a certificate in the usual way, and the broker reads the
+    /// authorities when it starts.
+    /// </summary>
+    private static string AdviceOnCertificate(UnlockedBinding binding)
+    {
+        const string Intermediate = "The server has to send every intermediate certificate itself, because the broker downloads none";
+        return OperatingSystem.IsWindows() && binding.CaCertificatePem is null
+            ? $"{Intermediate}. Windows may also not have downloaded the certificate authority of this server yet. The user can "
+                + $"run 'Invoke-WebRequest -UseBasicParsing {binding.Origin}' in PowerShell, whatever it answers, and then "
                 + "'tdkd-broker unlock' again"
-            : null;
+            : Intermediate;
+    }
 
     /// <summary>
     /// True when the search for the key can see everything the answer says. It cannot in a compressed body, and neither in
@@ -242,14 +284,20 @@ internal sealed class Forwarder(
     }
 
     /// <summary>
-    /// A route that names its model in the path uses that one. Otherwise the body has to name exactly one model, and with
-    /// an allowlist a body that cannot be read counts as a model that is not allowed.
+    /// A route that names its model in the path uses that one. Otherwise the body has to name exactly one model. With an
+    /// allowlist, a body that cannot be read counts as a model that is not allowed, and so does one with a field the broker
+    /// does not know, because that field could name further models.
     /// </summary>
     private static bool ModelIsAllowed(UnlockedBinding binding, UpstreamRoute route, byte[] content)
     {
         if (binding.AllowedModels is null)
         {
             return true;
+        }
+
+        if (!BodyInspector.HasOnlyFields(content, WireFormats.RequestFields(binding.Format)))
+        {
+            return false;
         }
 
         if (route.FixedModel is not null)
@@ -259,35 +307,6 @@ internal sealed class Forwarder(
 
         var (lookup, model) = BodyInspector.ReadModel(content);
         return lookup == ModelLookup.Found && binding.AllowsModel(model!);
-    }
-
-    /// <summary>Returns null when the stream holds more than <paramref name="limit"/> bytes.</summary>
-    private static async Task<byte[]?> ReadLimitedAsync(Stream stream, long limit, CancellationToken cancellationToken)
-    {
-        var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
-        try
-        {
-            using var collected = new MemoryStream();
-            while (true)
-            {
-                var count = await stream.ReadAsync(buffer, cancellationToken);
-                if (count == 0)
-                {
-                    return collected.ToArray();
-                }
-
-                if (collected.Length + count > limit)
-                {
-                    return null;
-                }
-
-                collected.Write(buffer, 0, count);
-            }
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
     }
 
     /// <summary>

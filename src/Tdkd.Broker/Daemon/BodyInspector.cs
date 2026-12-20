@@ -16,8 +16,6 @@ internal enum ModelLookup
     NotJson,
 }
 
-internal delegate bool BytesTest(ReadOnlySpan<byte> bytes);
-
 /// <summary>Reads what the broker needs from bodies it otherwise passes on untouched.</summary>
 internal static class BodyInspector
 {
@@ -65,9 +63,46 @@ internal static class BodyInspector
 
             return model is null ? (ModelLookup.Missing, null) : (ModelLookup.Found, model);
         }
-        catch (JsonException)
+        catch (Exception exception) when (IsUnreadable(exception))
         {
             return (ModelLookup.NotJson, null);
+        }
+    }
+
+    /// <summary>
+    /// True when the body is one JSON object and every field at its top is one of <paramref name="fields"/>, in exactly that
+    /// spelling.
+    /// </summary>
+    public static bool HasOnlyFields(ReadOnlySpan<byte> body, IReadOnlyList<string> fields)
+    {
+        try
+        {
+            var reader = new Utf8JsonReader(body);
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+            {
+                return false;
+            }
+
+            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+            {
+                if (!fields.Contains(reader.GetString(), StringComparer.Ordinal))
+                {
+                    return false;
+                }
+
+                reader.Skip();
+            }
+
+            // Reads to the end, so that a second object after the first one is found.
+            while (reader.Read())
+            {
+            }
+
+            return true;
+        }
+        catch (Exception exception) when (IsUnreadable(exception))
+        {
+            return false;
         }
     }
 
@@ -95,41 +130,17 @@ internal static class BodyInspector
                     ? ReadUsage(result, property)
                     : null);
         }
-        catch (JsonException)
+        catch (Exception exception) when (IsUnreadable(exception))
         {
             return null;
         }
     }
 
     /// <summary>
-    /// Runs <paramref name="test"/> on every text of a JSON body that is written with escapes, after resolving them. Text
-    /// without escapes reads the same in the raw body. A body that is not JSON has no such text.
+    /// The body is not JSON, or a name or text in it has half a surrogate pair, which stands for no character. The second is
+    /// valid JSON and is noticed only when that text is read, so it has an exception of its own.
     /// </summary>
-    public static bool AnyEscapedText(ReadOnlySpan<byte> body, BytesTest test)
-    {
-        try
-        {
-            var reader = new Utf8JsonReader(body);
-            while (reader.Read())
-            {
-                if (reader.ValueIsEscaped)
-                {
-                    // Resolving escapes never makes a text longer.
-                    var text = new byte[reader.ValueSpan.Length];
-                    if (test(text.AsSpan(0, reader.CopyString(text))))
-                    {
-                        return true;
-                    }
-                }
-            }
-        }
-        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
-        {
-            // Not JSON, or an escape that stands for no character.
-        }
-
-        return false;
-    }
+    private static bool IsUnreadable(Exception exception) => exception is JsonException or InvalidOperationException;
 
     private static long? ReadUsage(JsonElement container, string property) =>
         container.TryGetProperty("usage", out var usage)

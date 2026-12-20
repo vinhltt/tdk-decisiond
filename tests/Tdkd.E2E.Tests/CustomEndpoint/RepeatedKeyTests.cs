@@ -21,6 +21,10 @@ public class RepeatedKeyTests
     [InlineData(400, "one character escaped")]
     [InlineData(200, "as a property name")]
     [InlineData(400, "not JSON")]
+    [InlineData(400, "escaped, after a byte order mark")]
+    [InlineData(400, "escaped, next to half a character")]
+    [InlineData(400, "escaped, in a JSON text inside JSON")]
+    [InlineData(200, "escaped, in a stream of events")]
     public async Task An_answer_with_the_key_in_it_is_withheld(int status, string form)
     {
         await using var upstream = await FakeUpstream.StartAsync();
@@ -172,6 +176,10 @@ public class RepeatedKeyTests
             "escaped" => ErrorBody($"You sent {Escape(key)}"),
             "one character escaped" => ErrorBody($"{key[..20]}{Escape(key[20..21])}{key[21..]}"),
             "as a property name" => $$"""{"{{Escape(key)}}":1}""",
+            "escaped, after a byte order mark" => "\ufeff" + ErrorBody(Escape(key)),
+            "escaped, next to half a character" => ErrorBody($"\\ud800{Escape(key)}"),
+            "escaped, in a JSON text inside JSON" => ErrorBody(Escape(key).Replace("\\", "\\\\", StringComparison.Ordinal)),
+            "escaped, in a stream of events" => $"data: {ErrorBody(Escape(key))}\n\ndata: [DONE]\n\n",
             _ => $"<html>{authorization}</html>",
         };
     }
