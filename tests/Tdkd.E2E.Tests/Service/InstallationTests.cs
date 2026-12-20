@@ -98,10 +98,10 @@ public class InstallationTests
         await machine.RequireRootAsync("chmod", "o+w", ServiceMachine.Broker);
         var writable = await machine.RunBrokerAsync(["service", "install"]);
 
-        Assert.Equal(ExitCodes.InvalidUsage, fromElsewhere.ExitCode);
+        Assert.Equal(ExitCodes.UnsafeEnvironment, fromElsewhere.ExitCode);
         Assert.Contains("--system", fromElsewhere.Screen);
         Assert.Equal(ExitCodes.UnsafeEnvironment, writable.ExitCode);
-        Assert.Contains($"Another user can change {ServiceMachine.Broker}", writable.Screen);
+        Assert.Contains($"users other than root can change {ServiceMachine.Broker}", writable.Screen);
         Assert.False(await machine.ExistsAsync(Host.ServiceFile));
         Assert.False(await Host.HasAccountAsync(machine));
     }
@@ -128,7 +128,7 @@ public class InstallationTests
             var refused = await machine.RunAsRootInTerminalAsync([program, .. command]);
 
             Assert.Equal(ExitCodes.UnsafeEnvironment, refused.ExitCode);
-            Assert.Contains("other users can replace its program", refused.Screen);
+            Assert.Contains("users other than root can change", refused.Screen);
         }
 
         Assert.Equal(process, await machine.ProcessIdAsync());
