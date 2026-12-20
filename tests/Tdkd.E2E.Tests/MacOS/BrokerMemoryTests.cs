@@ -39,8 +39,8 @@ public sealed class BrokerMemoryTests
                     "lldb", "--batch", "--no-lldbinit", "-p", $"{daemon}",
                     "-o", $"memory read --binary --outfile {copy} {place} {place + 1024}", "-o", "detach",
                 ],
-                // On a machine where it never ran, the debugger first reads every library of the system, which takes minutes.
-                new ProcessOptions { Timeout = TimeSpan.FromMinutes(8) });
+                // A matter of seconds on a machine with little else to do, and of minutes on a busy one.
+                new ProcessOptions { Timeout = TimeSpan.FromMinutes(5) });
             Assert.True(BrokerSandbox.IsRunning(daemon), "The debugger ended the broker");
             return File.Exists(copy) ? LeakScan.IsInLargeFile(key, copy) : null;
         }
