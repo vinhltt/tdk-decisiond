@@ -67,6 +67,7 @@ public sealed class HelperKeyTests
         await using var world = await UnlockWorld.CreateWithoutProtectionAsync();
         var (key, token) = (SentinelKey.Create(), SentinelKey.Create());
         world.CreateVault(Helper("read -r key <\"$0\"; echo \"$key\"", [key.WriteTo(world.Directory)], [TokenVariable]));
+        using var memory = await MemoryCounter.CreateAsync();
         ProcessProbe.AdoptOrphans();
 
         var unlocked = await world.UnlockAsync(
@@ -74,8 +75,8 @@ public sealed class HelperKeyTests
 
         Assert.Equal(ExitCodes.Success, unlocked.ExitCode);
         var daemon = await world.FindDaemonAsync();
-        Assert.Equal((0, 1), await ProcessProbe.CountInMemoryAsync(daemon, key));
-        Assert.Equal((0, 0), await ProcessProbe.CountInMemoryAsync(daemon, token));
+        Assert.Equal((0, 1), await memory.CountAsync(daemon, key));
+        Assert.Equal((0, 0), await memory.CountAsync(daemon, token));
     }
 
     [Fact]

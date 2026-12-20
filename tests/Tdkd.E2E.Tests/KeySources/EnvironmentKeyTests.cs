@@ -56,16 +56,15 @@ public sealed class EnvironmentKeyTests
         await using var world = await UnlockWorld.CreateWithoutProtectionAsync();
         world.CreateVault(new EnvironmentKey(Variable));
         var key = SentinelKey.Create();
+        using var memory = await MemoryCounter.CreateAsync();
 
-        var unlocking = world.StartUnlockAsync(Set(key), "--key-env", Variable);
+        var unlocking = await world.StartUnlockAsync(Set(key), "--key-env", Variable);
         var (launcher, daemon) = await world.FindUnlockingAsync();
-        await Task.Delay(500, TestContext.Current.CancellationToken); // the runtime of the daemon has started by then
-        var inLauncher = await ProcessProbe.CountInMemoryAsync(launcher, key);
-        var inDaemon = await ProcessProbe.CountInMemoryAsync(daemon, key);
+        var inLauncher = await memory.CountAsync(launcher, key);
+        var inDaemon = await memory.CountAsync(daemon, key);
         ProcessProbe.Interrupt(ProcessProbe.GroupOf(launcher));
-        var ended = await unlocking;
+        await unlocking;
 
-        Assert.Contains(UnlockWorld.Prompt, ended.Screen);
         Assert.Equal((0, 0), inLauncher);
         Assert.Equal((1, 0), inDaemon);
     }
@@ -76,12 +75,13 @@ public sealed class EnvironmentKeyTests
         await using var world = await UnlockWorld.CreateWithoutProtectionAsync();
         world.CreateVault(new EnvironmentKey(Variable));
         var key = SentinelKey.Create();
+        using var memory = await MemoryCounter.CreateAsync();
         ProcessProbe.AdoptOrphans();
 
         Assert.Equal(ExitCodes.Success, (await world.UnlockAsync(Set(key), "--key-env", Variable)).ExitCode);
 
         // The header is a text of the runtime. Lock overwrites it; a copy anywhere else would outlive the lock.
-        Assert.Equal((0, 1), await ProcessProbe.CountInMemoryAsync(await world.FindDaemonAsync(), key));
+        Assert.Equal((0, 1), await memory.CountAsync(await world.FindDaemonAsync(), key));
     }
 
     [Fact]

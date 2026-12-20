@@ -32,7 +32,9 @@ public sealed class BrokerMemoryTests
             await using var user = new BrokerSandbox(broker);
             var (daemon, key) = await ServeAsync(user, upstream.Origin);
             var copy = user.TestFile("memory");
-            var place = await reader.FindAsync(daemon, key);
+            var found = await reader.SearchAsync(daemon, key);
+            Assert.True(found.Address > 0, $"The key is nowhere in the memory of the broker. {found.Refusal}");
+            var place = found.Address;
             await ProcessRunner.RunAsync(
                 "/usr/bin/xcrun",
                 [
@@ -59,11 +61,12 @@ public sealed class BrokerMemoryTests
         await using var user = new BrokerSandbox();
         var (daemon, key) = await ServeAsync(user, upstream.Origin);
 
-        var copies = await reader.CountAsync(daemon, key);
+        var found = await reader.SearchAsync(daemon, key);
 
         Assert.True(
-            copies is { } found && found.Bytes + found.Text > 0,
-            "The system keeps the key from this program now. Correct what the documentation and 'tdkd status' say about macOS");
+            found.Bytes + found.Text > 0,
+            "The system keeps the key from this program now. Correct what the documentation and 'tdkd status' say about macOS. "
+            + found.Refusal);
         Assert.Contains("L1 is no boundary", (await user.RunClientAsync("status")).StandardOutput);
     }
 
