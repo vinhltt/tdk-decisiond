@@ -12,25 +12,46 @@ internal static class ProjectProfileFile
     private const string ProfileField = "profile";
     private const int MaxBytes = 4096;
 
-    private static readonly string RelativePath = Path.Combine(".agents", ".tdkd.json");
+    private const string FolderName = ".agents";
+    private const string FileName = ".tdkd.json";
 
     /// <summary>
-    /// Looks in <paramref name="directory"/> and its parents, and not beyond the first one that has a <c>.git</c>. That entry
-    /// is a file in a worktree or a submodule.
+    /// Looks in <paramref name="directory"/> and, inside a repository, in its parents up to the top of the repository. Outside
+    /// of one, a parent can be a folder that others write to, such as <c>/tmp</c>, so only the directory itself counts.
     /// </summary>
-    public static string? Find(string directory)
+    public static string? Find(string directory) => Find(directory, FileOwner.IsThisUserOrRoot);
+
+    /// <param name="isTrusted">Tells whether a file or folder belongs to somebody who may choose the profile.</param>
+    public static string? Find(string directory, Func<string, bool> isTrusted)
     {
-        for (var folder = new DirectoryInfo(directory); folder is not null; folder = folder.Parent)
+        var current = new DirectoryInfo(directory);
+        var top = TopOfRepository(current) ?? current;
+        for (var folder = current; folder is not null; folder = folder.Parent)
         {
-            var file = Path.Combine(folder.FullName, RelativePath);
-            if (File.Exists(file))
+            var agents = Path.Combine(folder.FullName, FolderName);
+            var file = Path.Combine(agents, FileName);
+            if (File.Exists(file) && isTrusted(agents) && isTrusted(file))
             {
                 return file;
             }
 
-            if (Path.Exists(Path.Combine(folder.FullName, ".git")))
+            if (folder.FullName == top.FullName)
             {
                 return null;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Returns the nearest folder with a <c>.git</c>, which is a file in a worktree or a submodule, or null.</summary>
+    private static DirectoryInfo? TopOfRepository(DirectoryInfo directory)
+    {
+        for (var folder = directory; folder is not null; folder = folder.Parent)
+        {
+            if (Path.Exists(Path.Combine(folder.FullName, ".git")))
+            {
+                return folder;
             }
         }
 

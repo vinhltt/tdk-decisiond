@@ -1,7 +1,8 @@
 # Security tests on Windows. Runs in CI from the repo root. TDKD_BIN_DIR names the folder with the published programs.
 # TDKD_STANDARD_USER names a user without administrator rights; see create-standard-user.ps1 for its credential.
 #
-# Every test runs as that user, because an agent has no more rights than that, and an administrator may open any process.
+# Every test of the broker of a user runs as that user, because an agent has no more rights than that, and an administrator may
+# open any process. The tests of the service come last; see security-windows-service.ps1.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -89,3 +90,5 @@ if ($process.ExitCode -ne 0) {
 if (Select-String -Path $log -Pattern '^\s*Skipped ' -Quiet) {
     throw 'Some of these tests did not run'
 }
+
+& "$PSScriptRoot/security-windows-service.ps1"

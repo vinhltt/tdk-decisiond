@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Tdkd.Contracts;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Pty;
@@ -56,6 +57,36 @@ public sealed class UpdateCommandTests : IDisposable
 
         Assert.Equal(ExitCodes.UnsafeEnvironment, result.ExitCode);
         Assert.Contains(OperatingSystem.IsWindows() ? "write access of other users" : "chmod go-w", result.Screen);
+        AssertUnchanged();
+    }
+
+    [Fact]
+    public async Task A_folder_with_an_access_list_for_another_user_is_refused()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && InstallScript.FindProgram("setfacl") is not null, "This machine has no setfacl");
+        var acl = await ProcessRunner.RunAsync(InstallScript.FindProgram("setfacl")!, ["-m", "u:54321:rwx", _user.InstallFolder]);
+        Assert.SkipUnless(acl.ExitCode == 0, "This file system keeps no ACL");
+
+        var result = await RunInTerminalAsync("--version", "999.0.0");
+
+        Assert.Equal(ExitCodes.UnsafeEnvironment, result.ExitCode);
+        Assert.Contains("setfacl -b", result.Screen);
+        AssertUnchanged();
+    }
+
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task A_folder_above_that_others_can_change_is_refused()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows checks the folders above in its own way");
+        var above = Path.GetDirectoryName(_user.InstallFolder)!;
+        File.SetUnixFileMode(above, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.OtherWrite | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+
+        var result = await RunInTerminalAsync("--version", "999.0.0");
+
+        Assert.Equal(ExitCodes.UnsafeEnvironment, result.ExitCode);
+        Assert.Contains("chmod go-w", result.Screen);
         AssertUnchanged();
     }
 

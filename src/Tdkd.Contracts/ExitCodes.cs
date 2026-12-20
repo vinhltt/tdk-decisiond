@@ -38,24 +38,28 @@ public static class ExitCodes
     public const int UnsafeEnvironment = 65;
     public const int InternalError = 70;
 
+    // 128 and the number of the signal, as a shell reports a program that a signal ended.
+    public const int Interrupted = 130;
+    public const int Terminated = 143;
+
     public static IReadOnlyList<ExitCodeInfo> All { get; } =
     [
         new(Success, nameof(Success), ExitCodeUser.Both, "Success"),
         new(InvalidUsage, nameof(InvalidUsage), ExitCodeUser.Both, "Wrong syntax or an invalid request"),
         new(BrokerLocked, nameof(BrokerLocked), ExitCodeUser.Client, "The broker is locked or not running"),
-        new(ProfileNotUnlocked, nameof(ProfileNotUnlocked), ExitCodeUser.Client, "The profile is not unlocked"),
+        new(ProfileNotUnlocked, nameof(ProfileNotUnlocked), ExitCodeUser.Client, "The profile is not unlocked, or does not exist"),
         new(ProfileInvalid, nameof(ProfileInvalid), ExitCodeUser.Client,
-            "The profile does not exist, or .agents/.tdkd.json is invalid"),
+            "No valid profile is selected, or config.json or .agents/.tdkd.json is invalid"),
         new(BudgetExhausted, nameof(BudgetExhausted), ExitCodeUser.Client, "The daily budget is used up"),
         new(NotAllowed, nameof(NotAllowed), ExitCodeUser.Client, "The route, model or provider is not allowed"),
         new(UpstreamFailed, nameof(UpstreamFailed), ExitCodeUser.Client,
-            "The upstream failed (5xx, timeout, or still 429 after retries)"),
+            "The upstream failed or gave no usable answer (5xx, 408, 409, timeout, or still 429 after retries)"),
         new(UpstreamAuthRejected, nameof(UpstreamAuthRejected), ExitCodeUser.Client,
-            "The upstream rejected the credentials or the account, so the user has to act (401, 402 or 403)"),
+            "The upstream rejected the credentials or the account, so the user has to act (401, 402, 403, or 429 for a used-up credit or quota)"),
         new(UpstreamRequestRejected, nameof(UpstreamRequestRejected), ExitCodeUser.Client,
-            "The upstream rejected the request itself (any other 4xx); the same request fails again"),
+            "The upstream rejected the request itself (a 4xx that is not listed above); the same request fails again"),
         new(ModelRefused, nameof(ModelRefused), ExitCodeUser.Client,
-            "The model refused to answer, so there is no judgment"),
+            "The model or a content filter refused to answer, so there is no judgment"),
         new(ProtocolMismatch, nameof(ProtocolMismatch), ExitCodeUser.Client,
             "The client and the broker speak different protocol versions"),
         new(NoTerminal, nameof(NoTerminal), ExitCodeUser.Broker, "No controlling terminal"),
@@ -67,5 +71,7 @@ public static class ExitCodes
         new(UnsafeEnvironment, nameof(UnsafeEnvironment), ExitCodeUser.Broker,
             "The environment is unsafe, so the broker refuses to run"),
         new(InternalError, nameof(InternalError), ExitCodeUser.Both, "Internal error"),
+        new(Interrupted, nameof(Interrupted), ExitCodeUser.Client, "Stopped by SIGINT, for example with Ctrl+C"),
+        new(Terminated, nameof(Terminated), ExitCodeUser.Client, "Stopped by SIGTERM, for example by a time limit"),
     ];
 }

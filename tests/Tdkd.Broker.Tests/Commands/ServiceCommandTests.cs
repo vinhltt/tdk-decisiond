@@ -125,6 +125,25 @@ public sealed class ServiceCommandTests : IDisposable
         Assert.False(_world.Service.HasVault);
     }
 
+    /// <summary>First of all, so that nobody is told to give more rights to a program that should not have them.</summary>
+    [Theory]
+    [InlineData("provision --profile sample-dev --provider openrouter")]
+    [InlineData("key list --service")]
+    [InlineData("service install")]
+    [InlineData("service uninstall")]
+    public async Task A_program_that_is_not_trusted_hears_that_before_anything_else(string commandLine)
+    {
+        _world.Service.TrustedProgram = "sample";
+        _world.Service.IsAdministrator = false;
+
+        var result = await _world.RunAsync(new UserAtTerminal(), commandLine.Split(' '));
+
+        Assert.Equal((ExitCodes.InvalidUsage, ""), (result.ExitCode, result.Output));
+        Assert.Contains("sample distrusts /usr/local/bin/tdkd-broker", result.Error);
+        Assert.DoesNotContain("administrator", result.Error);
+        Assert.Empty(_world.Service.Actions);
+    }
+
     [Theory]
     [InlineData("provision --profile sample-dev --provider openrouter")]
     [InlineData("key list --service")]

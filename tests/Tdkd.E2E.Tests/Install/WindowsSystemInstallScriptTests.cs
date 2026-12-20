@@ -91,7 +91,7 @@ public sealed class WindowsSystemInstallScriptTests : IAsyncLifetime
         var parent = CreateFolder(_user.PathOf("programs"), OnlyAdministrators);
         var target = CreateFolder(Path.Combine(parent, "tdkd"), UsersAsWell);
 
-        await AssertRefusedAsync(shell, parent, $"{target} can be changed by users who are no administrators");
+        await AssertRefusedAsync(shell, parent, $"{target} can be changed by users other than the administrators");
     }
 
     [Theory]
@@ -100,7 +100,7 @@ public sealed class WindowsSystemInstallScriptTests : IAsyncLifetime
     {
         var parent = CreateFolder(_user.PathOf("programs"), UsersAsWell);
 
-        await AssertRefusedAsync(shell, parent, $"{parent} can be changed by users who are no administrators");
+        await AssertRefusedAsync(shell, parent, $"{parent} can be changed by users other than the administrators");
 
         Assert.False(Directory.Exists(Path.Combine(parent, "tdkd")));
     }
