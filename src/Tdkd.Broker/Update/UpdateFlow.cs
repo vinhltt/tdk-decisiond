@@ -121,7 +121,7 @@ internal static class UpdateFlow
         {
             foreach (var target in targets)
             {
-                staging.Add(OpenStaging(target.Folder, version, platform));
+                staging.Add(OpenStaging(target.Folder, version, platform, IsSameFolder(target.Folder, environment.ServiceFolder)));
             }
 
             terminal.WriteLine($"Downloading version {version}");
@@ -231,18 +231,22 @@ internal static class UpdateFlow
 
     private static void CheckWriteAccess(Target target, bool isServiceFolder)
     {
-        Action<string> requireFolder = isServiceFolder ? WriteAccess.RequireExclusiveForService : WriteAccess.RequireExclusiveChain;
-        Action<string> requireProgram = isServiceFolder ? WriteAccess.RequireExclusiveForService : WriteAccess.RequireExclusive;
+        // A program is judged like the folder, and a link as a program is followed the whole way.
+        var require = WriteAccess.RuleFor(isServiceFolder);
         try
         {
-            requireFolder(target.Folder);
+            require(target.Folder);
             foreach (var program in target.Programs.Select(program => Path.Combine(target.Folder, program.FileName)))
             {
                 if (File.Exists(program))
                 {
-                    requireProgram(program);
+                    require(program);
                 }
             }
+        }
+        catch (CommandException exception) when (exception.ExitCode == ExitCodes.UnsafeEnvironment)
+        {
+            throw new CommandException(exception.Message + " " + ReinstallAdvice(isServiceFolder), exception.ExitCode);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -263,11 +267,26 @@ internal static class UpdateFlow
         return versions;
     }
 
-    private static StagingFolder OpenStaging(string folder, Version version, string platform)
+    /// <summary>
+    /// After others could change the folder, somebody may have changed the programs in it as well, and the next update
+    /// would start the broker program there with the rights of an administrator. The install script replaces both programs
+    /// and does not start one that others could have changed.
+    /// </summary>
+    private static string ReinstallAdvice(bool isServiceFolder) =>
+        "When that is done, install again with the install script"
+        + (isServiceFolder ? (OperatingSystem.IsWindows() ? " (with -System)" : " (with --system)") : string.Empty)
+        + " and do not update before: somebody may have changed the programs, the tdkd-broker there may already be replaced, and "
+        + "the next update would start it with the rights of an administrator.";
+
+    private static StagingFolder OpenStaging(string folder, Version version, string platform, bool isServiceFolder)
     {
         try
         {
-            return StagingFolder.Create(folder);
+            return StagingFolder.Create(folder, WriteAccess.RuleFor(isServiceFolder));
+        }
+        catch (CommandException exception) when (exception.ExitCode == ExitCodes.UnsafeEnvironment)
+        {
+            throw new CommandException(exception.Message + " " + ReinstallAdvice(isServiceFolder), exception.ExitCode);
         }
         catch (UnauthorizedAccessException)
         {

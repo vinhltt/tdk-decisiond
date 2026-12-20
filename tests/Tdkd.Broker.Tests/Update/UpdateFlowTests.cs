@@ -506,7 +506,7 @@ public sealed class UpdateFlowTests : IDisposable
     [Fact]
     public async Task A_second_update_at_the_same_time_is_refused_and_leftovers_of_a_killed_one_are_removed()
     {
-        using (StagingFolder.Create(Own))
+        using (StagingFolder.Create(Own, WriteAccess.RuleFor(isServiceFolder: false)))
         {
             await Assert.ThrowsAsync<CommandException>(() => RunAsync());
         }
@@ -516,6 +516,127 @@ public sealed class UpdateFlowTests : IDisposable
 
         Assert.Equal(ExitCodes.Success, await RunAsync());
         AssertInstalled(Own, "1.1.0");
+    }
+
+    [Fact]
+    public async Task A_staging_folder_that_is_a_link_is_refused_and_nothing_behind_it_is_touched()
+    {
+        var elsewhere = CreateFolder("elsewhere");
+        var victim = Path.Combine(elsewhere, "victim");
+        File.WriteAllText(victim, "keep");
+        Directory.CreateSymbolicLink(Path.Combine(Own, ".tdkd-update"), elsewhere);
+
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => RunAsync());
+
+        AssertStagingRefused(refusal, Path.Combine(Own, ".tdkd-update"));
+        Assert.Equal(["victim"], FilesIn(elsewhere));
+        Assert.Equal("keep", File.ReadAllText(victim));
+    }
+
+    [Fact]
+    public async Task A_staging_folder_that_others_can_write_to_is_refused_and_left_alone()
+    {
+        var staging = Directory.CreateDirectory(Path.Combine(Own, ".tdkd-update")).FullName;
+        File.WriteAllText(Path.Combine(staging, "tdkd"), "planted");
+        File.SetUnixFileMode(staging, Executable | UnixFileMode.OtherWrite);
+
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => RunAsync());
+
+        AssertStagingRefused(refusal, staging);
+        Assert.Equal(["tdkd"], FilesIn(staging));
+        Assert.Equal(SampleRelease.Program("tdkd", "1.0.0"), File.ReadAllBytes(Path.Combine(Own, "tdkd")));
+    }
+
+    [Fact]
+    public async Task A_staging_folder_that_is_a_plain_file_is_refused()
+    {
+        var staging = Path.Combine(Own, ".tdkd-update");
+        File.WriteAllText(staging, "planted");
+
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => RunAsync());
+
+        AssertStagingRefused(refusal, staging);
+        Assert.Equal("planted", File.ReadAllText(staging));
+    }
+
+    [Fact]
+    public async Task A_lock_file_that_is_a_link_is_refused_and_what_it_leads_to_is_not_opened()
+    {
+        var staging = Directory.CreateDirectory(Path.Combine(Own, ".tdkd-update"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
+        var victim = Path.Combine(CreateFolder("elsewhere"), "victim");
+        File.WriteAllText(victim, "keep");
+        File.CreateSymbolicLink(Path.Combine(staging, "lock"), victim);
+
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => RunAsync());
+
+        Assert.Equal(ExitCodes.UnsafeEnvironment, refusal.ExitCode);
+        Assert.Equal("keep", File.ReadAllText(victim));
+    }
+
+    [Fact]
+    public async Task A_link_in_place_of_a_backup_is_removed_and_what_it_led_to_is_not_written()
+    {
+        var victim = Path.Combine(CreateFolder("elsewhere"), "victim");
+        File.WriteAllText(victim, "keep");
+        File.CreateSymbolicLink(Path.Combine(Own, "tdkd-broker.old"), victim);
+
+        Assert.Equal(ExitCodes.Success, await RunAsync());
+
+        Assert.Equal("keep", File.ReadAllText(victim));
+        AssertInstalled(Own, "1.1.0");
+    }
+
+    [Fact]
+    public async Task A_folder_in_place_of_a_backup_is_refused_and_named_with_the_programs_unchanged()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Own, "tdkd-broker.old")).FullName;
+
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => RunAsync());
+
+        Assert.Equal(ExitCodes.UnsafeEnvironment, refusal.ExitCode);
+        Assert.Contains(folder, refusal.Message);
+        Assert.Equal(["tdkd", "tdkd-broker", "tdkd-broker.old"], FilesIn(Own));
+        Assert.All(["tdkd", "tdkd-broker"], name =>
+            Assert.Equal(SampleRelease.Program(name, "1.0.0"), File.ReadAllBytes(Path.Combine(Own, name))));
+    }
+
+    [Fact]
+    public async Task A_program_that_is_a_link_into_a_folder_others_can_write_to_is_refused_with_the_way_out()
+    {
+        var open = CreateFolder("open");
+        Write(Path.Combine(open, "tdkd-broker"), SampleRelease.Program("tdkd-broker", "1.0.0"));
+        File.SetUnixFileMode(open, Executable | UnixFileMode.OtherWrite);
+        File.Delete(Path.Combine(Own, "tdkd-broker"));
+        File.CreateSymbolicLink(Path.Combine(Own, "tdkd-broker"), Path.Combine(open, "tdkd-broker"));
+
+        var refusal = await AssertRefusedAsync(ExitCodes.UnsafeEnvironment);
+
+        Assert.Contains(open, refusal.Message);
+        Assert.Contains("install again with the install script", refusal.Message);
+        Assert.DoesNotContain("--system", refusal.Message);
+    }
+
+    [Fact]
+    public async Task A_refusal_for_the_folder_of_the_service_asks_for_the_system_install()
+    {
+        var path = Path.Combine(Own, "tdkd");
+        File.SetUnixFileMode(path, File.GetUnixFileMode(path) | UnixFileMode.OtherWrite);
+
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => RunAsync(adjust: environment => environment with
+        {
+            ServiceFolder = Own,
+        }));
+
+        Assert.Contains("install again with the install script (with --system)", refusal.Message);
+        Assert.Contains("the next update would start it with the rights of an administrator", refusal.Message);
+    }
+
+    private static void AssertStagingRefused(CommandException refusal, string path)
+    {
+        Assert.Equal(ExitCodes.UnsafeEnvironment, refusal.ExitCode);
+        Assert.Contains(path, refusal.Message);
+        Assert.Contains("Find out who made it and move", refusal.Message);
+        Assert.Contains("install again with the install script", refusal.Message);
     }
 
     [Fact]

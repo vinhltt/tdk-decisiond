@@ -226,11 +226,18 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
         }
 
         # A program that someone else may change is not started: the administrator who runs -System would start it.
-        if ($System) {
-            Assert-OnlyAdministratorsWrite $file
+        # It is replaced below all the same, which is the way back after the folder was open to others, so it does not stop the installation.
+        try {
+            if ($System) {
+                Assert-OnlyAdministratorsWrite $file
+            }
+            else {
+                Assert-OnlyThisUserWrites $file
+            }
         }
-        else {
-            Assert-OnlyThisUserWrites $file
+        catch {
+            [Console]::Error.WriteLine("tdkd: $file is not started and is replaced, because another account could have changed it, or it could not be examined.")
+            return
         }
 
         try {

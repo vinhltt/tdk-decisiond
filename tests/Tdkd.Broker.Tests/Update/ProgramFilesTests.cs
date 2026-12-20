@@ -59,6 +59,60 @@ public sealed class ProgramFilesTests : IDisposable
     }
 
     [Fact]
+    public void A_backup_name_that_is_a_second_name_of_another_file_does_not_change_that_file()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows backups have a new name each time");
+        var replacement = Prepare("broker", "old", "new");
+        var victim = _directory.PathOf("victim");
+        File.WriteAllText(victim, "keep");
+        using (var link = Process.Start("ln", [victim, replacement.Target + ".old"]))
+        {
+            link!.WaitForExit();
+            Assert.Equal(0, link.ExitCode);
+        }
+
+
+        ProgramFiles.Replace([replacement]);
+
+        Assert.Equal("keep", File.ReadAllText(victim));
+        AssertContents(("broker", "new"));
+    }
+
+    [Fact]
+    public void A_link_in_place_of_the_backup_is_not_written_through_even_when_the_replacement_fails()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows backups have a new name each time");
+        var first = Prepare("client", "old", "new");
+        var second = Prepare("broker", "old", "new");
+        File.Delete(second.NewFile);
+        var victim = _directory.PathOf("victim");
+        File.WriteAllText(victim, "keep");
+        File.CreateSymbolicLink(first.Target + ".old", victim);
+
+        Assert.Throws<CommandException>(() => ProgramFiles.Replace([first, second]));
+
+        Assert.Equal("keep", File.ReadAllText(victim));
+        AssertContents(("broker", "old"), ("client", "old"));
+    }
+
+    [Fact]
+    public void A_folder_in_place_of_a_backup_is_refused_before_any_program_changes()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows backups have a new name each time");
+        var first = Prepare("client", "old", "new");
+        var second = Prepare("broker", "old", "new");
+        Directory.CreateDirectory(second.Target + ".old");
+
+        var refusal = Assert.Throws<CommandException>(() => ProgramFiles.Replace([first, second]));
+
+        Assert.Equal(ExitCodes.UnsafeEnvironment, refusal.ExitCode);
+        Assert.Contains(second.Target + ".old", refusal.Message);
+        Assert.Equal("old", File.ReadAllText(first.Target));
+        Assert.Equal("old", File.ReadAllText(second.Target));
+        Assert.True(File.Exists(first.NewFile));
+    }
+
+    [Fact]
     public async Task A_program_can_be_replaced_again_while_the_first_one_still_runs()
     {
         // A program of the system that runs for a while, copied so that the copy can be replaced.

@@ -27,6 +27,10 @@ internal static class WriteAccess
     private const FileSystemRights AnyChange =
         Replacement | FileSystemRights.WriteData | FileSystemRights.AppendData | (FileSystemRights)0x40000000; // GENERIC_WRITE
 
+    /// <summary>The rule for the folder that holds the programs and for each program in it, and for what an update puts there.</summary>
+    public static Action<string> RuleFor(bool isServiceFolder) =>
+        isServiceFolder ? RequireExclusiveForService : RequireExclusiveChain;
+
     /// <exception cref="CommandException">Someone else can change the file or folder.</exception>
     public static void RequireExclusive(string path)
     {
@@ -260,11 +264,20 @@ internal static class WriteAccess
     /// keeps the rights of an owner in programs without administrator rights as well.
     /// </summary>
     [SupportedOSPlatform("windows")]
-    public static void GiveToAdministrators(string file)
+    public static void GiveToAdministrators(string path)
     {
+        var administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        if (Directory.Exists(path))
+        {
+            var folder = new DirectorySecurity();
+            folder.SetOwner(administrators);
+            new DirectoryInfo(path).SetAccessControl(folder);
+            return;
+        }
+
         var security = new FileSecurity();
-        security.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
-        new FileInfo(file).SetAccessControl(security);
+        security.SetOwner(administrators);
+        new FileInfo(path).SetAccessControl(security);
     }
 
     [SupportedOSPlatform("windows")]
