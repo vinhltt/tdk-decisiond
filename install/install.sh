@@ -28,6 +28,9 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
 
 releases_page='https://github.com/vinhltt/tdk-decisiond/releases'
 
+newline='
+'
+
 fail() {
   echo "tdkd: $*" >&2
   exit 1
@@ -132,19 +135,36 @@ check_program() {
 found() {
   where="$1"
   shift
-  answer="$(find "$where" -prune "$@")" || fail "could not examine $where, so it cannot be judged. Nothing was installed."
-  [ -n "$answer" ]
+  yes="$(find "$where" -prune "$@")" || fail "could not examine $where, so it cannot be judged. Nothing was installed."
+  no="$(find "$where" -prune ! \( "$@" \))" || fail "could not examine $where, so it cannot be judged. Nothing was installed."
+  # Exactly one of the two must name the path: a find that prints nothing, or too much, has not answered.
+  if [ "$yes" = "$where" ] && [ -z "$no" ]; then return 0; fi
+  if [ -z "$yes" ] && [ "$no" = "$where" ]; then return 1; fi
+  fail "could not examine $where, so it cannot be judged. Nothing was installed."
+}
+
+# fix_with <folder> <command>
+# Prints how to take the access away. Whoever does not own the folder cannot run chmod or setfacl on it.
+fix_with() {
+  if found "$1" ! -user "$run_user"; then
+    echo "Ask the owner of the folder, or root, to run: $2"
+  else
+    echo "Run: $2"
+  fi
 }
 
 # The group of this user when nobody else belongs to it. Many systems give every user such a group and let it write to new
 # folders, which is no access for others. A function that stops the script with fail must not be used where only a
 # subshell would end: callers of this one write "|| exit 1".
 private_group() {
+  # The members of a group are kept in the directory service of macOS and not in these files, so no group counts as private.
+  [ "$kernel" = Darwin ] && return 0
   [ -r /etc/passwd ] && [ -r /etc/group ] || return 0
   my_gid="$(id -g)" || fail "could not ask who you are. Nothing was installed."
   my_uid="$(id -u)" || fail "could not ask who you are. Nothing was installed."
-  # Only a group that this account is the primary group of in /etc/passwd can be private: an account that is not listed there
-  # (LDAP, SSSD) may have a group like "users", whose members the files do not show.
+  # Only a group that this account is the primary group of in /etc/passwd can be private, and nobody else may be in it by
+  # /etc/passwd or /etc/group. The group of root is no exception: it is private to root when root is alone in it. An account
+  # that is not listed there (LDAP, SSSD) may have a group like "users", whose members the files do not show.
   awk -F: -v gid="$my_gid" -v me="$my_uid" '
     FILENAME == "/etc/passwd" { if ($4 == gid) { names[$1] = 1; if ($3 != me) shared = 1; else mine = 1 } next }
     $3 == gid { found = 1; n = split($4, members, ","); for (i = 1; i <= n; i++) if (members[i] != "" && !(members[i] in names)) shared = 1 }
@@ -167,10 +187,16 @@ mac_acl_verdict() {
   entries="$(/bin/ls -led "$1")" || fail "could not examine $1. Nothing was installed."
   me_name="$(id -un)" || fail "could not ask who you are. Nothing was installed."
   printf '%s\n' "$entries" | awk -v me="$me_name" '
+    BEGIN {
+      n = split("read list list_directory execute search readattr readextattr readsecurity synchronize file_inherit directory_inherit limit_inherit only_inherit", names, " ")
+      for (j = 1; j <= n; j++) harmless[names[j]] = 1
+    }
     /^ *[0-9]+: / {
-      for (i = 2; i < NF; i++) if ($i == "allow") {
-        if ($(i + 1) ~ /(write|delete|append|add_file|add_subdirectory|delete_child|writeattr|writeextattr|chown|writesecurity)/ \
-          && $2 != "user:" me && $2 != "user:root") print "unsafe"
+      for (i = 2; i < NF; i++) if ($i ~ /^allow(,|$)/) {
+        # Only these rights, and the flags of inheritance, do no harm; any other right, also one that is not known, counts.
+        n = split($(i + 1), rights, ",")
+        for (j = 1; j <= n; j++)
+          if (!(rights[j] in harmless) && $2 != "user:" me && $2 != "user:root") print "unsafe"
       }
     }' || fail "could not read the access control list of $1. Nothing was installed."
 }
@@ -187,17 +213,26 @@ acl_verdict() {
     function writes(entry) { return substr(entry, 2, 1) == "w" }
     /^default:/ { next }
     $1 == "mask" { mask = substr($3, 1, 3); next }
-    { kind[++n] = $1; id[n] = $2; perm[n] = substr($3, 1, 3) }
+    { kind[++n] = $1; id[n] = $2; perm[n] = substr($3, 1, 3)
+      if ($1 == "user" && $2 == "") haveUser = 1
+      if ($1 == "group" && $2 == "") haveGroup = 1
+      if ($1 == "other") haveOther = 1 }
     END {
-      if (n == 0) print "unreadable"
+      # A list without its three basic entries is not a list that was read.
+      if (!haveUser || !haveGroup || !haveOther) print "unreadable"
       allowed = (mask == "" || writes(mask))
       for (i = 1; i <= n; i++) {
         if (!allowed || !writes(perm[i])) continue
         if (kind[i] == "user" && id[i] != "" && id[i] != 0 && id[i] != me) print "unsafe"
-        if (kind[i] == "group" && id[i] != "" && id[i] != 0 && id[i] != private) print "unsafe"
-        if (kind[i] == "group" && id[i] == "" && group != 0 && group != private) print (mask == "" ? "group" : "unsafe")
+        if (kind[i] == "group" && id[i] != "" && id[i] != private) print "unsafe"
+        if (kind[i] == "group" && id[i] == "" && group != private) print (mask == "" ? "group" : "unsafe")
       }
     }' || fail "could not read the access control list of $1, so it cannot be judged. Nothing was installed."
+}
+
+# mode_problem <folder>
+mode_problem() {
+  echo "$1 can be changed by users other than $trusted_writer, who could replace the programs. Nothing was installed. $(fix_with "$1" "chmod go-w $1")"
 }
 
 # check_folder <folder> <yes when it is above the install folder>
@@ -205,6 +240,8 @@ acl_verdict() {
 # installed. A folder above that every user may write to and that has the sticky bit, such as /tmp, is no harm, because only
 # the owner of an entry can rename it. A folder that cannot be examined is refused, like one that is not safe.
 check_folder() {
+  # found asks about the path itself and follows no link, so a link must never get here: check_path walks through each one.
+  [ ! -L "$1" ] || fail "$1 is a link, which is not judged like a folder. Nothing was installed."
   if found "$1" ! -user 0 ! -user "$safe_user"; then
     fail "$1 does not belong to $trusted_owner, so its owner could replace the programs. Nothing was installed."
   fi
@@ -213,12 +250,11 @@ check_folder() {
     # On macOS an entry that allows deleting in the folder wins over the sticky bit.
     if [ "$kernel" = Darwin ]; then
       verdict="$(mac_acl_verdict "$1")" || exit 1
-      [ -z "$verdict" ] || fail "$acl_problem Run: chmod -N $1"
+      [ -z "$verdict" ] || fail "$acl_problem $(fix_with "$1" "chmod -N $1")"
     fi
     return 0
   fi
-  mode_problem="$1 can be changed by users other than $trusted_writer, who could replace the programs. Nothing was installed. Run: chmod go-w $1"
-  if found "$1" -perm -0002; then fail "$mode_problem"; fi
+  if found "$1" -perm -0002; then fail "$(mode_problem "$1")"; fi
   # shellcheck disable=SC2012 # only ls prints the ACL marker, the owner and the group in one place
   listing="$(ls -ldn "$1")" || fail "could not examine $1, so it cannot be judged. Nothing was installed."
   group="$(printf '%s\n' "$listing" | awk '{ print $4 }')" || fail "could not read the group of $1. Nothing was installed."
@@ -229,20 +265,21 @@ check_folder() {
   if [ "$kernel" = Darwin ]; then
     # It counts on top of the mode there. "ls -l" shows no plus sign when the folder has extended attributes as well.
     verdict="$(mac_acl_verdict "$1")" || exit 1
-    [ -z "$verdict" ] || fail "$acl_problem Run: chmod -N $1"
+    [ -z "$verdict" ] || fail "$acl_problem $(fix_with "$1" "chmod -N $1")"
   elif command -v getfacl >/dev/null 2>&1 || [ "$mark" = list ]; then
     # getfacl is asked whenever it exists, because the ls of busybox shows no plus sign for a list.
     verdict="$(acl_verdict "$1" "$group")" || exit 1
     case "$verdict" in
       '') return 0 ;;
-      *unsafe* | *unreadable*) fail "$acl_problem Run: setfacl -b $1" ;;
-      *) fail "$mode_problem" ;;
+      *unsafe* | *unreadable*) fail "$acl_problem $(fix_with "$1" "setfacl -b $1")" ;;
+      *) fail "$(mode_problem "$1")" ;;
     esac
   fi
-  if found "$1" -perm -0020 && [ "$group" != 0 ] && [ "$group" != "$private" ]; then fail "$mode_problem"; fi
+  # No group is trusted because of its number, not even that of root: only a group of this user alone.
+  if found "$1" -perm -0020 && [ "$group" != "$private" ]; then fail "$(mode_problem "$1")"; fi
   # With a list, the group part of the mode is only a mask, and this ls and no getfacl cannot show whether there is one.
   if found "$1" -perm -0020 && ls_is_busybox; then
-    fail "$1 can be changed by its group, and this system cannot show whether an access control list lets others change it too. Nothing was installed. Run: chmod g-w $1"
+    fail "$1 can be changed by its group, and this system cannot show whether an access control list lets others change it too. Nothing was installed. $(fix_with "$1" "chmod g-w $1")"
   fi
 }
 
@@ -259,6 +296,9 @@ check_link() {
 # Walks the path from / the way the system does, and judges what it steps through: each link, the folder that holds it, and
 # then the real folder at the end and every folder above that.
 check_path() {
+  case "$1" in
+    *"$newline"*) fail "the path $1 has a line break in it, which this script does not judge. Nothing was installed." ;;
+  esac
   rest="$1"
   case "$rest" in
     /*) ;;
@@ -287,6 +327,9 @@ check_path() {
       [ "$hops" -le 40 ] || fail "$1 leads through too many links. Nothing was installed."
       check_link "$step"
       target="$(readlink "$step")" || fail "could not read the link $step"
+      case "$target" in
+        *"$newline"*) fail "the link $step leads to a name with a line break in it, which this script does not judge. Nothing was installed." ;;
+      esac
       case "$target" in
         /*)
           at=/
@@ -322,7 +365,11 @@ prepare_install_folder() {
     trusted_owner='you or root'
     trusted_writer=you
   fi
+  run_user="$(id -u)" || fail "could not ask who you are. Nothing was installed."
   private="$(private_group)" || exit 1
+  case "$install_folder" in
+    *"$newline"*) fail "the name of the install folder has a line break in it, which this script does not judge. Nothing was installed." ;;
+  esac
 
   # The folders that exist are judged before one is made in them.
   existing="$install_folder"

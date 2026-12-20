@@ -1,0 +1,38 @@
+# Cases that the install script and WriteAccess must judge in the same way. Columns, separated by a tab:
+#   id | user (uid:gid) | /etc/passwd lines separated by ";" ("-" is an empty file, UNREADABLE a file the user may not read)
+#   | /etc/group lines, likewise | owner uid of the folder | group id of the folder | mode in octal
+#   | access entries as setfacl takes them, with an explicit mask ("-" for none) | verdict: accept or refuse
+# The folder is the last one of the install path; the folders above it are fine.
+root-alone-in-group-0	0:0	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh	root:x:0:;sample:x:1000:	0	0	0775	-	accept
+root-group-0-with-a-member-in-the-group-file	0:0	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh	root:x:0:sample;sample:x:1000:	0	0	0775	-	refuse
+root-second-account-with-primary-group-0	0:0	root:x:0:0:root:/root:/bin/sh;daemon:x:1:0::/:/usr/sbin/nologin;sample:x:1000:1000::/home/sample:/bin/sh	root:x:0:;sample:x:1000:	0	0	0775	-	refuse
+root-empty-passwd	0:0	-	root:x:0:;sample:x:1000:	0	0	0775	-	refuse
+root-empty-group-file	0:0	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh	-	0	0	0775	-	refuse
+root-folder-without-group-write	0:0	-	-	0	0	0755	-	accept
+root-shared-group-users	0:0	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	0	100	0775	-	refuse
+root-acl-group-0-alone	0:0	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh	root:x:0:;sample:x:1000:	0	0	0755	g:0:rwx,m::rwx	accept
+root-acl-group-0-with-a-member	0:0	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh	root:x:0:sample;sample:x:1000:	0	0	0755	g:0:rwx,m::rwx	refuse
+root-acl-user-0	0:0	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	0	0	0755	u:0:rwx,m::rwx	accept
+root-acl-another-user	0:0	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	0	0	0755	u:1000:rwx,m::rwx	refuse
+root-acl-another-user-limited-by-the-mask	0:0	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	0	0	0755	u:1000:rwx,m::r-x	accept
+user-own-private-group	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1000	0775	-	accept
+user-primary-group-shared-with-another-account	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1000::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1000	0775	-	refuse
+user-shared-group-users	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	100	0775	-	refuse
+user-shared-group-with-members	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1002	0775	-	refuse
+user-folder-of-root-with-group-0-writable	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	0	0	0775	-	refuse
+user-own-folder-with-group-0-writable	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	0	0775	-	refuse
+user-not-listed-in-passwd	1000:1000	root:x:0:0:root:/root:/bin/sh	sample:x:1000:	1000	1000	0775	-	refuse
+user-passwd-unreadable	1000:1000	UNREADABLE	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1000	0775	-	refuse
+user-group-file-unreadable	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	UNREADABLE	1000	1000	0775	-	refuse
+user-folder-of-another-owner	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	2000	1000	0755	-	refuse
+user-folder-without-group-write	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1000	0755	-	accept
+user-folder-others-may-write	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1000	0757	-	refuse
+user-acl-another-user	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1000	0755	u:54321:rwx,m::rwx	refuse
+user-acl-the-user-itself	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1000	0755	u:1000:rwx,m::rwx	accept
+user-acl-another-user-may-only-read	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1000	0755	u:54321:r-x,m::rwx	accept
+user-acl-group-0	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1000	0755	g:0:rwx,m::rwx	refuse
+user-acl-own-private-group	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1000	0755	g:1000:rwx,m::rwx	accept
+user-acl-shared-group	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1000	0755	g:100:rwx,m::rwx	refuse
+user-with-primary-group-0-and-root-in-it	1001:0	root:x:0:0:root:/root:/bin/sh;sample:x:1001:0::/home/sample:/bin/sh	root:x:0:	1001	0	0775	-	refuse
+user-with-primary-group-0-in-a-folder-of-root	1001:0	root:x:0:0:root:/root:/bin/sh;sample:x:1001:0::/home/sample:/bin/sh	root:x:0:	0	0	0775	-	refuse
+user-with-primary-group-0-and-no-group-write	1001:0	root:x:0:0:root:/root:/bin/sh;sample:x:1001:0::/home/sample:/bin/sh	root:x:0:	1001	0	0755	-	accept
