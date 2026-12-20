@@ -230,6 +230,35 @@ public sealed class ShellInstallScriptTests : IDisposable
         Assert.DoesNotContain("echo ran", await File.ReadAllTextAsync(_user.Client, TestContext.Current.CancellationToken));
     }
 
+    /// <summary>It does not come back when the installation fails, and the message does not claim that nothing has changed.</summary>
+    [Fact]
+    public async Task A_client_that_others_may_change_is_removed_when_the_broker_cannot_be_replaced()
+    {
+        var marker = _user.PathOf("started");
+        Directory.CreateDirectory(_user.InstallFolder);
+        File.SetUnixFileMode(_user.InstallFolder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        await WritePlantedProgramAsync(_user.Client, marker, UnixFileMode.OtherWrite);
+        await File.WriteAllTextAsync(_user.Broker, "old broker", TestContext.Current.CancellationToken);
+        using var key = new ThrowawayKey();
+        await using var server = await LocalReleases.StartAsync();
+        var release = await SignedRelease.CreateAsync(key);
+        server.Offered[release.Version] = release;
+        var tools = Directory.CreateDirectory(_user.PathOf("tools")).FullName;
+        WriteProgram(
+            Path.Combine(tools, "mv"),
+            $"case \"$2\" in */tdkd-broker) exit 1 ;; esac\nexec {InstallScript.FindProgram("mv")} \"$@\"\n");
+
+        var result = await InstallScript.Trusting(key.PublicPem).RunAsync(
+            _user, server.BaseUrl, "sh", ["--version", release.Version],
+            path: $"{tools}:{Environment.GetEnvironmentVariable("PATH")}");
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.False(File.Exists(marker), "The program of the folder was started");
+        Assert.Contains("tdkd was removed, because another account could have changed it", result.StandardError);
+        Assert.DoesNotContain("Nothing was installed", result.StandardError);
+        Assert.Equal([_user.Broker], _user.InstalledFiles);
+    }
+
     [Fact]
     public async Task A_program_in_a_folder_that_others_may_change_is_not_started()
     {

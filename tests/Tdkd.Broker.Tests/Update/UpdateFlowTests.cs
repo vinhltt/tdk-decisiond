@@ -353,6 +353,8 @@ public sealed class UpdateFlowTests : IDisposable
 
         var refusal = await AssertRefusedAsync(ExitCodes.UnsafeEnvironment);
         Assert.Contains("chmod go-w", refusal.Message);
+        // The install script tells by them which program not to start.
+        Assert.Contains("Leave the owner and the rights of what is in it as they are", refusal.Message);
         Assert.DoesNotContain(_source.Asked, asked => asked != "latest");
     }
 

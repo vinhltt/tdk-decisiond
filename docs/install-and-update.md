@@ -74,7 +74,7 @@ You do not have to do anything for these checks. Nothing is installed when one o
 2. The SHA-256 checksum of both programs against that list.
 3. The version that both programs print, against the version that was asked for. This catches an old release that is served under a new number.
 4. Who can change the install folder, for your own folder as well as for `--system`. The script refuses when another account could replace the programs there. The message names the folder and the command that repairs it. `tdkd-broker update` checks the same. See [Who may change the install folder](#who-may-change-the-install-folder).
-5. Whether the release is older than the programs that are installed. Without `--version` the script then refuses and names the version to ask for. With `--version` it goes back and says so.
+5. Whether the release is older than the programs that are installed. Without `--version` the script then refuses and names the version to ask for. With `--version` it goes back and says so. A program that others could have changed is not asked for its version and is replaced by any release.
 
 If the script is cut off between replacing the two programs, for example by a power failure, run it again: both programs are then replaced as a pair. A staging folder named `.tdkd-install.*` that an earlier run left in the install folder is removed by the next run once it is an hour old.
 

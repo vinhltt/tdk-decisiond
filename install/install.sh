@@ -461,8 +461,13 @@ install_programs() {
 
   # A copy to go back to when the second program cannot be put in place.
   # Only a client that was judged is kept for that: the copy would come back as it was, whoever made it.
-  if [ -f "$install_folder/tdkd" ] && program_is_safe "$install_folder/tdkd"; then
-    cp -p "$install_folder/tdkd" "$staging_folder/tdkd.old" || fail "could not write to $install_folder"
+  client_is_lost=no
+  if [ -f "$install_folder/tdkd" ]; then
+    if program_is_safe "$install_folder/tdkd"; then
+      cp -p "$install_folder/tdkd" "$staging_folder/tdkd.old" || fail "could not write to $install_folder"
+    else
+      client_is_lost=yes
+    fi
   fi
   if [ -f "$install_folder/tdkd-broker" ]; then replaces_broker=yes; fi
   trap '' HUP INT TERM
@@ -470,6 +475,8 @@ install_programs() {
     fail "$install_folder/tdkd could not be replaced. Nothing was installed."
   if ! mv -f "$staging_folder/tdkd-broker" "$install_folder/tdkd-broker"; then
     restore_client || fail "only $install_folder/tdkd was replaced. Run this script again."
+    [ "$client_is_lost" = no ] ||
+      fail "$install_folder/tdkd-broker could not be replaced. $install_folder/tdkd was removed, because another account could have changed it. Run this script again."
     fail "$install_folder/tdkd-broker could not be replaced. Nothing was installed."
   fi
 }

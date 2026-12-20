@@ -64,7 +64,8 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
                 $"Do not run {program} as root: users other than root can change {changeable}, so they could replace the program. "
                 + "Nothing was changed. "
                 + (IsInstalledProgram(program)
-                    ? WriteAccess.Remedy("root")
+                    ? WriteAccess.Remedy("root") + " Then install again with the install script and '--system', because somebody may have "
+                        + "replaced the program."
                     : $"Install the programs for the whole system with the install script and '--system', and run 'sudo {InstalledProgram}'."),
                 ExitCodes.UnsafeEnvironment);
         }

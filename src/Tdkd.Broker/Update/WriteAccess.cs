@@ -101,11 +101,15 @@ internal static class WriteAccess
     internal static string? FindChangeable(string path, uint user) =>
         OthersCanChange(path, user) ? path : FindChangeableOnTheWay(path, user);
 
-    /// <summary>How to take away what others may do on Linux and macOS.</summary>
-    /// <param name="owner">Who has to own everything.</param>
+    /// <summary>
+    /// How to take away what others may do on Linux and macOS, for the folder alone. They may have put something into it. Its owner
+    /// and its rights are what the install script and the service tell it by, and giving it to root would make it look trusted.
+    /// </summary>
+    /// <param name="owner">Who has to own the folder.</param>
     public static string Remedy(string owner) =>
-        $"The folder and what is in it must belong to {owner}; 'chmod go-w' takes the write access of others away, and "
-        + (OperatingSystem.IsMacOS() ? "'chmod -N'" : "'setfacl -b'") + " takes away the extra access rules of an ACL.";
+        $"The folder itself must belong to {owner}; 'chmod go-w' takes the write access of others away, and "
+        + (OperatingSystem.IsMacOS() ? "'chmod -N'" : "'setfacl -b'") + " takes away the extra access rules of an ACL. Leave the owner "
+        + "and the rights of what is in it as they are, because they show what others could have changed.";
 
     /// <summary>
     /// Finds what others can change on the way to a path, besides the path itself. That is every folder in which the system looks

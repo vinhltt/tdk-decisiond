@@ -150,7 +150,7 @@ public sealed class ServiceFoldersTests : IDisposable
             File.SetUnixFileMode(folder, Private);
 
             Assert.Contains("chmod go-w", refusal.Message);
-            Assert.Contains("Leave the owner of what is in it as it is", refusal.Message);
+            Assert.Contains("Leave the owner and the rights of what is in it as they are", refusal.Message);
             Assert.DoesNotContain("and what is in it must belong", refusal.Message);
         }
     }
