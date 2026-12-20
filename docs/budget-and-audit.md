@@ -26,7 +26,7 @@ How it counts:
 - With a token limit, the broker books an estimate before it sends a request: one token for each byte of the request. When the answer says how many input tokens it was, that number replaces the estimate. So requests that are still running already count, and `tdkd status` includes them.
 - A request goes out as long as the count is below the limit. The one that reaches the limit is still sent, and the next one is refused.
 - The estimate stays when nobody can say what the request cost: after a timeout, after a connection that broke off, when the answer is too large, and when the provider answers without a number of tokens. It is taken back when there was no connection, and when the provider answers with an error and reports no tokens.
-- A client that leaves early does not save tokens. The broker reads the answer to its end and counts it. Only locking the broker ends that, and then the estimate stays.
+- A client that leaves early does not save tokens. The broker reads the answer to its end and counts it. That ends early only when the keys are wiped, for example by `tdkd-broker lock`, and then the estimate stays.
 - Tokens count for the day, in UTC, on which the request was sent.
 - **After `tdkd-broker lock`, the count starts at zero again.** An unlock while the broker still runs takes the count over. An agent can lock your broker, but only you can unlock it, so it cannot get a new budget without you.
 - The [broker service](provision-l2.md) keeps its count on disk, so a restart does not reset it.
