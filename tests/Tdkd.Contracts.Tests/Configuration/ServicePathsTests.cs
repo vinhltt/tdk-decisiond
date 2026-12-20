@@ -22,6 +22,7 @@ public class ServicePathsTests
     [Theory]
     [InlineData(OsFamily.Linux, "sudo systemctl restart tdkd-broker")]
     [InlineData(OsFamily.MacOS, "sudo /opt/tdkd/bin/tdkd-broker service install")]
+    [InlineData(OsFamily.Windows, "Restart-Service tdkd-broker")]
     public void The_command_that_starts_the_service_again_fits_the_system(OsFamily os, string command) =>
         Assert.Equal(command, ServicePaths.RestartCommandFor(os));
 

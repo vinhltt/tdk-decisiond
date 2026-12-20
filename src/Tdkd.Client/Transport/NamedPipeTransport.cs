@@ -44,7 +44,7 @@ internal sealed partial class NamedPipeTransport(SecurityIdentifier user, Securi
                 case BrokerPipe.NotFound:
                     return ConnectResult.NothingListens;
                 case BrokerPipe.AccessDenied:
-                    return new ConnectResult(null, $"this user may not use the pipe {SafeText.OneLine(address.Location)}");
+                    return ConnectResult.ClosedToUser($"pipe {SafeText.OneLine(address.Location)}");
                 case BrokerPipe.Busy when waiting.Elapsed < BusyTimeout:
                     await Task.Run(() => WaitNamedPipeW(BrokerPipe.PathOf(address.Location), (uint)BusyTimeout.TotalMilliseconds), cancellationToken);
                     break;

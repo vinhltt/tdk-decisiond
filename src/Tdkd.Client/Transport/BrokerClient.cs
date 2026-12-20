@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Tdkd.Client.Providers;
 using Tdkd.Contracts;
+using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
 
 namespace Tdkd.Client.Transport;
@@ -29,7 +30,8 @@ internal sealed class BrokerClient : IDisposable
     private readonly IReadOnlyList<BrokerAddress> _candidates;
     private readonly IBrokerTransport _transport;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
-    private readonly string? _serviceRestartCommand;
+    private readonly bool _hasService;
+    private readonly OsFamily _os;
     private readonly HttpClient _http;
     private BrokerAddress? _connected;
 
@@ -38,7 +40,8 @@ internal sealed class BrokerClient : IDisposable
         _candidates = context.BrokerAddresses;
         _transport = context.Transport;
         _delay = context.Delay;
-        _serviceRestartCommand = context.ServiceRestartCommand;
+        _hasService = context.HasService;
+        _os = context.User.Os;
         _http = new HttpClient(new SocketsHttpHandler
         {
             UseProxy = false,
@@ -121,7 +124,7 @@ internal sealed class BrokerClient : IDisposable
             problems += result.Problem is { } problem ? $" ({problem})" : "";
 
             // A service that is closed to this user runs, so it need not be started again.
-            isServiceSilent |= address.Level == ProtectionLevel.L2 && result.Problem is null;
+            isServiceSilent |= address.Level == ProtectionLevel.L2 && !result.IsClosedToUser;
         }
 
         throw NotRunning(problems, isServiceSilent);
@@ -130,8 +133,8 @@ internal sealed class BrokerClient : IDisposable
     private bool IsConnectedToService => _connected?.Level == ProtectionLevel.L2;
 
     private BrokerNotRunningException NotRunning(string detail, bool isServiceExpected) =>
-        isServiceExpected && _serviceRestartCommand is { } command
-            ? BrokerNotRunningException.ForService(detail, command)
+        _hasService && isServiceExpected
+            ? BrokerNotRunningException.ForService(detail, _os)
             : new BrokerNotRunningException(detail);
 
     private async Task<UpstreamResponse> SendAsync(

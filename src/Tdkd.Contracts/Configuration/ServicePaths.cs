@@ -1,3 +1,5 @@
+using Tdkd.Contracts.Protocol;
+
 namespace Tdkd.Contracts.Configuration;
 
 /// <summary>
@@ -23,13 +25,10 @@ public sealed record ServicePaths(string SettingsDirectory, string DataDirectory
         _ => new($"/etc/{AppName}", $"/var/lib/{AppName}", $"/run/{AppName}"),
     };
 
-    /// <summary>
-    /// What an administrator types to start the service again, whatever state it is in. Not for Windows, where it is a command of
-    /// PowerShell and the client does not know whether there is a service.
-    /// </summary>
+    /// <summary>What an administrator types to start the service again, whatever state it is in. On Windows it is for PowerShell.</summary>
     public static string RestartCommandFor(OsFamily os) => os switch
     {
-        OsFamily.Windows => throw new PlatformNotSupportedException(),
+        OsFamily.Windows => $"Restart-Service {BrokerAddress.WindowsServiceName}",
 
         // The commands of launchd differ for a job that runs, one that was stopped and one that was switched off.
         OsFamily.MacOS => "sudo /opt/tdkd/bin/tdkd-broker service install",

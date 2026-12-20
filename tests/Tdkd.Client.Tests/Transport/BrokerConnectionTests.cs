@@ -139,8 +139,8 @@ public sealed class BrokerConnectionTests : IDisposable
     public void A_service_that_does_not_run_is_reported_with_the_command_that_starts_it()
     {
         UseBothSockets();
-        _client.ServiceRestartCommand = "sample-restart";
-        const string state = "not answering, although the broker service is installed. Ask the user to run 'sample-restart' in their own terminal";
+        _client.HasService = true;
+        var state = $"not answering, although the broker service is installed. {Guidance.RestartService(_client.User.Os)}";
 
         var asked = _client.Run(Ask);
         var status = _client.Run("status");
@@ -161,7 +161,7 @@ public sealed class BrokerConnectionTests : IDisposable
         listener.Listen();
         UseBothSockets();
         _client.Trust = new BrokerTrust(ClientHarness.CurrentUser, serviceUser: ClientHarness.CurrentUser);
-        _client.ServiceRestartCommand = "sample-restart";
+        _client.HasService = true;
         var watch = Stopwatch.StartNew();
 
         var result = _client.Run(Ask);
@@ -169,7 +169,7 @@ public sealed class BrokerConnectionTests : IDisposable
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15), $"It took {watch.Elapsed}");
         Assert.Equal(ExitCodes.BrokerLocked, result.ExitCode);
         Assert.Contains("something listens on its socket but does not answer", result.Error);
-        Assert.Contains("Ask the user to run 'sample-restart' in their own terminal", result.Error);
+        Assert.Contains(Guidance.RestartService(_client.User.Os), result.Error);
     }
 
     [Fact]
@@ -180,13 +180,13 @@ public sealed class BrokerConnectionTests : IDisposable
         await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
         UseBothSockets();
         MakeUnreachable(_client.ServiceSocket);
-        _client.ServiceRestartCommand = "sample-restart";
+        _client.HasService = true;
 
         var result = _client.Run(Ask);
 
         Assert.Equal(ExitCodes.BrokerLocked, result.ExitCode);
         Assert.Contains($"this user may not use the socket {_client.ServiceSocket}", result.Error);
-        Assert.DoesNotContain("sample-restart", result.Error);
+        Assert.DoesNotContain("starts the service again", result.Error);
         Assert.Empty(service.Requests);
     }
 

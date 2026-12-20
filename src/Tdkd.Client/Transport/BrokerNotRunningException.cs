@@ -1,4 +1,5 @@
 using Tdkd.Contracts;
+using Tdkd.Contracts.Configuration;
 
 namespace Tdkd.Client.Transport;
 
@@ -19,7 +20,6 @@ internal sealed class BrokerNotRunningException : ClientException
 
     /// <summary>For a machine with the broker service, which should answer at any time. To unlock a broker would not bring it back.</summary>
     /// <param name="detail">Like for the other failure.</param>
-    /// <param name="restartCommand">What an administrator types to start the service again.</param>
-    public static BrokerNotRunningException ForService(string detail, string restartCommand) => new(
-        $"not answering, although the broker service is installed{detail}", Guidance.RestartService(restartCommand));
+    public static BrokerNotRunningException ForService(string detail, OsFamily os) => new(
+        $"not answering, although the broker service is installed{detail}", Guidance.RestartService(os));
 }

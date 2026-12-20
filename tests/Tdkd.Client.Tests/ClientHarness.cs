@@ -47,8 +47,8 @@ internal sealed class ClientHarness : IDisposable
 
     public BrokerTrust Trust { get; set; }
 
-    /// <summary>Set on a machine with the broker service.</summary>
-    public string? ServiceRestartCommand { get; set; }
+    /// <summary>The broker service is installed on the machine.</summary>
+    public bool HasService { get; set; }
 
     public HostFacts Host { get; set; } = new();
 
@@ -91,7 +91,7 @@ internal sealed class ClientHarness : IDisposable
         OpenStandardInput = () => new MemoryStream(Encoding.UTF8.GetBytes(input)),
         BrokerAddresses = Addresses,
         Transport = OperatingSystem.IsWindows() ? CreatePipeTransport(Trust) : new UnixSocketTransport(Trust),
-        ServiceRestartCommand = ServiceRestartCommand,
+        HasService = HasService,
         Host = new FixedHost(Host),
         Updates = new FixedUpdate(NewerVersion),
         Delay = async (pause, _) =>
