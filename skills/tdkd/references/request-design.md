@@ -77,6 +77,7 @@ Compare the whole series with what is left today. `tdkd status` prints it for ea
 - What is left is the second number minus the first, here 188 requests and 497000 input tokens. A number without `of` has no limit. Check both.
 - Count every request: a choice with its companion noul is two. Each new try after a rate limit counts as well, so leave a reserve.
 - For the tokens, take one for each byte of all requests together.
+
 ## Reading the probability
 
 - A probability from one model is not comparable with one from another model. Providers calibrate differently. Always report `model` and `provider` with it, and never apply a threshold that was set for one model to another.
