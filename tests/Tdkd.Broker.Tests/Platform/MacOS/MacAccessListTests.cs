@@ -33,6 +33,18 @@ public class MacAccessListTests
     public void Only_an_entry_that_lets_somebody_else_change_the_file_counts(string entry, bool expected) =>
         Assert.Equal(expected, MacAccessList.AllowsChangeBy($"!#acl 1\n{entry}\n", User));
 
+    /// <summary>For a folder with secrets, reading is as bad as changing.</summary>
+    [Theory]
+    [InlineData($"group:{Id}:everyone:12:deny:read,write", false)]
+    [InlineData($"user:{Id}:other:502:allow:read", true)]
+    [InlineData($"group:{Id}:everyone:12:allow,file_inherit,directory_inherit:list,search,read", true)]
+    [InlineData($"user:{Id}:sample:501:allow:read", false)]
+    [InlineData($"user:{Id}:root:0:allow:read", false)]
+    [InlineData("sample", true)]
+    [InlineData("", false)]
+    public void Any_right_of_somebody_else_counts_for_what_only_the_owner_may_read(string entry, bool expected) =>
+        Assert.Equal(expected, MacAccessList.AllowsAnythingTo($"!#acl 1\n{entry}\n", User));
+
     [Fact]
     public void One_bad_entry_among_harmless_ones_is_found() => Assert.True(MacAccessList.AllowsChangeBy(
         $"!#acl 1\ngroup:{Id}:everyone:12:deny:delete\nuser:{Id}:other:502:allow:write\n", User));

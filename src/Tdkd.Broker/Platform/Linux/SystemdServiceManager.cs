@@ -47,6 +47,7 @@ internal sealed class SystemdServiceManager() : UnixServiceManager(ServicePaths.
             HasFailed = state == "failed" || properties.GetValueOrDefault("SubState") == "auto-restart",
             StartsWithSystem = properties.GetValueOrDefault("UnitFileState") == "enabled",
             Identity = SystemdUnit.IdentityOf(unit),
+            Exposure = FindExposure(),
             Users = AllowedNames(),
         };
     }
