@@ -221,18 +221,13 @@ check_folder() {
   fi
 }
 
-# check_link <link> <the folder that holds it>
-# Whoever owns a link, or may write to the folder that holds it, can make it lead somewhere else after this script has looked.
+# check_link <link>
+# Whoever owns a link can make it lead somewhere else after this script has looked. The folder that holds it was judged
+# before its name was looked up.
 check_link() {
   if [ -n "$(find "$1" -prune ! -user 0 ! -user "$safe_user")" ]; then
     fail "$1 is a link that does not belong to $trusted_owner, so its owner could point it elsewhere. Nothing was installed."
   fi
-  above="$2"
-  check_folder "$above" yes
-  while [ "$above" != / ]; do
-    above="$(dirname "$above")"
-    check_folder "$above" yes
-  done
 }
 
 # check_path <path to an existing file or folder>
@@ -254,16 +249,18 @@ check_path() {
     esac
     case "$part" in
       '' | .) continue ;;
-      ..)
-        at="$(dirname "$at")"
-        continue
-        ;;
     esac
+    # A name is looked up in this folder, `..` too, so whoever may write here could put something else in its place.
+    check_folder "$at" yes
+    if [ "$part" = .. ]; then
+      at="$(dirname "$at")"
+      continue
+    fi
     step="${at%/}/$part"
     if [ -L "$step" ]; then
       hops=$((hops + 1))
       [ "$hops" -le 40 ] || fail "$1 leads through too many links. Nothing was installed."
-      check_link "$step" "$at"
+      check_link "$step"
       target="$(readlink "$step")" || fail "could not read the link $step"
       case "$target" in
         /*)
@@ -277,12 +274,8 @@ check_path() {
     fi
   done
   [ -e "$at" ] || fail "$at does not exist"
+  # The folders above were judged when the walk looked a name up in each of them.
   check_folder "$at" no
-  above="$at"
-  while [ "$above" != / ]; do
-    above="$(dirname "$above")"
-    check_folder "$above" yes
-  done
 }
 
 # check_file <file in the install folder>

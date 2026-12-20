@@ -261,6 +261,24 @@ public sealed class ShellInstallScriptTests : IDisposable
     }
 
     [Fact]
+    public async Task A_folder_that_a_link_enters_and_leaves_again_counts_as_well()
+    {
+        var open = Directory.CreateDirectory(_user.PathOf("open")).FullName;
+        Directory.CreateDirectory(Path.Combine(open, "inner"));
+        var safe = Directory.CreateDirectory(_user.PathOf("safe")).FullName;
+        File.SetUnixFileMode(open, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.OtherWrite | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        Directory.CreateDirectory(Path.GetDirectoryName(_user.InstallFolder)!);
+        Directory.CreateSymbolicLink(_user.InstallFolder, Path.Combine(open, "inner", "..", "..", "safe"));
+
+        var result = await InstallFromAsync([]);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains($"chmod go-w {await PhysicalAsync(open)}", result.StandardError);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(safe));
+    }
+
+    [Fact]
     public async Task A_link_in_a_sticky_folder_that_the_user_owns_is_accepted()
     {
         var real = Directory.CreateDirectory(_user.PathOf("real", "bin")).FullName;
