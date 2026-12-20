@@ -9,6 +9,9 @@ namespace Tdkd.Client.Tests;
 /// <summary>One way to reach each exit code of the client, so that a code without behavior cannot go unnoticed.</summary>
 public sealed class ClientExitCodeTests : IDisposable
 {
+    // A signal ends the whole process, so StopSignalTests covers these with a process of their own.
+    private static readonly int[] EndOfProcess = [ExitCodes.Interrupted, ExitCodes.Terminated];
+
     private static readonly Dictionary<int, Action<ClientHarness, FakeBroker>> Situations = new()
     {
         [ExitCodes.Success] = (_, _) => { },
@@ -34,7 +37,7 @@ public sealed class ClientExitCodeTests : IDisposable
     private readonly ClientHarness _client = new();
 
     public static TheoryData<int> ClientCodes =>
-        [.. ExitCodes.All.Where(code => code.UsedBy.HasFlag(ExitCodeUser.Client)).Select(code => code.Code)];
+        [.. ExitCodes.All.Where(code => code.UsedBy.HasFlag(ExitCodeUser.Client)).Select(code => code.Code).Except(EndOfProcess)];
 
     public void Dispose() => _client.Dispose();
 

@@ -19,6 +19,8 @@ public sealed class UpstreamOutcomeTests : IDisposable
     [InlineData(402, ExitCodes.UpstreamAuthRejected)]
     [InlineData(403, ExitCodes.UpstreamAuthRejected)]
     [InlineData(404, ExitCodes.UpstreamRequestRejected)]
+    [InlineData(408, ExitCodes.UpstreamFailed)]
+    [InlineData(409, ExitCodes.UpstreamFailed)]
     [InlineData(413, ExitCodes.UpstreamRequestRejected)]
     [InlineData(422, ExitCodes.UpstreamRequestRejected)]
     [InlineData(500, ExitCodes.UpstreamFailed)]

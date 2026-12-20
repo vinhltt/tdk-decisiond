@@ -32,7 +32,7 @@ The first of these that names a profile wins:
 1. the option `--profile`;
 2. the variable `TDKD_PROFILE`;
 3. the folder you bound with `profile bind`; if several contain the current folder, the innermost one;
-4. `.agents/.tdkd.json` in the current folder or above it, up to the top of the repository;
+4. `.agents/.tdkd.json` in the current folder or, inside a Git repository, in a folder above it up to the top of the repository. On Linux and macOS, the file and its folder `.agents` count only when they belong to you or to root, so nobody else can choose a profile for you in a shared folder such as `/tmp`;
 5. the default profile.
 
 `tdkd status` shows the selected profile and which of these chose it. If that profile is not unlocked, `tdkd` stops with exit code 21. It never uses another profile instead, so a question cannot end up with the wrong account.
