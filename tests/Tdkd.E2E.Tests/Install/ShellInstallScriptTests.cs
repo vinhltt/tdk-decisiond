@@ -309,6 +309,37 @@ public sealed class ShellInstallScriptTests : IDisposable
         Assert.Empty(_user.InstalledFiles);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task On_macOS_an_access_list_of_a_sticky_folder_above_counts_as_well(bool listAllowsDelete)
+    {
+        // This machine is made to look like macOS: uname says Darwin, and the ls of the system names a list for the folder.
+        var tools = CreateToolsWithout("uname");
+        WriteProgram(Path.Combine(tools, "uname"), "case \"$1\" in -s) echo Darwin ;; *) echo x86_64 ;; esac\n");
+        var list = Path.Combine(_user.PathOf("stub"), "ls");
+        Directory.CreateDirectory(Path.GetDirectoryName(list)!);
+        var entry = listAllowsDelete ? "echo ' 0: group:everyone allow add_file,delete_child'" : ":";
+        WriteProgram(list, $"case \"$2\" in */.local) echo \"drwxrwxrwt+ 2 u g 64 d $2\"; {entry} ;; *) echo \"drwxr-xr-x 2 u g 64 d $2\" ;; esac\n");
+        var above = Path.GetDirectoryName(_user.InstallFolder)!;
+        Directory.CreateDirectory(_user.InstallFolder);
+        File.SetUnixFileMode(above, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.OtherWrite | UnixFileMode.OtherRead | UnixFileMode.OtherExecute | UnixFileMode.StickyBit);
+
+        var result = await InstallScript.Released.Replacing("/bin/ls -led", $"{list} -led").RunAsync(_user, NoServer, "sh", [], path: tools);
+
+        Assert.NotEqual(0, result.ExitCode);
+        if (listAllowsDelete)
+        {
+            Assert.Contains($"{await PhysicalAsync(above)} has an access control list", result.StandardError);
+            Assert.Contains("chmod -N", result.StandardError);
+        }
+        else
+        {
+            Assert.DoesNotContain("access control list", result.StandardError);
+        }
+    }
+
     [Fact]
     public async Task A_folder_that_a_link_enters_and_leaves_again_counts_as_well()
     {

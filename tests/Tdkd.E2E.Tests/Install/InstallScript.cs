@@ -36,6 +36,13 @@ internal sealed partial class InstallScript
         return new InstallScript(Text.Replace(question, $"'{folder}'"));
     }
 
+    /// <summary>A copy in which one piece of the text is another, so that a test can stand in for a tool of another system.</summary>
+    public InstallScript Replacing(string text, string replacement)
+    {
+        Assert.Equal(2, Text.Split(text).Length);
+        return new InstallScript(Text.Replace(text, replacement));
+    }
+
     public InstallScript CutAfter(int length) => new(Text[..length]);
 
     /// <summary>The shells that must be able to run the script; a test skips the ones this machine does not have.</summary>
