@@ -2,14 +2,19 @@ using System.Globalization;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using Tdkd.Contracts;
+using Tdkd.E2E.Tests.Support;
 using Tdkd.TestSupport;
 using Tdkd.Vault.Payload;
 
 namespace Tdkd.E2E.Tests.KeySources;
 
 [SupportedOSPlatform("linux")]
+[Trait("OnlyOn", "Linux")]
 public sealed class HelperKeyTests
 {
+    public HelperKeyTests() => Requirements.Linux(
+        "Only Linux takes keys from helpers. That the other systems refuse is tested with the command that adds keys");
+
     private const string Shell = "/bin/sh";
     private const string KeyVariable = "SAMPLE_PROVIDER_KEY";
     private const string TokenVariable = "SAMPLE_MANAGER_TOKEN";
@@ -69,8 +74,8 @@ public sealed class HelperKeyTests
 
         Assert.Equal(ExitCodes.Success, unlocked.ExitCode);
         var daemon = await world.FindDaemonAsync();
-        Assert.Equal((0, 1), ProcessProbe.CountInMemory(daemon, key));
-        Assert.Equal((0, 0), ProcessProbe.CountInMemory(daemon, token));
+        Assert.Equal((0, 1), await ProcessProbe.CountInMemoryAsync(daemon, key));
+        Assert.Equal((0, 0), await ProcessProbe.CountInMemoryAsync(daemon, token));
     }
 
     [Fact]

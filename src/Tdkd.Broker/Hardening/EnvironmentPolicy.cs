@@ -1,7 +1,7 @@
 namespace Tdkd.Broker.Hardening;
 
 /// <summary>
-/// Which environment variables the broker keeps. The constructor in <c>Native/early-hardening.c</c> applies the same rules
+/// Which environment variables the broker keeps. The constructor in <c>Native/early-hardening.h</c> applies the same rules
 /// before the runtime starts; this copy checks its work and tells commands which names are acceptable.
 /// </summary>
 internal static class EnvironmentPolicy
@@ -20,7 +20,7 @@ internal static class EnvironmentPolicy
     ];
 
     /// <summary>Variables that change what code a process loads or how the runtime and OpenSSL behave.</summary>
-    public static IReadOnlyList<string> RefusedPrefixes { get; } = ["LD_", "DOTNET_", "COMPlus_", "OPENSSL_", "SSL_"];
+    public static IReadOnlyList<string> RefusedPrefixes { get; } = ["LD_", "DYLD_", "DOTNET_", "COMPlus_", "OPENSSL_", "SSL_"];
 
     public static IReadOnlyList<string> RefusedNames { get; } = ["SSLKEYLOGFILE"];
 
@@ -42,7 +42,7 @@ internal static class EnvironmentPolicy
     /// <summary>
     /// Returns the names given with <c>--key-env</c>, read the way the constructor reads them: it cannot use the command
     /// line parser, so it accepts the option anywhere before a bare <c>--</c>. The constructor moves the values of these
-    /// variables out of the environment; <see cref="Linux.EnvironBlock"/> reads them.
+    /// variables out of the environment; <see cref="EnvironBlock"/> reads them.
     /// </summary>
     /// <param name="arguments">The command line without the program name.</param>
     public static IReadOnlyList<string> KeyVariablesNamedBy(IReadOnlyList<string> arguments)
