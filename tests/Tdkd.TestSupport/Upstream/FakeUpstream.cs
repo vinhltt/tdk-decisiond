@@ -1,11 +1,13 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Extensions.Logging;
 
 namespace Tdkd.TestSupport.Upstream;
@@ -46,7 +48,9 @@ public sealed class FakeUpstream : IAsyncDisposable
     public Func<RecordedRequest, FakeResponse> Respond { get; set; } = _ => new FakeResponse(200, "{}");
 
     /// <param name="certificate">Serves TLS with this certificate; plain HTTP when null.</param>
-    public static async Task<FakeUpstream> StartAsync(X509Certificate2? certificate = null)
+    /// <param name="intermediates">Sent together with the certificate.</param>
+    public static async Task<FakeUpstream> StartAsync(
+        X509Certificate2? certificate = null, X509Certificate2Collection? intermediates = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -55,7 +59,12 @@ public sealed class FakeUpstream : IAsyncDisposable
         {
             if (certificate is not null)
             {
-                listen.UseHttps(certificate);
+                // Offline, because the server would otherwise download what is missing in the chain, and send it.
+                var context = SslStreamCertificateContext.Create(certificate, intermediates, offline: true);
+                listen.UseHttps(new TlsHandshakeCallbackOptions
+                {
+                    OnConnection = _ => ValueTask.FromResult(new SslServerAuthenticationOptions { ServerCertificateContext = context }),
+                });
             }
         }));
 

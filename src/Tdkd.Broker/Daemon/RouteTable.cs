@@ -175,6 +175,11 @@ internal sealed class RouteTable
             throw Invalid(id, "names an authentication header that cannot be sent");
         }
 
+        if (binding.Key is not null && endpoint.Origin.KeyProblem is { } problem)
+        {
+            throw Invalid(id, $"cannot use its key. {problem}. Remove the endpoint and add it again to change its address");
+        }
+
         return new UnlockedBinding(
             id, BindingKind.Endpoint, endpoint.Origin, endpoint.Format, endpoint.Auth, binding.Key?.Source,
             Copy(binding.AllowedModels), binding.Budget, endpoint.CaCertificatePem,

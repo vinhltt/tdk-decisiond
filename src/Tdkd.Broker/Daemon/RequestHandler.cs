@@ -105,16 +105,15 @@ internal sealed class RequestHandler(
         ForwardOutcome outcome;
         try
         {
-            // A request ends with its client and with the keys.
-            using var ended = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, keyUse.Ended);
-            outcome = await forwarder.ForwardAsync(call, context.Request.Body, context.Request.ContentLength, ended.Token);
+            outcome = await forwarder.ForwardAsync(
+                call, context.Request.Body, context.Request.ContentLength, context.RequestAborted, keyUse.Ended);
         }
         finally
         {
             keyUse.End();
         }
 
-        if (outcome.ClientGone)
+        if (outcome.ClientGone || outcome.KeysWiped)
         {
             context.Abort();
         }

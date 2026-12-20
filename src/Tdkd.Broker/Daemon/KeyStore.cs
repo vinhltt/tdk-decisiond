@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace Tdkd.Broker.Daemon;
 
 /// <summary>The authentication headers of the unlocked bindings. Nothing reads a key back out of it.</summary>
@@ -46,8 +48,8 @@ internal sealed class KeyStore : IDisposable
     }
 
     /// <summary>
-    /// True when <paramref name="body"/> contains the binding's key, as it is or escaped inside a JSON text, and also when the
-    /// key was wiped in the meantime and nobody can tell.
+    /// True when <paramref name="body"/> contains the binding's key, as it is or written with the escapes of JSON, and also when
+    /// nobody can tell, because the key was wiped in the meantime or the escapes have too many levels.
     /// </summary>
     public bool MayBeIn(BudgetKey binding, ReadOnlySpan<byte> body)
     {
@@ -61,7 +63,7 @@ internal sealed class KeyStore : IDisposable
         }
 
         // Not under the gate, so that searching a large body does not hold up other requests or the lock command.
-        return header.MayBeIn(body) || BodyInspector.AnyEscapedText(body, header.MayBeIn);
+        return header.MayBeIn(body) || JsonEscapes.AnyReading(body, ArrayPool<byte>.Shared, header.MayBeIn);
     }
 
     /// <summary>Overwrites every key with zeros. Requests that are sent afterwards carry no key.</summary>

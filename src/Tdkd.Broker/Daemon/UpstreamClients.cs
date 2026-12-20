@@ -59,12 +59,14 @@ internal sealed class UpstreamClients : IDisposable
 
         if (binding.Origin.Uri.Scheme == Uri.UriSchemeHttps)
         {
-            // Revocation is not checked: fetching a revocation list would be a second, unpinned connection made by the
-            // process that holds the keys.
+            // Nothing is fetched to check a certificate, neither a revocation list nor a missing intermediate certificate. The
+            // certificate itself names the address for that, so any server, or anyone on the way to it, could make the process
+            // that holds the keys connect to an address of their choice.
             var policy = new X509ChainPolicy
             {
                 TrustMode = X509ChainTrustMode.CustomRootTrust,
                 RevocationMode = X509RevocationMode.NoCheck,
+                DisableCertificateDownloads = true,
             };
             policy.CustomTrustStore.AddRange(
                 binding.CaCertificatePem is null ? systemRoots.Value : ReadAuthority(binding));

@@ -119,7 +119,7 @@ internal static unsafe class WindowsServiceHost
         const uint stopAndShutdown = 0x1 | 0x4; // SERVICE_ACCEPT_STOP, SERVICE_ACCEPT_SHUTDOWN
         const uint ownExitCode = 1066; // ERROR_SERVICE_SPECIFIC_ERROR
         const uint timeToStart = 30_000;
-        const uint timeToStop = 15_000; // Requests that are running get a few seconds to end.
+        const uint timeToStop = 15_000; // Running requests are canceled with the keys, and stopping has a limit far below this.
         lock (Gate)
         {
             // The service manager forgets the handle when the service has stopped, and using it again can crash the process.

@@ -20,6 +20,15 @@ public sealed record UpstreamOrigin
 
     public bool IsLoopback { get; }
 
+    /// <summary>
+    /// Why no key may go to this origin, worded for the person who declared it, or null when one may. With https, the
+    /// certificate proves who answers. Over plain http nothing does, so the address must at least be fixed: a name is looked up
+    /// each time, and what it leads to can be another program than the one that was meant, or another machine.
+    /// </summary>
+    public string? KeyProblem => Uri.Scheme == Uri.UriSchemeHttp && Uri.HostNameType == UriHostNameType.Dns
+        ? $"A key goes over plain http only to an address written as a number. Use {WithHost("127.0.0.1")} or {WithHost("[::1]")}"
+        : null;
+
     /// <summary>Parses a built-in origin, which is known to be valid.</summary>
     public static UpstreamOrigin Parse(string text) =>
         TryParse(text, out var origin, out var problem) ? origin : throw new FormatException(problem);
@@ -60,6 +69,8 @@ public sealed record UpstreamOrigin
         problem = null;
         return true;
     }
+
+    private string WithHost(string host) => new UriBuilder(Uri) { Host = host }.Uri.GetLeftPart(UriPartial.Authority);
 
     /// <summary>The origin without a trailing slash, for example <c>https://host:8443</c>.</summary>
     public override string ToString() => Uri.GetLeftPart(UriPartial.Authority);

@@ -9,6 +9,7 @@ namespace Tdkd.Broker.Tests.Commands;
 public sealed class EndpointCommandTests : IDisposable
 {
     private const string Origin = "https://gateway.sample.example:8443";
+    private const string HttpQuestion = "Use the key over http all the same? [y/N]";
 
     private readonly CommandWorld _world = new();
 
@@ -117,6 +118,62 @@ public sealed class EndpointCommandTests : IDisposable
         Assert.Equal(ExitCodes.Success, result.ExitCode);
         Assert.Contains("without a key", result.Output);
         Assert.EndsWith("systemone  no", list.Output.Trim());
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:8080")]
+    [InlineData("http://[::1]:8080")]
+    public async Task A_key_goes_over_http_only_after_a_warning_and_a_yes(string origin)
+    {
+        _world.WithProfile();
+        var key = _world.NewSecret();
+
+        foreach (var answer in new[] { "", "n" })
+        {
+            var declined = await AddAsync(
+                "sample-local", _world.UserWithPassphrase.Types("Enter for none", key).Answers(HttpQuestion, answer), origin);
+
+            Assert.Equal((ExitCodes.InvalidUsage, ""), (declined.ExitCode, declined.Output));
+            Assert.Empty(_world.Read(payload => payload.Profiles[0].Bindings));
+        }
+
+        var added = await AddAsync(
+            "sample-local", _world.UserWithPassphrase.Types("Enter for none", key).Answers(HttpQuestion, "y"), origin);
+
+        Assert.Equal((ExitCodes.Success, ""), (added.ExitCode, added.Error));
+        Assert.Contains($"the program that answers at {origin} gets the key", added.User.Prose);
+        Assert.Contains("another account", added.User.Prose);
+        Assert.Contains("The broker service has the same limit", added.User.Prose);
+        Assert.Contains("has to prove itself", added.User.Prose);
+        Assert.Contains("--ca-file", added.User.Prose);
+        Assert.True(_world.Read(payload => ((StoredKey)payload.Profiles[0].Bindings[0].Key!).Matches(key.Bytes)));
+    }
+
+    [Fact]
+    public async Task A_key_for_an_http_address_that_is_a_name_is_refused_with_the_right_spelling()
+    {
+        _world.WithProfile();
+
+        var result = await AddAsync(
+            "sample-local", _world.UserWithPassphrase.Types("Enter for none", _world.NewSecret()), origin: "http://localhost:8080");
+
+        Assert.Equal((ExitCodes.InvalidUsage, ""), (result.ExitCode, result.Output));
+        Assert.Contains("http://127.0.0.1:8080 or http://[::1]:8080", result.Error);
+        Assert.Empty(_world.Read(payload => payload.Profiles[0].Bindings));
+    }
+
+    [Theory]
+    [InlineData("http://localhost:8080", "")]
+    [InlineData("https://localhost:8443", "sk-sample-0123456789")]
+    public async Task A_name_for_this_machine_is_fine_without_a_key_or_with_tls(string origin, string key)
+    {
+        _world.WithProfile();
+
+        var result = await AddAsync(
+            "sample-local", _world.UserWithPassphrase.Types("Enter for none", () => key), origin: origin);
+
+        Assert.Equal((ExitCodes.Success, ""), (result.ExitCode, result.Error));
+        Assert.Equal(key.Length > 0, _world.Read(payload => payload.Profiles[0].Bindings[0].Key is not null));
     }
 
     [Fact]

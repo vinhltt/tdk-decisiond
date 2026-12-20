@@ -55,7 +55,8 @@ internal static class EndpointAddCommand
             "Declare an endpoint and bind a key to it; the key is typed at a prompt",
             $"""
             Use this for a gateway or a server of your own. The vault ties the key to the origin, so requests with this
-            key can go nowhere else. Plain http is accepted only for 127.0.0.1, ::1 and localhost.
+            key can go nowhere else. Plain http is accepted only for this machine: with a key for 127.0.0.1 and [::1],
+            without one also for localhost. Whatever program answers there gets the key, so you are asked first.
 
             A name has {EntryName.Rule}.
 
@@ -218,7 +219,11 @@ internal static class EndpointAddCommand
             $"Key for {name}, sent only to {endpoint.Origin} (not shown while you type; Enter for none): ", optional: true);
         try
         {
-            binding.Key = typed is null ? null : StoredKeys.Create(typed);
+            if (typed is not null)
+            {
+                vault.Terminal.RequireConsentToSendKey(endpoint.Origin);
+                binding.Key = StoredKeys.Create(typed);
+            }
         }
         finally
         {

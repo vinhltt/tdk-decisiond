@@ -20,6 +20,26 @@ public class UpstreamOriginTests
     }
 
     [Theory]
+    [InlineData("http://localhost:8080", "http://127.0.0.1:8080 or http://[::1]:8080")]
+    [InlineData("http://LocalHost", "http://127.0.0.1 or http://[::1]")]
+    public void A_key_may_not_go_over_http_to_a_name(string text, string spelling)
+    {
+        Assert.EndsWith(spelling, UpstreamOrigin.Parse(text).KeyProblem);
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:8080")]
+    [InlineData("http://127.1:8080")]
+    [InlineData("http://[::1]:8080")]
+    [InlineData("http://[0:0:0:0:0:0:0:1]:8080")]
+    [InlineData("https://localhost:8443")]
+    [InlineData("https://gateway.sample.example")]
+    public void A_key_may_go_over_tls_and_to_a_numeric_loopback_address(string text)
+    {
+        Assert.Null(UpstreamOrigin.Parse(text).KeyProblem);
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("gateway.sample.example")]
     [InlineData("http://gateway.sample.example")]
