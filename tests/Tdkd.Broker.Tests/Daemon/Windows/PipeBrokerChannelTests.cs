@@ -5,6 +5,7 @@ using System.Security.Principal;
 using Tdkd.Broker.Daemon;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Protocol;
+using Tdkd.TestSupport;
 using Tdkd.TestSupport.Sockets;
 using Tdkd.TestSupport.Upstream;
 
@@ -212,13 +213,13 @@ public sealed class PipeBrokerChannelTests : IAsyncDisposable
         {
             var broker = await UnlockAsync();
             using var done = new CancellationTokenSource();
-            var visitors = Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
+            var visitors = Enumerable.Range(0, 3).Select(_ => OwnThread.RunAsync(() =>
             {
                 while (!done.IsCancellationRequested)
                 {
                     BrokerPipe.TryOpen(_world.Address, out var _)?.Dispose();
                 }
-            }, Cancellation)).ToArray();
+            })).ToArray();
 
             broker.Daemon.RequestStop("test");
             await broker.Run;
