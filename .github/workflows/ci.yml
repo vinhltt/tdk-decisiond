@@ -1,14 +1,51 @@
 name: ci
 
+# Everything here uses fake keys and fake upstreams. No job reads a secret, because the code of a pull request runs here.
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      job:
+        description: Test this commit, or the release that is already published
+        type: choice
+        options: [all, post-release-smoke]
+        default: all
 
 permissions:
   contents: read
 
+concurrency:
+  # A new commit in a pull request replaces the run of the old one; every commit on main is tested.
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
-  trial:
-    runs-on: windows-2025
+  platform:
+    if: inputs.job != 'post-release-smoke'
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix: &platforms
+        include:
+          - { platform: linux-x64, runner: ubuntu-24.04 }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
+          - { platform: osx-arm64, runner: macos-26 }
+          - { platform: osx-x64, runner: macos-26-intel }
+          - { platform: win-x64, runner: windows-2025 }
+    uses: ./.github/workflows/ci-platform.yml
+    with:
+      platform: ${{ matrix.platform }}
+      runner: ${{ matrix.runner }}
+
+  post-release-smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.job == 'post-release-smoke'
+    name: post-release-smoke (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix: *platforms
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     defaults:
       run:
@@ -20,10 +57,10 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - name: Broker tests
-        run: >-
-          dotnet test tests/Tdkd.Broker.Tests --filter "FullyQualifiedName~.Daemon.|FullyQualifiedName~.Commands."
-          --logger 'console;verbosity=normal' --blame-hang-timeout 5m --blame-hang-dump-type none
-      - name: Vault tests
-        if: '!cancelled()'
-        run: dotnet test tests/Tdkd.Vault.Tests --filter "FullyQualifiedName~WriteFailure"
+      - name: Install and update from the published release
+        if: runner.os != 'Windows'
+        run: eng/ci/post-release-smoke.sh
+      - name: Install and update from the published release
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: eng/ci/post-release-smoke.ps1
