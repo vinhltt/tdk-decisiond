@@ -53,9 +53,13 @@ internal static class LockCommand
                     + $"runs, it cannot be reached this way. {RunningBroker.HowToEnd}");
 
             default:
-                return await RunningBroker.StopAsync(channel, timeout)
-                    ? (ExitCodes.Success, "Locked: the keys are wiped and the broker has stopped.")
-                    : (ExitCodes.InternalError, $"The broker did not stop when asked. {RunningBroker.HowToEnd}");
+                return await RunningBroker.StopAsync(channel, timeout) switch
+                {
+                    StopOutcome.Stopped => (ExitCodes.Success, "Locked: the keys are wiped and the broker has stopped."),
+                    StopOutcome.Unconfirmed => (ExitCodes.Success,
+                        $"No broker answers at {address} any more, but it did not confirm that its keys are wiped."),
+                    _ => (ExitCodes.InternalError, $"The broker did not stop when asked. {RunningBroker.HowToEnd}"),
+                };
         }
     }
 }

@@ -45,6 +45,18 @@ public sealed class LockCommandTests : IAsyncDisposable
         await AssertNobodyAnswersAsync();
     }
 
+    /// <summary>It is no failure, but nobody knows whether the keys were wiped, so the user must not read that they were.</summary>
+    [Fact]
+    public async Task A_broker_that_is_gone_without_an_answer_has_confirmed_nothing()
+    {
+        using var broker = _world.OccupyUntilLock();
+
+        var (exitCode, output, error) = await RunAsync();
+
+        Assert.Equal((ExitCodes.Success, ""), (exitCode, error));
+        Assert.Equal($"No broker answers at {_world.Address} any more, but it did not confirm that its keys are wiped.", output);
+    }
+
     [Fact]
     public async Task A_missing_folder_is_no_failure()
     {

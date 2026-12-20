@@ -75,6 +75,17 @@ public sealed class UpdateFlowTests : IDisposable
         Assert.Equal(1, vault.TimesOpened);
     }
 
+    [Fact]
+    public async Task A_broker_that_is_gone_without_an_answer_is_not_said_to_have_wiped_its_keys()
+    {
+        await using var world = new BrokerWorld();
+        using var broker = world.OccupyUntilLock();
+
+        Assert.Equal(ExitCodes.Success, await RunAsync(adjust: environment => environment with { User = world.User }));
+
+        Assert.Contains("it did not confirm that its keys are wiped. Run 'tdkd-broker unlock'", _terminal.Shown[^1]);
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]

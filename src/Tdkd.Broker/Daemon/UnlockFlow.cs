@@ -393,7 +393,7 @@ internal static class UnlockFlow
                         + "listed above stay unlocked.");
                 }
 
-                var stopped = await RunningBroker.StopAsync(channel, timeout);
+                var stopped = await RunningBroker.StopAsync(channel, timeout) != StopOutcome.GoesOn;
                 if (!stopped && !channel.CanReplaceListener)
                 {
                     throw new UnlockRefusedException(

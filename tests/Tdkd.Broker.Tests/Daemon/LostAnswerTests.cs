@@ -39,21 +39,23 @@ public sealed class LostAnswerTests : IAsyncDisposable
             return await HearAsync(connection, buffer);
         });
 
-        Assert.True(await RunningBroker.StopAsync(channel, Patience), "The broker has stopped, but is said to go on");
+        Assert.Equal(StopOutcome.Stopped, await RunningBroker.StopAsync(channel, Patience));
 
         Assert.False(_world.IsAddressTaken);
     }
 
+    /// <summary>A free address shows that the broker has stopped only where nobody else can free it.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_broker_whose_answer_to_the_lock_is_lost_has_stopped(bool breaks)
+    [InlineData(false, false, StopOutcome.Stopped)]
+    [InlineData(true, false, StopOutcome.Stopped)]
+    [InlineData(false, true, StopOutcome.Unconfirmed)]
+    public async Task The_address_decides_when_the_answer_to_the_lock_is_lost(bool breaks, bool canReplaceListener, object expected)
     {
         var broker = await UnlockAsync();
+        var channel = new TestChannel(Address, Lock, LoseAnswer(breaks)) { CanReplaceListener = canReplaceListener };
 
-        var stopped = await RunningBroker.StopAsync(new TestChannel(Address, Lock, LoseAnswer(breaks)), Patience);
+        Assert.Equal(expected, await RunningBroker.StopAsync(channel, Patience));
 
-        Assert.True(stopped, "The broker has stopped, but is said to go on");
         Assert.False(_world.IsAddressTaken);
         Assert.Equal(ExitCodes.Success, await broker.Run.WaitAsync(Patience, Cancellation));
         Assert.Equal("lock", _world.AuditEntries[^1].GetProperty("error").GetString());
@@ -77,12 +79,24 @@ public sealed class LostAnswerTests : IAsyncDisposable
     public async Task A_lost_answer_does_not_show_that_a_broker_has_stopped()
     {
         using var goesOn = _world.Occupy(_ => Answer("204 No Content"));
+        var channel = new TestChannel(Address, Lock, LoseAnswer());
 
-        var stopped = await RunningBroker.StopAsync(
-            new TestChannel(Address, Lock, LoseAnswer()), TimeSpan.FromMilliseconds(200));
+        Assert.Equal(StopOutcome.GoesOn, await RunningBroker.StopAsync(channel, TimeSpan.FromMilliseconds(200)));
 
-        Assert.False(stopped, "The broker goes on, but is said to have stopped");
         Assert.Contains(Lock, goesOn.ReceivedText);
+    }
+
+    /// <summary>It still has its keys, and ends only when it notices that nobody can reach it.</summary>
+    [Fact]
+    public async Task A_broker_that_has_lost_its_socket_is_not_said_to_have_stopped()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "A pipe stays with the program that created it, so it cannot get lost");
+        var broker = await UnlockAsync();
+        File.Delete(_world.Address);
+
+        Assert.Equal(StopOutcome.Unconfirmed, await RunningBroker.StopAsync(Address, Patience));
+
+        Assert.False(broker.Run.IsCompleted);
     }
 
     [Theory]
@@ -93,9 +107,9 @@ public sealed class LostAnswerTests : IAsyncDisposable
         using var service = _world.Occupy(
             _ => refuses ? Answer("403 Forbidden", $"{BrokerProtocol.ErrorHeader}: {BrokerErrorCodes.LockNotAllowed}") : null);
 
-        var stopped = await RunningBroker.StopAsync(Address, refuses ? Patience : TimeSpan.FromMilliseconds(500));
+        var outcome = await RunningBroker.StopAsync(Address, refuses ? Patience : TimeSpan.FromMilliseconds(500));
 
-        Assert.False(stopped, "The broker goes on, but is said to have stopped");
+        Assert.Equal(StopOutcome.GoesOn, outcome);
         Assert.Equal(1, service.Connections);
     }
 
@@ -151,12 +165,12 @@ public sealed class LostAnswerTests : IAsyncDisposable
         return breaks ? throw new IOException("The connection is broken") : 0;
     };
 
-    /// <summary>The address of a broker that cannot be taken away from it, as on Windows.</summary>
+    /// <summary>The address of a broker, which by default cannot be taken away from it, as on Windows.</summary>
     /// <param name="request">How the request starts whose answer is read by <paramref name="read"/>.</param>
     private sealed class TestChannel(
         IBrokerChannel address, string request, Func<Stream, Memory<byte>, ValueTask<int>> read) : IBrokerChannel
     {
-        public bool CanReplaceListener => false;
+        public bool CanReplaceListener { get; init; }
 
         public async ValueTask<Stream?> ConnectAsync(CancellationToken cancellationToken) =>
             await address.ConnectAsync(cancellationToken) is { } connection

@@ -366,15 +366,27 @@ internal static class UpdateFlow
     private static async Task<int> StopOwnBrokerAsync(UpdateEnvironment environment, IUserTerminal terminal)
     {
         var channel = BrokerChannel.ForUser(environment.User);
-        switch ((await RunningBroker.FindAsync(channel, environment.StopTimeout)).Kind)
+        var listener = await RunningBroker.FindAsync(channel, environment.StopTimeout);
+        if (listener.Kind == ListenerKind.None)
         {
-            case ListenerKind.None:
-                terminal.WriteLine("No broker of yours was running. Run 'tdkd-broker unlock' when you need it.");
-                return ExitCodes.Success;
+            terminal.WriteLine("No broker of yours was running. Run 'tdkd-broker unlock' when you need it.");
+            return ExitCodes.Success;
+        }
 
-            case ListenerKind.Broker when await RunningBroker.StopAsync(channel, environment.StopTimeout):
+        var outcome = listener.Kind == ListenerKind.Broker
+            ? await RunningBroker.StopAsync(channel, environment.StopTimeout)
+            : StopOutcome.GoesOn;
+        switch (outcome)
+        {
+            case StopOutcome.Stopped:
                 terminal.WriteLine(
                     "The running broker was stopped and its keys are wiped. Run 'tdkd-broker unlock' to start the new version.");
+                return ExitCodes.Success;
+
+            case StopOutcome.Unconfirmed:
+                terminal.WriteLine(
+                    "The running broker does not answer any more, but it did not confirm that its keys are wiped. Run "
+                    + "'tdkd-broker unlock' to start the new version.");
                 return ExitCodes.Success;
 
             default:

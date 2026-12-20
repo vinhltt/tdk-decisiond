@@ -207,6 +207,27 @@ internal sealed class BrokerWorld : IAsyncDisposable
         return RecordingListener.Start(Address, answer);
     }
 
+    /// <summary>
+    /// Puts something at the address that reports its status like a broker and is gone as soon as it is asked to lock. It closes
+    /// the connection without an answer, as a broker does whose process ends at that moment.
+    /// </summary>
+    public RecordingListener OccupyUntilLock()
+    {
+        RecordingListener? listener = null;
+        return listener = Occupy(request =>
+        {
+            if (request.StartsWith("GET ", StringComparison.Ordinal))
+            {
+                return RecordingListener.Response(
+                    "200 OK", """{"version":"1.2.3","protection":"L1","profiles":[]}""",
+                    $"{BrokerProtocol.VersionHeader}: {BrokerProtocol.Version}");
+            }
+
+            listener!.Dispose();
+            throw new IOException("Gone");
+        });
+    }
+
     public string AuditFile => System.IO.Path.Combine(TdkdPaths.For(User).StateDirectory, FileAuditLog.FileName);
 
     public string AuditText => File.Exists(AuditFile) ? SharedFile.ReadAllText(AuditFile) : "";

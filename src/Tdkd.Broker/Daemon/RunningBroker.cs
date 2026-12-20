@@ -29,6 +29,22 @@ internal sealed record Listener(ListenerKind Kind, BrokerStatus? Status = null, 
     public static Listener Stranger { get; } = new(ListenerKind.Stranger);
 }
 
+/// <summary>What became of a broker that was asked to wipe its keys and stop.</summary>
+internal enum StopOutcome
+{
+    /// <summary>Its keys are wiped, and nothing listens at its address any more.</summary>
+    Stopped,
+
+    /// <summary>
+    /// Nothing listens at its address any more, and nobody can tell why. It may have stopped, or it has lost the file of its
+    /// socket and goes on until it notices.
+    /// </summary>
+    Unconfirmed,
+
+    /// <summary>It refused, gave no answer in time, or keeps its address.</summary>
+    GoesOn,
+}
+
 /// <summary>
 /// Talks to whatever listens at the address of the broker, with the two calls any local process may make. Neither carries a
 /// secret, so a program that took over the address learns nothing from being asked.
@@ -89,17 +105,18 @@ internal static class RunningBroker
         }
     }
 
-    /// <summary>
-    /// Asks the broker to wipe its keys and stop, and waits until nothing listens at its address any more. Returns false when
-    /// it refuses or takes too long.
-    /// </summary>
+    /// <summary>Asks the broker to wipe its keys and stop, and waits until nothing listens at its address any more.</summary>
     /// <remarks>
     /// The broker can stop without the caller hearing that it will: a pipe of Windows drops what its client has not read yet
-    /// when the server closes it. So a lost answer means neither yes nor no, and the address decides. A broker gives it up only
-    /// after its keys are wiped and no request uses one any more.
+    /// when the server closes it. So a lost answer means neither yes nor no, and the address decides. A broker that stops gives
+    /// it up only after its keys are wiped and no request uses one any more. Where nothing but its end can free the address, a
+    /// free one is therefore as good as the answer.
     /// </remarks>
-    public static async Task<bool> StopAsync(IBrokerChannel channel, TimeSpan timeout) =>
-        await AskToStopAsync(channel, timeout) && await WaitUntilFreeAsync(channel, timeout);
+    public static async Task<StopOutcome> StopAsync(IBrokerChannel channel, TimeSpan timeout)
+    {
+        var outcome = await AskToStopAsync(channel, timeout);
+        return outcome != StopOutcome.GoesOn && await WaitUntilFreeAsync(channel, timeout) ? outcome : StopOutcome.GoesOn;
+    }
 
     private static async Task<Listener> AskForStatusAsync(HttpClient client, CancellationToken cancellationToken)
     {
@@ -115,8 +132,8 @@ internal static class RunningBroker
         return status is not null && IsComplete(status) ? new Listener(ListenerKind.Broker, status) : Listener.Stranger;
     }
 
-    /// <summary>Returns false when the broker refuses, or does not answer in time. It goes on then, as far as anybody can tell.</summary>
-    private static async Task<bool> AskToStopAsync(IBrokerChannel channel, TimeSpan timeout)
+    /// <returns>What becomes of the broker, provided that its address gets free.</returns>
+    private static async Task<StopOutcome> AskToStopAsync(IBrokerChannel channel, TimeSpan timeout)
     {
         var nobodyListens = false;
         using var client = CreateClient(channel, timeout, () => nobodyListens = true);
@@ -124,15 +141,21 @@ internal static class RunningBroker
         {
             using var request = CreateRequest(HttpMethod.Post, BrokerProtocol.LockPath);
             using var response = await client.SendAsync(request);
-            return response.StatusCode == HttpStatusCode.NoContent && SpeaksThisProtocol(response);
+            return response.StatusCode == HttpStatusCode.NoContent && SpeaksThisProtocol(response)
+                ? StopOutcome.Stopped
+                : StopOutcome.GoesOn;
         }
         catch (OperationCanceledException)
         {
-            return false;
+            return StopOutcome.GoesOn;
         }
-        catch (HttpRequestException exception)
+        catch (HttpRequestException exception) when (nobodyListens || IsLostAnswer(exception))
         {
-            return nobodyListens || IsLostAnswer(exception);
+            return channel.CanReplaceListener ? StopOutcome.Unconfirmed : StopOutcome.Stopped;
+        }
+        catch (HttpRequestException)
+        {
+            return StopOutcome.GoesOn;
         }
     }
 
