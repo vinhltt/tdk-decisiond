@@ -119,7 +119,11 @@ internal static unsafe class WindowsServiceHost
         const uint stopAndShutdown = 0x1 | 0x4; // SERVICE_ACCEPT_STOP, SERVICE_ACCEPT_SHUTDOWN
         const uint ownExitCode = 1066; // ERROR_SERVICE_SPECIFIC_ERROR
         const uint timeToStart = 30_000;
-        const uint timeToStop = 15_000; // Running requests are canceled with the keys, and stopping has a limit far below this.
+
+        // An estimate for the service manager, which may take the service for hung after it. Stopping cancels every request at
+        // once, and the broker waits BrokerDaemon.DrainTime at most for one that does not end and for the server to close. The
+        // rest is a reserve for a slow machine.
+        const uint timeToStop = 15_000;
         lock (Gate)
         {
             // The service manager forgets the handle when the service has stopped, and using it again can crash the process.
