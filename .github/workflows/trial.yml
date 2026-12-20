@@ -1,6 +1,7 @@
 name: trial
 
-# Temporary: only the tests of the parts that change on this branch, on the systems that cannot be tested locally.
+# Temporary: finds out why one test of the Windows pipe got no answer in time. It runs that class alone, next to the tests that ran
+# beside it, and next to the same tests of main.
 on:
   push:
     branches: [fix/upstream-and-budget]
@@ -13,42 +14,49 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  trial:
-    name: ${{ matrix.platform }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { platform: win-x64, runner: windows-2025 }
-          - { platform: osx-arm64, runner: macos-26 }
-    runs-on: ${{ matrix.runner }}
+  pipe:
+    runs-on: windows-2025
     timeout-minutes: 45
     defaults:
       run:
         shell: bash
+    env:
+      alone: "FullyQualifiedName~PipeBrokerChannelTests"
+      beside: "FullyQualifiedName~PipeBrokerChannelTests|FullyQualifiedName~AppendOnlyFileTests|FullyQualifiedName~ProfileCommandTests|FullyQualifiedName~RollbackTests"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: a15933d2fc36081104e2f7dc07d9eeb9848b105d
+          path: base
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - name: Build
+      - name: Build both
         run: |
-          dotnet restore tdk-decisiond.slnx --locked-mode
-          dotnet build tdk-decisiond.slnx --no-restore -warnaserror
-      - name: Unit tests
-        run: |
-          left_out="FullyQualifiedName!~TokenLimitTests.A_lock_ends"
-          for project in Tdkd.Contracts.Tests Tdkd.Client.Tests Tdkd.Broker.Tests; do
-            dotnet test "tests/$project" --no-build --logger 'console;verbosity=normal' \
-              --filter "(FullyQualifiedName~.Upstream.|FullyQualifiedName~.Providers.|FullyQualifiedName~.Daemon.|FullyQualifiedName~.Commands.)&$left_out" \
-              --blame-hang-timeout 5m --blame-hang-dump-type none
+          mv base ../base
+          dotnet build tests/Tdkd.Broker.Tests
+          (cd ../base && dotnet build tests/Tdkd.Broker.Tests)
+          cat > "$RUNNER_TEMP/repeat.sh" <<'EOF'
+          failed=0
+          for round in 1 2 3 4 5 6; do
+            echo "== $1, round $round"
+            dotnet test tests/Tdkd.Broker.Tests --no-build --filter "$2" --logger 'console;verbosity=normal' \
+              --blame-hang-timeout 5m --blame-hang-dump-type none > log.txt 2>&1 || failed=$((failed + 1))
+            grep -E -A4 '^ *Failed |Nothing_listens|Processes_that_write|^Total tests| Total time' log.txt || true
           done
-      - name: End-to-end tests
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
-        run: |
-          eng/ci/publish.sh "${{ matrix.platform }}"
-          TDKD_BIN_DIR="artifacts/${{ matrix.platform }}" dotnet test tests/Tdkd.E2E.Tests --logger 'console;verbosity=normal' \
-            --filter "FullyQualifiedName~.Routes.|FullyQualifiedName~.Budget.|FullyQualifiedName~.CustomEndpoint." \
-            --blame-hang-timeout 5m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true
+          echo "== $1: $failed of 6 rounds failed"
+          exit "$((failed > 0))"
+          EOF
+      - name: This branch, alone
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/repeat.sh" "branch alone" "$alone"
+      - name: This branch, beside the others
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/repeat.sh" "branch beside" "$beside"
+      - name: Main, beside the others
+        if: ${{ !cancelled() }}
+        run: cd ../base && bash "$RUNNER_TEMP/repeat.sh" "main beside" "$beside"
