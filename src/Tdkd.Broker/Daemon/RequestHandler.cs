@@ -28,7 +28,7 @@ internal sealed class RequestHandler(
         [BrokerErrorCodes.RequestTooLarge] = "The request body is larger than the broker forwards",
         [BrokerErrorCodes.ProtocolMismatch] = "The client and the broker speak different protocol versions",
         [BrokerErrorCodes.ProfileNotFound] = "The vault has no such profile",
-        [BrokerErrorCodes.ProfileNotUnlocked] = "The profile is not unlocked; the user has to run tdkd-broker unlock",
+        [BrokerErrorCodes.ProfileNotUnlocked] = "The profile is not unlocked",
         [BrokerErrorCodes.BindingNotFound] = "The profile has no such provider or endpoint",
         [BrokerErrorCodes.RouteNotAllowed] = "This method and path are not on the list of allowed routes",
         [BrokerErrorCodes.ModelNotAllowed] = "The profile does not allow this model",

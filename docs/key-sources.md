@@ -1,12 +1,12 @@
 # Key sources
 
-For each key you choose where the broker gets it. Use the vault unless you already keep your keys in a secret manager.
+For each key you choose where the broker gets it. **Keep it in the vault, if nothing speaks against it.** That is the recommended choice, also when you already have a secret manager, because the other two sources put the key outside the broker for a moment at every unlock. [The threat model](threat-model.md#key-sources) says what that means.
 
 | Source | What the vault keeps | Choose it when |
 |---|---|---|
-| `local-vault`, the default | The key, encrypted | You have no secret manager, or you want the strongest protection |
-| `env` | The name of a variable | Your secret manager starts programs with a key in a variable |
-| `exec` | Path, checksum and arguments of a program | Your secret manager has a command that prints a key |
+| `local-vault`, the default | The key, encrypted | Always, unless the key has to stay in a secret manager |
+| `env` | The name of a variable | The key has to stay in a secret manager that can print it or put it into a variable |
+| `exec` | Path, checksum and arguments of a program | The broker should fetch the key itself, with a compiled program that prints it |
 
 `env` works on Linux and macOS, `exec` works only on Linux, and neither works in the vault of the [broker service](provision-l2.md). On macOS, `key add` refuses `exec`, because another program of yours could replace the helper between the check and the start. On Windows, `key add` refuses both, because there any program of yours can read what a variable or a helper program holds. Keep the key in the vault instead.
 
@@ -28,13 +28,23 @@ You paste the key once. From then on it exists only in the encrypted vault and, 
    tdkd-broker key add --profile sample-dev --provider openai --source env --key-env SAMPLE_OPENAI_KEY
    ```
 
-2. At each unlock, let your secret manager set the variable for this one program, and name the variable:
+2. At each unlock, put the key into the variable for this one command, and name the variable. This example reads the key from the password manager `pass`:
 
    ```sh
-   ak secrets run --env SAMPLE_OPENAI_KEY=sample-openai -- tdkd-broker unlock --key-env SAMPLE_OPENAI_KEY
+   (SAMPLE_OPENAI_KEY="$(pass show sample/openai)" tdkd-broker unlock --key-env SAMPLE_OPENAI_KEY)
    ```
 
-   This example uses AgentKit, where `sample-openai` is the name of the stored secret. AgentKit asks you to approve the release of the secret to this program first. Another manager that starts a program with a variable works in the same way.
+   Every secret manager with a command that prints the key works in the same way, in Bash and Zsh. The command has to print only the key. When the entry holds more lines, take the first one with `$(pass show sample/openai | head -n 1)`.
+
+   The key is neither in the command line of a program nor in the history of your shell, because both hold only the command that fetches it. Keep the parentheses: without them, Bash still had the key in its memory afterwards.
+
+   **Close the secret manager after the unlock.** While it is open, every program of yours can get the key from it, agents included. GnuPG, for example, remembers the passphrase for a while, and `pass` then printed the key to another program without asking. This makes it forget:
+
+   ```sh
+   gpgconf --kill gpg-agent
+   ```
+
+   A secret manager that starts a program with the key in a variable works too. The program must still have your terminal, because `unlock` asks for the passphrase there.
 
 3. Check that the client finds the broker:
 
@@ -46,7 +56,7 @@ You paste the key once. From then on it exists only in the encrypted vault and, 
 
    If `tdkd` says that the broker is locked, or does not list the new key, although unlock worked, the variable names another folder in your terminal. Run `env -u XDG_RUNTIME_DIR tdkd status` to find out. If that finds the broker, lock it with `env -u XDG_RUNTIME_DIR tdkd-broker lock`, because a plain `tdkd-broker lock` does not reach it. Then remove the variable from your settings, or keep this key in the vault instead.
 
-Without `--key-env`, unlock stops with exit code 64. The option makes you say each time which variables the broker may read; all others are dropped when it starts. Names that control programs, such as `LD_PRELOAD`, `SSL_CERT_FILE` or `HTTPS_PROXY`, are refused.
+Without `--key-env`, unlock stops with exit code 64, and so it does when the secret manager printed no key. The option makes you say each time which variables the broker may read; all others are dropped when it starts. Names that control programs, such as `LD_PRELOAD`, `SSL_CERT_FILE` or `HTTPS_PROXY`, are refused.
 
 The option takes the name of the variable, never the key. Other programs and users of the computer can usually read the command line of a running program, and your shell remembers it. If unlock finds no variable of the given name, it stops with exit code 64 or 65 and does not repeat what you typed. If that was a key, remove it from the history of your shell and replace it at its provider.
 
@@ -72,14 +82,14 @@ The key is readable for other programs of yours for a moment while the broker st
 
 Rules for a helper:
 
-- Give the absolute path of a compiled program. A script that starts with `#!` is refused, and so is a program that other users can change.
+- Give the absolute path of a compiled program. A script that starts with `#!`, such as `pass`, is refused, and so is a program that other users can change.
 - It gets only the variables you name with `--pass-env`. Most helpers need `HOME` to find their settings; `HOME` needs no `--key-env` at unlock.
 - It must print only the key, within 30 seconds. It has no terminal, so it cannot ask you anything, and you do not see its error messages. Try the command yourself first.
 - **After an update of the helper, unlock refuses it** with exit code 64, because its checksum changed. Run the `key add` command again after an update you made yourself. If you did not update it, find out who changed it.
 
 The checksum covers only the main file of the helper. While the helper runs, your other programs can read its memory.
 
-The examples on this page follow the documentation of the secret managers. We tested the broker with other programs in their place, not with the secret managers themselves.
+We ran the example for `pass` with `pass` itself, on Linux. The other examples on this page follow the documentation of the secret managers; there we tested the broker with other programs in their place.
 
 ## Give a token to one command only
 

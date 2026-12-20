@@ -47,7 +47,7 @@ internal sealed class ClientSession : IDisposable
         return broker.Status.Profiles.FirstOrDefault(profile => profile.Name == Selected.Name)
             ?? throw new ClientException(
                 ExitCodes.ProfileNotUnlocked,
-                $"the profile {Selected.Name} (from {Selected.Source}) is not unlocked. {Guidance.UnlockProfile(Selected.Name)}");
+                $"the profile {Selected.Name} (from {Selected.Source}) is {Broker.Guidance.MissingProfile(Selected.Name)}");
     }
 
     /// <summary>Returns the keyless endpoint with this name from <c>config.json</c>, or null.</summary>

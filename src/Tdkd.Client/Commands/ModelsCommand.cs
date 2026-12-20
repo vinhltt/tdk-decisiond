@@ -35,18 +35,18 @@ internal static class ModelsCommand
         using var session = new ClientSession(context, profile);
         var models = provider is not null && session.FindLocalEndpoint(provider) is var (endpoint, _)
             ? new ModelList { Profile = session.Selected?.Name, Providers = [Describe(endpoint)] }
-            : Describe(await session.RequireProfileAsync(cancellationToken), provider);
+            : Describe(await session.RequireProfileAsync(cancellationToken), provider, session.Broker.Guidance);
         parsed.InvocationConfiguration.Output.WriteLine(
             JsonSerializer.Serialize(models, DecisionJsonContext.Default.ModelList));
         return ExitCodes.Success;
     }
 
-    private static ModelList Describe(UnlockedProfile profile, string? provider) => new()
+    private static ModelList Describe(UnlockedProfile profile, string? provider, BrokerGuidance guidance) => new()
     {
         Profile = profile.Name,
         Providers =
         [
-            .. (provider is null ? profile.Bindings : [BindingChoice.Find(profile, provider)])
+            .. (provider is null ? profile.Bindings : [BindingChoice.Find(profile, provider, guidance)])
                 .Select(binding => new ProviderModels
                 {
                     Provider = binding.Name,

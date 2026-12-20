@@ -48,7 +48,7 @@ internal static class StatusCommand
         try
         {
             session = new ClientSession(context, profileOption);
-            WriteProfiles(output, session.Selected, broker?.Status);
+            WriteProfiles(output, context.User.Os, session.Selected, broker);
         }
         catch (ClientException exception)
         {
@@ -113,7 +113,7 @@ internal static class StatusCommand
         }
     }
 
-    private static void WriteProfiles(TextWriter output, SelectedProfile? selected, BrokerStatus? broker)
+    private static void WriteProfiles(TextWriter output, OsFamily os, SelectedProfile? selected, ConnectedBroker? broker)
     {
         if (selected is null)
         {
@@ -122,9 +122,10 @@ internal static class StatusCommand
         }
         else
         {
-            var isMissing = broker is not null && broker.Profiles.All(profile => profile.Name != selected.Name);
-            output.WriteLine($"selected profile: {selected.Name}, from {selected.Source}"
-                + (isMissing ? $"; not unlocked. {Guidance.UnlockProfile(selected.Name)}" : ""));
+            var missing = broker is not null && broker.Status.Profiles.All(profile => profile.Name != selected.Name)
+                ? $"; {new BrokerGuidance(broker.Address.Level, os).MissingProfile(selected.Name)}"
+                : "";
+            output.WriteLine($"selected profile: {selected.Name}, from {selected.Source}{missing}");
         }
 
         if (broker is null)
@@ -132,8 +133,8 @@ internal static class StatusCommand
             return;
         }
 
-        output.WriteLine(broker.Profiles.Count == 0 ? "unlocked profiles: none" : "unlocked profiles:");
-        foreach (var profile in broker.Profiles)
+        output.WriteLine(broker.Status.Profiles.Count == 0 ? "unlocked profiles: none" : "unlocked profiles:");
+        foreach (var profile in broker.Status.Profiles)
         {
             output.WriteLine($"  {SafeText.OneLine(profile.Name)}");
             foreach (var binding in profile.Bindings)

@@ -14,12 +14,8 @@ internal sealed class WindowsServiceManager : IServiceManager
 {
     private readonly ServiceFiles _files = new(ServicePaths.For(OsFamily.Windows));
 
-    /// <summary>
-    /// Where the install script puts the programs for the whole computer. Asked from Windows, because a variable is only what
-    /// the caller says.
-    /// </summary>
-    public static string ProgramFolder { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "tdkd");
+    /// <summary>Where the install script puts the programs for the whole computer.</summary>
+    public static string ProgramFolder { get; } = ServicePaths.ProgramFolderFor(OsFamily.Windows);
 
     /// <summary>The step before the service: whoever has the programs only for one user does not have them where it needs them.</summary>
     public static string InstallPrograms =>

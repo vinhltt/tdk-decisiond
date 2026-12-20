@@ -126,6 +126,33 @@ public class ServiceUseTests
         Assert.Equal(3, upstream.Requests.Count);
     }
 
+    /// <summary>It opens every profile of its vault by itself, so there is nothing that the user could unlock.</summary>
+    [Fact]
+    public async Task The_agent_is_told_what_an_administrator_changes_in_the_service()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
+        await using var cleanup = machine;
+        await machine.SetBudgetAsync("--requests-per-day", 0);
+
+        var overBudget = await machine.AskAsync();
+        var unknownProfile = await machine.RunAsAgentAsync(
+            ServiceMachine.Client, "is", "--question", "Is this a sample?", "--profile", "sample-other");
+
+        Assert.Equal(
+            (ExitCodes.BudgetExhausted, ExitCodes.ProfileNotUnlocked), (overBudget.ExitCode, unknownProfile.ExitCode));
+        Assert.Contains(
+            ServiceMachine.Host.AdministratorCommand(
+                $"budget set --profile {ServiceMachine.Profile} --provider {ServiceMachine.Endpoint} --service"),
+            overBudget.StandardError);
+        Assert.Contains(
+            ServiceMachine.Host.AdministratorCommand("provision --profile sample-other --provider"), unknownProfile.StandardError);
+        Assert.DoesNotContain("unlock", overBudget.StandardError + unknownProfile.StandardError);
+
+        await machine.SetBudgetAsync("--requests-per-day", 1);
+        Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
+    }
+
     /// <summary>The request was sent, so it stays in the used budget, with the tokens that it probably cost.</summary>
     [Theory]
     [InlineData("--requests-per-day")]
