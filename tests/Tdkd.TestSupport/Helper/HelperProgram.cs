@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Tdkd.Broker.Terminal;
@@ -27,6 +28,7 @@ internal static class HelperProgram
     public const string ProbeProcess = "probe-process";
     public const string ProbeWithoutDebugRight = "probe-without-debug-right";
     public const string SendRequest = "send-request";
+    public const string UseFiles = "use-files";
 
     /// <summary>The assembly of this program next to the running test, to be started with <see cref="DotnetHost"/>.</summary>
     public static string AssemblyFile { get; } = Path.Combine(AppContext.BaseDirectory, "Tdkd.TestSupport.dll");
@@ -47,8 +49,54 @@ internal static class HelperProgram
         [ProbeWithoutDebugRight, var process] when OperatingSystem.IsWindows() =>
             RunProbe(process, ProcessProbe.OpenWithoutDebugRight),
         [SendRequest, var address, var method, var path, .. var headers] => RunSendRequest(address, method, path, headers),
+        [UseFiles, var folder, .. var files] when OperatingSystem.IsWindows() => RunUseFiles(folder, files),
         _ => 2,
     };
+
+    /// <summary>
+    /// Tries to list a folder, and to read, write and take over each file in it. The files are opened by their names. Most
+    /// commands of Windows list the folder first, so for them a closed folder hides whether the files are closed as well.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static int RunUseFiles(string folder, string[] files)
+    {
+        Try("list", folder, () => _ = Directory.GetFileSystemEntries(folder));
+        foreach (var file in files)
+        {
+            Try("read", file, () =>
+            {
+                using var stream = Open(FileAccess.Read);
+                if (stream.ReadByte() < 0)
+                {
+                    throw new InvalidDataException($"{file} is empty");
+                }
+            });
+            Try("write", file, () => Open(FileAccess.Write).Dispose());
+            Try("open to everybody", file, () =>
+            {
+                var security = new FileSecurity();
+                security.SetSecurityDescriptorSddlForm("D:P(A;;FA;;;WD)", AccessControlSections.Access);
+                new FileInfo(file).SetAccessControl(security);
+            });
+
+            FileStream Open(FileAccess access) => new(file, FileMode.Open, access, FileShare.ReadWrite | FileShare.Delete);
+        }
+
+        return 0;
+
+        static void Try(string action, string path, Action use)
+        {
+            try
+            {
+                use();
+                Console.WriteLine($"done: {action} {path}");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine($"refused: {action} {path}");
+            }
+        }
+    }
 
     /// <summary>Opens a process as the user who runs this, looks for the secret from standard input, and prints the result.</summary>
     [SupportedOSPlatform("windows")]

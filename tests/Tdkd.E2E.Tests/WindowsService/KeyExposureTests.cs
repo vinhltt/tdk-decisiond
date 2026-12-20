@@ -10,8 +10,8 @@ namespace Tdkd.E2E.Tests.WindowsService;
 
 /// <summary>
 /// Two users try to take the key out of the service: one without administrator rights, and an administrator who did not ask
-/// Windows for them. The administrator who runs the tests has asked, and does the same each time, which shows that the attempt
-/// works when nothing stands in its way.
+/// Windows for them. Each attempt is repeated with the rights that it needs, which shows that it works when nothing stands in its
+/// way.
 /// </summary>
 [Collection(ServiceTests.Name)]
 [SupportedOSPlatform("windows")]
@@ -92,30 +92,29 @@ public sealed class KeyExposureTests
             .. new[] { "vault.age", "vault-generation", "identity.dpapi", "audit.log", "budget.json" }
                 .Select(name => Path.Combine(ServiceMachine.Data, name)),
         ];
+        var actions = 1 + (3 * files.Length);
 
         foreach (var user in new[] { machine.Agent, machine.Administrator })
         {
-            foreach (var file in files)
-            {
-                var content = await machine.RunAsAsync(user, "", "cmd.exe", "/c", "type", file);
-                var list = await machine.RunAsAsync(user, "", "icacls.exe", file, "/grant", $"{user.Name}:F");
-
-                Assert.True(content.ExitCode != 0 && content.StandardOutput.Length == 0, $"{user} read {file}");
-                Assert.Contains("Access is denied", content.StandardError);
-                Assert.True(list.ExitCode != 0, $"{user} changed who may read {file}");
-                Assert.NotEmpty(SharedFile.ReadAllBytes(file));
-            }
-
-            var folder = await machine.RunAsAsync(user, "", "cmd.exe", "/c", "dir", ServiceMachine.Data);
-            Assert.True(folder.ExitCode != 0, folder.StandardOutput);
+            Assert.Equal(actions, await CountAsync("refused: ", user));
         }
 
-        // Only the access lists stood in the way: the same commands work once an administrator has changed them.
+        // Only the access lists stood in the way.
         foreach (var path in files.Append(ServiceMachine.Data))
         {
             await ServiceMachine.RequireAsync("icacls.exe", path, "/grant", $"{machine.Agent.Name}:F");
-            var shown = await machine.RunAsAgentAsync("cmd.exe", "/c", path == ServiceMachine.Data ? "dir" : "type", path);
-            Assert.True(shown.ExitCode == 0 && shown.StandardOutput.Length > 0, $"{path}: {shown.StandardError}");
+        }
+
+        Assert.Equal(actions, await CountAsync("done: ", machine.Agent));
+
+        async Task<int> CountAsync(string outcome, WindowsUser user)
+        {
+            var result = await machine.RunHelperAsync(user, "", ["use-files", ServiceMachine.Data, .. files]);
+            TestContext.Current.SendDiagnosticMessage($"{user}\n{result.StandardOutput}");
+            Assert.True(result.ExitCode == 0, result.StandardOutput + result.StandardError);
+            var lines = result.StandardOutput.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            Assert.All(lines, line => Assert.StartsWith(outcome, line));
+            return lines.Length;
         }
     }
 
