@@ -38,7 +38,8 @@ internal sealed class OpenVault(IVaultSession session, IUserTerminal terminal, T
 
     private bool IsSaved { get; set; }
 
-    private VaultException? FailureAfterSave { get; set; }
+    /// <summary>What failed after the vault was saved. The rest of the command happens all the same.</summary>
+    private List<Exception> FailuresAfterSave { get; } = [];
 
     /// <summary>
     /// Opens the vault, runs <paramref name="work"/> and wipes the vault from memory again. The user's own vault takes the
@@ -86,7 +87,13 @@ internal sealed class OpenVault(IVaultSession session, IUserTerminal terminal, T
             }
         }
 
-        return vault.FailureAfterSave is { } failure ? throw failure : ExitCodes.Success;
+        return vault.FailuresAfterSave switch
+        {
+            [] => ExitCodes.Success,
+            [var failure] => throw failure,
+            var several => throw new CommandException(
+                string.Join(' ', several.Select(failure => $"{failure.Message.TrimEnd('.')}.")), ExitCodes.InternalError),
+        };
     }
 
     /// <exception cref="CommandException">The service does not serve; the change is saved all the same.</exception>
@@ -152,10 +159,36 @@ internal sealed class OpenVault(IVaultSession session, IUserTerminal terminal, T
         }
         catch (VaultException exception) when (exception.Error == VaultError.ChangedWithFailure)
         {
-            FailureAfterSave = exception;
+            FailuresAfterSave.Add(exception);
         }
 
         IsSaved = true;
+    }
+
+    /// <summary>
+    /// Changes the default profile after the vault was saved. When that fails, running the command again is no way out, because
+    /// its change of the vault is in force. So the failure is reported at the end, with the command that does the rest.
+    /// </summary>
+    /// <param name="profile">Null leaves no default.</param>
+    /// <param name="consequence">What the user has to know when the file stays as it is.</param>
+    /// <param name="remedy">The command that does the rest.</param>
+    /// <returns>False when the file could not be written.</returns>
+    public bool TrySetDefaultProfile(UserConfigFile config, string? profile, string consequence, string remedy)
+    {
+        try
+        {
+            config.SetDefaultProfile(profile);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            FailuresAfterSave.Add(new CommandException(
+                $"The vault is saved, so do not run this command again. {consequence}, because the settings could not be written: "
+                + $"{exception.Message.TrimEnd('.')}. Check the permissions of that path and the free space on its disk, then run "
+                + $"'{remedy}'.",
+                ExitCodes.InternalError));
+            return false;
+        }
     }
 
     /// <exception cref="CommandException">The vault has no such profile.</exception>

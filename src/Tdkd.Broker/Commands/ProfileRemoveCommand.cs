@@ -64,9 +64,9 @@ internal static class ProfileRemoveCommand
             return;
         }
 
-        if (config.DefaultProfile == name)
+        if (config.DefaultProfile == name && vault.TrySetDefaultProfile(
+            config, null, $"{name} is still named as the default profile", "tdkd-broker profile set-default <name>"))
         {
-            config.SetDefaultProfile(null);
             vault.Output.WriteLine(
                 $"{name} was the default profile, and there is none now. To choose one:{Environment.NewLine}"
                 + "  tdkd-broker profile set-default <name>");

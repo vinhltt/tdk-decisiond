@@ -1,5 +1,8 @@
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Connections;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Tdkd.Broker.Daemon;
 using Tdkd.Broker.Terminal;
 using Tdkd.Contracts;
@@ -97,7 +100,11 @@ internal sealed class ManualClock(DateTimeOffset now) : TimeProvider
     private readonly List<ManualTimer> _timers = [];
     private DateTimeOffset _now = now;
 
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
     public override DateTimeOffset GetUtcNow() => _now;
+
+    public override long GetTimestamp() => _now.UtcTicks;
 
     public void Advance(TimeSpan time)
     {
@@ -140,6 +147,22 @@ internal sealed class ManualClock(DateTimeOffset now) : TimeProvider
             _done = true;
             return ValueTask.CompletedTask;
         }
+    }
+}
+
+/// <summary>An address that nobody connects to, for tests of the parts behind it.</summary>
+internal sealed class FakeListener : IBrokerListener
+{
+    public bool IsReachable { get; set; } = true;
+
+    public void AddTo(IWebHostBuilder server, Action<ListenOptions> configure) => throw new NotSupportedException();
+
+    public BrokerPeer? Admit(ConnectionContext connection) => throw new NotSupportedException();
+
+    public void Release() => throw new NotSupportedException();
+
+    public void Dispose()
+    {
     }
 }
 

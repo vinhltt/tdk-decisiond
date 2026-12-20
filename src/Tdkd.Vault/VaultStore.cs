@@ -98,7 +98,9 @@ public sealed class VaultStore : IVaultStore
 
         using var identity = UnwrapIdentity(identityFile, passphrase);
         return TryOpen(vaultFile, identity, UnlockKind.Passphrase) ?? throw new VaultException(
-            VaultError.Corrupted, "vault.age and identity.age do not belong together; restore both from the same backup");
+            VaultError.Corrupted,
+            "vault.age and identity.age do not belong together. If 'tdkd-broker recover' was interrupted, run it again: the vault "
+            + "still has all its keys. Otherwise, restore both files from the same backup");
     }
 
     public IVaultSession OpenWithRecovery(ReadOnlySpan<byte> recoveryKey) => OpenWithKey(recoveryKey, UnlockKind.Recovery);

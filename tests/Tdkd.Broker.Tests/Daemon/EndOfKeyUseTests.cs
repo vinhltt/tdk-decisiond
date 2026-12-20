@@ -62,6 +62,30 @@ public sealed class EndOfKeyUseTests
         Assert.Equal("expired", world.AuditEntries[^1].GetProperty("error").GetString());
     }
 
+    /// <summary>
+    /// The clock is set back by six hours, and the computer is awake for eight hours and asleep for four. Neither clock alone
+    /// shows that twelve hours have passed.
+    /// </summary>
+    [Fact]
+    public async Task Sleep_and_a_clock_that_is_set_back_together_give_the_keys_no_more_time()
+    {
+        await using var upstream = await FakeUpstream.StartAsync();
+        await using var world = new BrokerWorld();
+        var clock = new TimeOfDay();
+        var broker = await UnlockAsync(world, clock, upstream.Origin);
+
+        clock.Ahead = -TimeSpan.FromHours(6);
+        clock.Running.Advance(TimeSpan.FromHours(8));
+        clock.Ahead += TimeSpan.FromHours(4) - TimeSpan.FromSeconds(1);
+        Assert.Equal(200, (await broker.ForwardAsync()).Status);
+        clock.Ahead += TimeSpan.FromSeconds(1);
+
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => broker.ForwardAsync());
+        Assert.Equal(ExitCodes.Success, await broker.Run.WaitAsync(Patience, Token));
+        Assert.Single(upstream.Requests);
+        Assert.Equal("expired", world.AuditEntries[^1].GetProperty("error").GetString());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -126,7 +150,11 @@ public sealed class EndOfKeyUseTests
 
         public TimeSpan Ahead { get; set; }
 
+        public override long TimestampFrequency => Running.TimestampFrequency;
+
         public override DateTimeOffset GetUtcNow() => Running.GetUtcNow() + Ahead;
+
+        public override long GetTimestamp() => Running.GetTimestamp();
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
             Running.CreateTimer(callback, state, dueTime, period);

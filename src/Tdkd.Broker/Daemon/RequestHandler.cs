@@ -22,6 +22,9 @@ internal sealed class RequestHandler(
         typeof(RequestHandler).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
         ?? "0.0.0";
 
+    /// <summary>Well below the time in which the caller expects an answer.</summary>
+    private static readonly TimeSpan LastCountTime = TimeSpan.FromSeconds(1);
+
     private static readonly IReadOnlyDictionary<string, string> Messages = new Dictionary<string, string>
     {
         [BrokerErrorCodes.InvalidRequest] = "The request is not a call the broker knows",
@@ -60,7 +63,7 @@ internal sealed class RequestHandler(
                     await WriteErrorAsync(context, BrokerErrorCodes.LockNotAllowed);
                     break;
                 case ("POST", BrokerProtocol.LockPath):
-                    Lock(context);
+                    await LockAsync(context);
                     break;
                 case var _ when !keyUse.IsAllowed():
                     // Looks like a broker that has ended, which it is about to be. A client then tries the address again
@@ -106,7 +109,7 @@ internal sealed class RequestHandler(
         try
         {
             outcome = await forwarder.ForwardAsync(
-                call, context.Request.Body, context.Request.ContentLength, context.RequestAborted, keyUse.Ended);
+                call, context.Request.Body, context.Request.ContentLength, context.RequestAborted, keyUse);
         }
         finally
         {
@@ -134,7 +137,7 @@ internal sealed class RequestHandler(
         }
     }
 
-    private void Lock(HttpContext context)
+    private async Task LockAsync(HttpContext context)
     {
         // The keys are gone before the caller hears that they are.
         keyUse.Wipe();
@@ -143,7 +146,23 @@ internal sealed class RequestHandler(
             keyUse.Stop(BrokerDaemon.StoppedByLock);
             return Task.CompletedTask;
         });
-        context.Response.StatusCode = StatusCodes.Status204NoContent;
+        if (Header(context, BrokerProtocol.FinalStatusHeader) is null)
+        {
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+            return;
+        }
+
+        try
+        {
+            // What still runs can be counted until it has ended, which is at once, because it was canceled.
+            await keyUse.Unused.WaitAsync(LastCountTime);
+        }
+        catch (TimeoutException)
+        {
+            // The caller waits too. What is counted by now is better than nothing.
+        }
+
+        await WriteStatusAsync(context);
     }
 
     private Task WriteStatusAsync(HttpContext context)

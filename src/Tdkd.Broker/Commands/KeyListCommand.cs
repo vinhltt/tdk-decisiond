@@ -1,4 +1,5 @@
 using System.CommandLine;
+using Tdkd.Broker.KeySources;
 using Tdkd.Vault.Payload;
 
 namespace Tdkd.Broker.Commands;
@@ -34,6 +35,7 @@ internal static class KeyListCommand
     private static void List(OpenVault vault, string? profileName)
     {
         var rows = new List<string[]>();
+        var hasHiddenName = false;
         foreach (var profile in vault.SelectProfiles(profileName))
         {
             foreach (var binding in profile.Bindings)
@@ -41,6 +43,7 @@ internal static class KeyListCommand
                 if (binding.Key is { } key)
                 {
                     rows.Add([profile.Name, binding.Name, KeyText.SourceOf(key), (key as StoredKey)?.Hint ?? "-"]);
+                    hasHiddenName |= key is EnvironmentKey variable && !VariableName.MayBeShown(variable.Variable);
                 }
             }
         }
@@ -53,5 +56,9 @@ internal static class KeyListCommand
         }
 
         TextTable.Write(vault.Output, ["PROFILE", "PROVIDER", "SOURCE", "HINT"], rows);
+        if (hasHiddenName)
+        {
+            vault.Terminal.WriteParagraph(VariableName.AdviceOnHidden);
+        }
     }
 }

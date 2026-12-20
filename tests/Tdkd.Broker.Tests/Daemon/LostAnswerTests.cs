@@ -3,6 +3,7 @@ using Tdkd.Broker.Daemon;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Protocol;
 using Tdkd.TestSupport.Sockets;
+using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.Broker.Tests.Daemon;
 
@@ -72,6 +73,36 @@ public sealed class LostAnswerTests : IAsyncDisposable
         Assert.Equal(ExitCodes.Success, await first.Run);
         Assert.Single((await second.StatusAsync()).Profiles);
         Assert.DoesNotContain("did not stop", second.Terminal.Screen);
+    }
+
+    /// <summary>The broker that takes over then goes on from what it read before.</summary>
+    [Fact]
+    public async Task A_last_status_that_is_cut_off_costs_no_count()
+    {
+        await using var upstream = await FakeUpstream.StartAsync();
+        var first = await UnlockAsync(origin: upstream.Origin);
+        Assert.Equal(200, (await first.ForwardAsync()).Status);
+        var wasHeard = false;
+        var channel = new TestChannel(Address, Lock, async (connection, buffer) =>
+        {
+            if (wasHeard)
+            {
+                return 0;
+            }
+
+            wasHeard = true;
+            var count = await HearAsync(connection, buffer);
+            var headers = buffer.Span[..count].IndexOf("\r\n\r\n"u8);
+            Assert.StartsWith("HTTP/1.1 200", Encoding.ASCII.GetString(buffer.Span[..count]));
+            return headers + 5;
+        });
+
+        var second = await UnlockAsync(channel, upstream.Origin);
+
+        Assert.True(wasHeard);
+        Assert.Equal(ExitCodes.Success, await first.Run.WaitAsync(Patience, Cancellation));
+        Assert.DoesNotContain("did not stop", second.Terminal.Screen);
+        Assert.Equal(1, Assert.Single(Assert.Single((await second.StatusAsync()).Profiles).Bindings).Budget.RequestsUsed);
     }
 
     /// <summary>Whoever reads that the keys are wiped has to be able to rely on it.</summary>
@@ -147,9 +178,10 @@ public sealed class LostAnswerTests : IAsyncDisposable
         Assert.Equal(ListenerKind.Broker, (await RunningBroker.FindAsync(channel, Patience)).Kind);
     }
 
-    private Task<RunningTestBroker> UnlockAsync(IBrokerChannel? channel = null) => _world.UnlockAsync(
-        _world.Vault(_world.ProfileFor("http://127.0.0.1:9")),
-        adjust: environment => environment with { OpenChannel = _ => channel ?? Address });
+    private Task<RunningTestBroker> UnlockAsync(IBrokerChannel? channel = null, string origin = "http://127.0.0.1:9") =>
+        _world.UnlockAsync(
+            _world.Vault(_world.ProfileFor(origin)),
+            adjust: environment => environment with { OpenChannel = _ => channel ?? Address });
 
     private static string Answer(string status, params string[] headers) =>
         RecordingListener.Response(status, "", [$"{BrokerProtocol.VersionHeader}: {BrokerProtocol.Version}", .. headers]);
