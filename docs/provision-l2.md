@@ -91,7 +91,7 @@ To use another profile in one of your projects, run `tdkd-broker profile bind . 
 
 ## Stop, start and remove
 
-`tdkd-broker lock` works only on a broker that you unlocked yourself. It cannot stop the service, because an agent that runs as you could then do the same. Use the service manager of the system.
+`tdkd-broker lock` works only on a broker that you unlocked yourself. The service takes no such order, because it could come from an agent that runs as you. Stop it as administrator, with the service manager of the system.
 
 On Linux, stop it, start it, and read what it printed:
 
