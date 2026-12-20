@@ -7,6 +7,8 @@ namespace Tdkd.Client.Providers;
 /// <summary>JSON reading and writing shared by the wire formats.</summary>
 internal static class WireJson
 {
+    private const int MaxCodeLength = 64;
+
     // The bodies never end up in HTML, so text stays readable UTF-8 instead of growing into escape sequences.
     private static readonly JsonWriterOptions WriterOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
@@ -62,6 +64,24 @@ internal static class WireJson
         {
             throw new UpstreamAnswerException($"the response has invalid text in \"{name}\"", exception);
         }
+    }
+
+    /// <summary>
+    /// Returns an error code: a number or a name in snake case. Anything else is free text, which may hold whatever the
+    /// provider quotes, so it counts as absent.
+    /// </summary>
+    public static string? FindCode(JsonElement parent, string name)
+    {
+        if (Find(parent, name) is not { ValueKind: JsonValueKind.String or JsonValueKind.Number } value)
+        {
+            return null;
+        }
+
+        var code = value.GetRawText().Trim('"');
+        return code.Length is > 0 and <= MaxCodeLength
+            && code.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '_')
+            ? code
+            : null;
     }
 
     public static long? FindCount(JsonElement parent, string name) =>

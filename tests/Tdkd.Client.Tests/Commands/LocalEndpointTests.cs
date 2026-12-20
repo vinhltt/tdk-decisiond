@@ -1,5 +1,12 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.Tracing;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using System.Text.Json.Nodes;
+using Tdkd.Client.Transport;
 using Tdkd.Contracts;
+using Tdkd.Contracts.Upstream;
 using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.Client.Tests.Commands;
@@ -69,6 +76,16 @@ public sealed class LocalEndpointTests : IDisposable
         Assert.Contains("needs the broker", result.Error);
     }
 
+    [Theory]
+    [InlineData("https://upstream.example")]
+    [InlineData("https://localhost.example")]
+    [InlineData("https://192.0.2.1")]
+    [InlineData("https://[2001:db8::1]")]
+    public void The_direct_client_takes_no_address_outside_this_machine(string origin)
+    {
+        Assert.Throws<ArgumentException>(() => new LocalEndpointClient(UpstreamOrigin.Parse(origin)));
+    }
+
     [Fact]
     public async Task A_local_endpoint_cannot_take_over_the_name_of_a_provider()
     {
@@ -96,6 +113,51 @@ public sealed class LocalEndpointTests : IDisposable
         Assert.Equal(ExitCodes.UpstreamFailed, Ask().ExitCode);
 
         Assert.Empty(elsewhere.Requests);
+    }
+
+    /// <summary>
+    /// Where the hosts file has no entry for it, the system asks a DNS server for this name, and the answer may be another
+    /// machine.
+    /// </summary>
+    [Theory]
+    [InlineData("localhost")]
+    [InlineData("LOCALHOST")]
+    public async Task The_name_localhost_is_never_looked_up(string name)
+    {
+        await using var endpoint = await FakeUpstream.StartAsync();
+        endpoint.Respond = _ => new FakeResponse(200, """{"answers":{"answer":{"type":"noul","noul":0.8}}}""");
+        Declare(endpoint.Origin.Replace("127.0.0.1", name, StringComparison.Ordinal), "systemone");
+        using var lookups = new LookupRecorder();
+
+        var result = Ask();
+
+        Assert.Equal((ExitCodes.Success, ""), (result.ExitCode, result.Error));
+        Assert.Single(endpoint.Requests);
+        Assert.DoesNotContain(lookups.Names, looked => looked.Contains("localhost", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [InlineData("localhost")]
+    [InlineData("[::1]")]
+    public async Task An_endpoint_that_listens_only_on_the_IPv6_loopback_address_is_reached(string host)
+    {
+        using var listener = new TcpListener(IPAddress.IPv6Loopback, 0);
+        try
+        {
+            listener.Start();
+        }
+        catch (SocketException exception)
+        {
+            Assert.Skip($"This machine has no IPv6 loopback address: {exception.SocketErrorCode}");
+        }
+
+        var serving = AnswerOnceAsync(listener, """{"answers":{"answer":{"type":"noul","noul":0.8}}}""");
+        Declare($"http://{host}:{((IPEndPoint)listener.LocalEndpoint).Port}", "systemone");
+
+        var result = Ask();
+
+        Assert.Equal((ExitCodes.Success, ""), (result.ExitCode, result.Error));
+        await serving;
     }
 
     [Fact]
@@ -128,6 +190,23 @@ public sealed class LocalEndpointTests : IDisposable
             result.Output.TrimEnd());
     }
 
+    private static async Task AnswerOnceAsync(TcpListener listener, string answer)
+    {
+        using var client = await listener.AcceptTcpClientAsync();
+        await using var stream = client.GetStream();
+        var request = new StringBuilder();
+        var buffer = new byte[4096];
+        while (!request.ToString().Contains("\"questions\"", StringComparison.Ordinal))
+        {
+            var count = await stream.ReadAsync(buffer);
+            Assert.NotEqual(0, count);
+            request.Append(Encoding.UTF8.GetString(buffer, 0, count));
+        }
+
+        await stream.WriteAsync(Encoding.UTF8.GetBytes(
+            $"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {answer.Length}\r\nConnection: close\r\n\r\n{answer}"));
+    }
+
     private ClientResult Ask(params string[] more) =>
         _client.Run(["is", "--question", "Sample?", "--provider", "sample-local", .. more]);
 
@@ -136,5 +215,29 @@ public sealed class LocalEndpointTests : IDisposable
         var modelField = model is null ? "" : $", \"model\": \"{model}\"";
         _client.WriteConfig(
             $$"""{"local_endpoints":[{"name":"sample-local","origin":"{{origin}}","format":"{{format}}"{{modelField}}}]}""");
+    }
+
+    /// <summary>Collects the names that this process asks the system to resolve.</summary>
+    private sealed class LookupRecorder : EventListener
+    {
+        private readonly ConcurrentQueue<string> _names = new();
+
+        public IReadOnlyCollection<string> Names => _names;
+
+        protected override void OnEventSourceCreated(EventSource eventSource)
+        {
+            if (eventSource.Name == "System.Net.NameResolution")
+            {
+                EnableEvents(eventSource, EventLevel.Informational);
+            }
+        }
+
+        protected override void OnEventWritten(EventWrittenEventArgs eventData)
+        {
+            if (eventData is { EventName: "ResolutionStart", Payload: [string name, ..] })
+            {
+                _names.Enqueue(name);
+            }
+        }
     }
 }
