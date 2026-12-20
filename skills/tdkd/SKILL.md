@@ -1,6 +1,6 @@
 ---
 name: tdkd
-description: This skill should be used when the user names tdkd to get a judgment, when a workflow step says to judge with tdkd, when the user asks a separate decision model, not this session, for a probability, a pick or a score, or when a tdkd call is locked, over budget or failed. Also when the user asks to unlock tdkd or change its keys, profiles or limits: it says which commands only the user runs. Not for ordinary questions such as "which option is best?", and not for work on the source code of tdkd.
+description: This skill should be used when the user names tdkd, when a workflow step says to judge with tdkd, when the user asks a separate decision model, not this session, for a probability, a pick or a score, or when a tdkd call is locked, over budget or failed. Also when the user asks to unlock tdkd or change its keys, profiles or limits: it says which commands only the user runs. Not for ordinary questions such as "which option is best?", and not for work on the source code of tdkd.
 ---
 
 # tdkd
