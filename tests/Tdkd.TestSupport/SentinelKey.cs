@@ -19,6 +19,10 @@ public sealed class SentinelKey
 
     public static SentinelKey Create() => new(Prefix + RandomNumberGenerator.GetHexString(48, lowercase: true));
 
+    /// <summary>The same value in another process, which got it through a pipe.</summary>
+    internal static SentinelKey FromText(string value) =>
+        value.StartsWith(Prefix, StringComparison.Ordinal) ? new(value) : throw new FormatException("Not a sentinel key");
+
     /// <summary>
     /// Writes the value to a file only this user can read, for <see cref="Pty.PtyStep.TypeFile"/> and leak scans with
     /// <c>grep -F -f</c>.

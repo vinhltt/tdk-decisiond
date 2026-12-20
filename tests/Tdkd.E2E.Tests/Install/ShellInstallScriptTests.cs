@@ -81,12 +81,178 @@ public sealed class ShellInstallScriptTests : IDisposable
         Assert.Contains("usage: install.sh", result.StandardError);
     }
 
+    [Fact]
+    public async Task A_folder_that_every_user_may_change_is_refused_with_the_way_out()
+    {
+        Directory.CreateDirectory(_user.InstallFolder);
+        File.SetUnixFileMode(_user.InstallFolder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.OtherWrite | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+
+        var result = await InstallFromAsync([]);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains($"chmod go-w {await PhysicalAsync(_user.InstallFolder)}", result.StandardError);
+        Assert.Contains("Nothing was installed", result.StandardError);
+        Assert.Empty(_user.InstalledFiles);
+    }
+
+    [Fact]
+    public async Task A_folder_above_that_every_user_may_change_is_named()
+    {
+        var above = Path.GetDirectoryName(_user.InstallFolder)!;
+        Directory.CreateDirectory(_user.InstallFolder);
+        File.SetUnixFileMode(above, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.OtherWrite | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+
+        var result = await InstallFromAsync([]);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains($"chmod go-w {await PhysicalAsync(above)}", result.StandardError);
+        Assert.Empty(_user.InstalledFiles);
+    }
+
+    [Fact]
+    public async Task A_folder_above_with_the_sticky_bit_is_accepted()
+    {
+        var above = Path.GetDirectoryName(_user.InstallFolder)!;
+        Directory.CreateDirectory(_user.InstallFolder);
+        File.SetUnixFileMode(above, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.OtherWrite | UnixFileMode.OtherRead | UnixFileMode.OtherExecute | UnixFileMode.StickyBit);
+
+        var result = await InstallFromAsync([]);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal([_user.Client, _user.Broker], _user.InstalledFiles);
+    }
+
+    [Fact]
+    public async Task A_link_to_a_folder_that_others_can_reach_is_judged_by_the_real_folders()
+    {
+        var open = Directory.CreateDirectory(_user.PathOf("open")).FullName;
+        var real = Directory.CreateDirectory(Path.Combine(open, "bin")).FullName;
+        File.SetUnixFileMode(open, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.OtherWrite | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        Directory.CreateDirectory(Path.GetDirectoryName(_user.InstallFolder)!);
+        Directory.CreateSymbolicLink(_user.InstallFolder, real);
+
+        var result = await InstallFromAsync([]);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains($"chmod go-w {await PhysicalAsync(open)}", result.StandardError);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(real));
+    }
+
+    [Fact]
+    public async Task An_acl_that_lets_another_user_write_is_refused_and_one_that_only_reads_is_accepted()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && InstallScript.FindProgram("setfacl") is not null
+            && InstallScript.FindProgram("getfacl") is not null, "This machine has no setfacl and getfacl");
+        Directory.CreateDirectory(_user.InstallFolder);
+        File.SetUnixFileMode(_user.InstallFolder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        await SetAclAsync(_user.InstallFolder, "u:54321:r-x");
+
+        var accepted = await InstallFromAsync([]);
+        Assert.Equal(0, accepted.ExitCode);
+        File.Delete(_user.Client);
+        File.Delete(_user.Broker);
+
+        await SetAclAsync(_user.InstallFolder, "u:54321:rwx");
+        var refused = await InstallFromAsync([]);
+
+        Assert.NotEqual(0, refused.ExitCode);
+        Assert.Contains($"setfacl -b {await PhysicalAsync(_user.InstallFolder)}", refused.StandardError);
+        Assert.Empty(_user.InstalledFiles);
+    }
+
+    [Fact]
+    public async Task An_older_release_than_the_installed_programs_is_refused_unless_it_is_asked_for()
+    {
+        await WriteInstalledProgramsAsync("9.9.9");
+
+        var refused = await InstallFromAsync([]);
+
+        Assert.NotEqual(0, refused.ExitCode);
+        Assert.Contains("9.9.9 is installed", refused.StandardError);
+        Assert.Contains($"--version {_release.Version}", refused.StandardError);
+        Assert.Contains("Nothing was installed", refused.StandardError);
+        Assert.Contains("9.9.9", await File.ReadAllTextAsync(_user.Client, TestContext.Current.CancellationToken));
+
+        var asked = await InstallFromAsync(["--version", _release.Version]);
+
+        Assert.Equal(0, asked.ExitCode);
+        Assert.Contains($"Going back from 9.9.9 to {_release.Version}", asked.StandardOutput);
+        Assert.Equal(await SignedRelease.ReadVersionAsync(_user.Client), _release.Version);
+    }
+
+    [Fact]
+    public async Task The_same_version_or_a_program_that_does_not_run_does_not_stop_a_new_installation()
+    {
+        _release ??= await SignedRelease.CreateAsync(new ThrowawayKey());
+        await WriteInstalledProgramsAsync(_release.Version);
+        Assert.Equal(0, (await InstallFromAsync([])).ExitCode);
+
+        await File.WriteAllTextAsync(_user.Client, "an older program", TestContext.Current.CancellationToken);
+        var result = await InstallFromAsync([]);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.DoesNotContain("Going back", result.StandardOutput);
+    }
+
+    [Fact]
+    public async Task A_staging_folder_that_an_earlier_run_left_behind_is_removed()
+    {
+        Directory.CreateDirectory(_user.InstallFolder);
+        var stale = Directory.CreateDirectory(Path.Combine(_user.InstallFolder, ".tdkd-install.stale1")).FullName;
+        File.WriteAllText(Path.Combine(stale, "tdkd"), "left over");
+        Directory.SetLastWriteTime(stale, DateTime.Now.AddHours(-2));
+        var recent = Directory.CreateDirectory(Path.Combine(_user.InstallFolder, ".tdkd-install.recent")).FullName;
+
+        var result = await InstallFromAsync([]);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.False(Directory.Exists(stale));
+        Assert.True(Directory.Exists(recent));
+    }
+
+    private SignedRelease _release = null!;
+
+    /// <summary>The place of a folder without links, which is what the script names: on macOS the temporary folder is behind one.</summary>
+    private static async Task<string> PhysicalAsync(string folder) =>
+        (await ProcessRunner.RunAsync("sh", ["-c", "cd \"$1\" && pwd -P", "sh", folder])).StandardOutput.Trim();
+
+    private async Task<ProcessResult> InstallFromAsync(string[] options)
+    {
+        using var key = new ThrowawayKey();
+        await using var server = await LocalReleases.StartAsync();
+        _release ??= await SignedRelease.CreateAsync(key);
+        _release.Sign(key);
+        server.Offered[_release.Version] = _release;
+        server.Latest = _release.Version;
+        return await InstallScript.Trusting(key.PublicPem).RunAsync(_user, server.BaseUrl, "sh", options);
+    }
+
+    private async Task WriteInstalledProgramsAsync(string version)
+    {
+        Directory.CreateDirectory(_user.InstallFolder);
+        foreach (var program in new[] { _user.Client, _user.Broker })
+        {
+            await File.WriteAllTextAsync(program, $"#!/bin/sh\necho {version}\n", TestContext.Current.CancellationToken);
+            File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    private static async Task SetAclAsync(string path, string entry)
+    {
+        var result = await ProcessRunner.RunAsync(InstallScript.FindProgram("setfacl")!, ["-m", entry, path]);
+        Assert.SkipUnless(result.ExitCode == 0, "This file system keeps no ACL");
+    }
+
     /// <summary>A folder with every tool the script uses but one, to be the whole PATH.</summary>
     private string CreateToolsWithout(string missing)
     {
         var tools = Directory.CreateDirectory(_user.PathOf("tools")).FullName;
         string[] all =
-            ["sh", "curl", "openssl", "uname", "grep", "sed", "mktemp", "mkdir", "cp", "mv", "rm", "chmod", "find", "id"];
+            ["sh", "curl", "openssl", "uname", "grep", "sed", "mktemp", "mkdir", "cp", "mv", "rm", "chmod", "find", "id", "awk", "ls", "dirname"];
         foreach (var tool in all.Where(tool => tool != missing))
         {
             File.CreateSymbolicLink(Path.Combine(tools, tool), InstallScript.FindProgram(tool)!);

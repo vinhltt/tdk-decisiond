@@ -204,6 +204,31 @@ public sealed class PipeBrokerChannelTests : IAsyncDisposable
         Assert.Equal(2, upstream.Requests.Count);
     }
 
+    /// <summary>A broker that takes over asks again and again whether the name is free, also while the old one closes it.</summary>
+    [Fact]
+    public async Task The_name_is_free_after_the_stop_even_when_clients_come_and_go_meanwhile()
+    {
+        for (var round = 0; round < 25; round++)
+        {
+            var broker = await UnlockAsync();
+            using var done = new CancellationTokenSource();
+            var visitors = Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
+            {
+                while (!done.IsCancellationRequested)
+                {
+                    BrokerPipe.TryOpen(_world.Address, out var _)?.Dispose();
+                }
+            }, Cancellation)).ToArray();
+
+            broker.Daemon.RequestStop("test");
+            await broker.Run;
+            await done.CancelAsync();
+            await Task.WhenAll(visitors);
+
+            Assert.False(_world.IsAddressTaken, $"Something still has the name after round {round}");
+        }
+    }
+
     private Task<RunningTestBroker> UnlockAsync() => _world.UnlockAsync(
         _world.Vault(_world.ProfileFor("http://127.0.0.1:9")),
         adjust: environment => environment with { HandoverTimeout = TimeSpan.FromSeconds(1) });

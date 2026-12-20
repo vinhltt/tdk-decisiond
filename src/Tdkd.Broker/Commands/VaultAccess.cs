@@ -46,7 +46,7 @@ internal sealed class VaultAccess : IDisposable
         }
 
         var service = environment.Service();
-        service.RequireInstalled();
+        service.RequireInstalled(environment.Program);
         if (!service.HasVault)
         {
             if (choice != VaultChoice.NewOrServices)
@@ -137,23 +137,27 @@ internal sealed class VaultAccess : IDisposable
 /// <summary>What a command checks before it changes the service.</summary>
 internal static class ServiceChecks
 {
+    /// <param name="program">The program that runs the command.</param>
     /// <exception cref="CommandException">This process may not change the service.</exception>
-    public static void RequireAdministrator(this IServiceManager service)
+    public static void RequireAdministrator(this IServiceManager service, string program)
     {
+        // First, so that nobody is told to give more rights to a program that should not have them.
+        service.RequireTrustedProgram(program);
         if (!service.IsAdministrator)
         {
             throw new CommandException(
                 OperatingSystem.IsWindows()
-                    ? "Only an administrator can change the broker service. Run the command in a terminal that was opened as "
-                        + "administrator."
+                    ? "Only an administrator can change the broker service. Run the command again in a PowerShell that was started "
+                        + "with \"Run as administrator\"."
                     : "Only an administrator can change the broker service. Run the command again with sudo.");
         }
     }
 
+    /// <param name="program">The program that runs the command.</param>
     /// <exception cref="CommandException">This process may not change the service, or there is none.</exception>
-    public static void RequireInstalled(this IServiceManager service)
+    public static void RequireInstalled(this IServiceManager service, string program)
     {
-        service.RequireAdministrator();
+        service.RequireAdministrator(program);
         if (!service.ReadState().IsInstalled)
         {
             throw new CommandException(

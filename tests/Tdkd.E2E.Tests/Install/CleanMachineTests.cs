@@ -81,6 +81,19 @@ public sealed class CleanMachineTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task An_access_list_that_lets_another_user_write_to_the_system_folder_is_refused()
+    {
+        var result = await RunAsync(
+            Debian,
+            $"{AptInstall} && {{ apt-get install -y -qq --no-install-recommends acl >/dev/null 2>&1; }} && "
+            + "setfacl -m u:nobody:rwx /usr/local/bin && { sh /script/install.sh --system; echo $?; ls -A /usr/local/bin; }");
+
+        Assert.Equal("1", result.StandardOutput.Trim().Split('\n')[^1]);
+        Assert.Contains("access control list", result.StandardError);
+        Assert.Contains("setfacl -b /usr/local/bin", result.StandardError);
+    }
+
     private Task<ProcessResult> RunAsync(string image, string commands) => ProcessRunner.RunAsync(
         "podman",
         [

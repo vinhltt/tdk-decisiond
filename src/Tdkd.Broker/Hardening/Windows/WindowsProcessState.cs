@@ -10,17 +10,21 @@ namespace Tdkd.Broker.Hardening.Windows;
 internal sealed record WindowsProcessState(
     bool IsClosed, bool KeepsThreadsClosed, bool PrefersSystemLibraries, IReadOnlyCollection<string> VariableNames)
 {
+    /// <summary>The settings of a process that decide which libraries Windows loads into it.</summary>
+    public const int ImageLoadPolicy = 10; // ProcessImageLoadPolicy
+
+    /// <summary>None from a network share, and for each name the one in the system folder before any other.</summary>
+    public const uint LocalAndSystemFirst = 0x1 | 0x4; // NoRemoteImages, PreferSystem32Images
+
     [SupportedOSPlatform("windows")]
     public static WindowsProcessState Read()
     {
-        const int imageLoadPolicy = 10; // ProcessImageLoadPolicy
-        const uint localAndSystemFirst = 0x1 | 0x4; // NoRemoteImages, PreferSystem32Images
         SystemCalls.Require(SystemCalls.GetProcessMitigationPolicy(
-            SystemCalls.GetCurrentProcess(), imageLoadPolicy, out var flags, sizeof(uint)));
+            SystemCalls.GetCurrentProcess(), ImageLoadPolicy, out var flags, sizeof(uint)));
         return new WindowsProcessState(
             AccessList.ProtectsThisProcess(),
             AccessList.ProtectsThisToken(),
-            (flags & localAndSystemFirst) == localAndSystemFirst,
+            (flags & LocalAndSystemFirst) == LocalAndSystemFirst,
             ProcessHardening.CurrentVariableNames());
     }
 
