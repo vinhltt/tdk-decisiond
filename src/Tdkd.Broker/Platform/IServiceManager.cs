@@ -32,6 +32,9 @@ internal sealed record ServiceState
 
     public IdentityProtection Identity { get; init; }
 
+    /// <summary>What lets other accounts read the identity, or null when nothing does. Windows is not examined for this.</summary>
+    public IdentityExposure? Exposure { get; init; }
+
     /// <summary>Names of the users who may use the service, or their ids when they have no name.</summary>
     public IReadOnlyList<string> Users { get; init; } = [];
 }
@@ -108,6 +111,7 @@ internal interface IServiceManager
     /// On Windows nobody can take those rights. There the folder decides who may use a new file, and an account that may not
     /// create links has nothing to lead an administrator somewhere else with.
     /// </remarks>
+    /// <exception cref="CommandException">What is in the folder may come from somebody else, or can be read by others.</exception>
     IDisposable ActAsService();
 
     /// <summary>Keeps the identity of a new vault for the next start of the service, as well protected as the system can.</summary>

@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Runtime.Versioning;
 using System.Text;
 using Tdkd.Broker.Commands;
-using Tdkd.Broker.Update;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
@@ -56,6 +55,7 @@ internal sealed class LaunchdServiceManager() : UnixServiceManager(ServicePaths.
             StartsWithSystem = !LaunchdJob.IsSwitchedOff(
                 Encoding.UTF8.GetString(SystemProgram.Run(Launchctl, ["print-disabled", "system"]).Output)),
             Identity = hasVault ? IdentityProtection.FilePermissions : IdentityProtection.None,
+            Exposure = FindExposure(),
             Users = AllowedNames(),
         };
     }
@@ -106,12 +106,8 @@ internal sealed class LaunchdServiceManager() : UnixServiceManager(ServicePaths.
 
     protected override void InstallService(string program, UnixAccount account)
     {
-        // The list of users and the vault are below this folder, so nobody may put another one in its place.
-        WriteAccess.RequireExclusiveChain(Paths.SettingsDirectory);
-
         // Everybody may look for the socket, and only the service can put one there.
-        Directory.CreateDirectory(Paths.RuntimeDirectory, PublicDirectory);
-        File.SetUnixFileMode(Paths.RuntimeDirectory, PublicDirectory);
+        CreatePublicDirectory(Paths.RuntimeDirectory);
         UnixIdentity.GiveTo(Paths.RuntimeDirectory, account.UserId, account.GroupId);
 
         // launchd would create the log itself. Made here, it certainly belongs to the service and is closed to others.

@@ -42,8 +42,15 @@ internal static class ServiceStatusCommand
         output.WriteLine("Installed:           yes");
         output.WriteLine($"Running:             {(state.IsRunning ? "yes" : state.HasFailed ? "no, it failed" : "no")}");
         output.WriteLine($"Starts with system:  {(state.StartsWithSystem ? "yes" : "no")}");
-        output.WriteLine($"Vault opens with:    {Describe(state.Identity)}");
+        output.WriteLine($"Vault opens with:    {Describe(state)}");
         output.WriteLine($"Users:               {(state.Users.Count == 0 ? "nobody" : string.Join(", ", state.Users))}");
+        if (state.Exposure is { } exposure)
+        {
+            output.WriteLine($"warning: accounts other than root and the service can read {exposure.Path}, and what opens the vault is there.");
+            output.WriteLine("If the service has keys already, replace them at their providers. To close it:");
+            output.WriteLine($"  {exposure.Remedy}");
+        }
+
         if (state.Identity == IdentityProtection.None)
         {
             output.WriteLine("To store the first key:");
@@ -57,9 +64,10 @@ internal static class ServiceStatusCommand
         }
     }
 
-    private static string Describe(IdentityProtection identity) => identity switch
+    private static string Describe(ServiceState state) => state.Identity switch
     {
         IdentityProtection.Encrypted => "an identity that is encrypted with a key of this machine",
+        IdentityProtection.FilePermissions when state.Exposure is not null => "an identity in a file that others can read",
         IdentityProtection.FilePermissions => "an identity in a file that only the service can read",
         _ => "nothing yet, because no key was stored",
     };

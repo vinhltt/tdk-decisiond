@@ -1,5 +1,6 @@
 using System.Runtime.Versioning;
 using Tdkd.Broker.Commands;
+using Tdkd.Broker.Platform.MacOS;
 using Tdkd.Broker.Update;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Configuration;
@@ -22,12 +23,15 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
     /// </summary>
     private const string CallerVariable = "SUDO_UID";
 
-    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    private const UnixFileMode OwnerOnlyFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+    private const UnixFileMode OwnerOnly = OwnerOnlyFile | UnixFileMode.UserExecute;
     private const UnixFileMode PublicFile =
         UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
 
     protected const UnixFileMode PublicDirectory =
         PublicFile | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+
+    private readonly ServiceFolders _folders = new(paths);
 
     public ServicePaths Paths { get; } = paths;
 
@@ -70,13 +74,20 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
 
     public void Install(string program, IReadOnlyList<string> users)
     {
+        // Everything that can refuse comes first, because the message then says that nothing was changed.
         RequireServiceSupport();
         RequireSafeProgram(program);
-        var allowed = ChooseUsers(users);
-        var account = FindServiceAccount() ?? CreateServiceAccount();
+        var present = FindServiceAccount();
+        _folders.RequireTrusted(present?.UserId);
+        if (File.Exists(DataFile(ServiceIdentitySource.PlainFile)))
+        {
+            // Closing it without a word would hide that the keys in the vault may be known.
+            _folders.RequireClosed(present?.UserId);
+        }
 
-        Directory.CreateDirectory(Paths.SettingsDirectory);
-        File.SetUnixFileMode(Paths.SettingsDirectory, PublicDirectory);
+        var allowed = ChooseUsers(users);
+        var account = present ?? CreateServiceAccount();
+        CreatePublicDirectory(Paths.SettingsDirectory);
         WritePublicFile(AllowedUsersFile, AllowedUsers.Format(allowed));
         TakeOverData(account);
 
@@ -85,6 +96,8 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
 
     public void Uninstall(bool keepVault)
     {
+        // Everything below these folders is deleted or changes hands, so they have to be the ones of the service.
+        _folders.RequirePlaces();
         RemoveService();
         DeleteDirectory(Paths.RuntimeDirectory);
         if (keepVault)
@@ -115,10 +128,15 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
 
     public abstract void Restart();
 
-    public IDisposable ActAsService() => UnixIdentity.ActAs(
-        FindServiceAccount() ?? throw new CommandException(
+    /// <exception cref="CommandException">The vault or what opens it may come from somebody else, or others can read it.</exception>
+    public IDisposable ActAsService()
+    {
+        var account = FindServiceAccount() ?? throw new CommandException(
             $"The account {BrokerAddress.ServiceAccount} is missing. Run "
-            + $"'{ServicePlatform.AdministratorCommand("service install")}' to create it again."));
+            + $"'{ServicePlatform.AdministratorCommand("service install")}' to create it again.");
+        _folders.RequireUsable(account.UserId);
+        return UnixIdentity.ActAs(account);
+    }
 
     public abstract void StoreIdentity(ReadOnlySpan<byte> identity);
 
@@ -152,11 +170,22 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
     protected IReadOnlyList<string> AllowedNames() =>
         [.. ReadAllowedUsers().Select(account => FindByAccount(account)?.Name ?? account)];
 
+    /// <inheritdoc cref="ServiceFolders.FindExposure"/>
+    protected IdentityExposure? FindExposure() => _folders.FindExposure(FindServiceAccount()?.UserId);
+
     protected static CommandException IdentityIsMissing() => new(
         $"The identity that opens the vault of the service is missing. {StartOver}", ExitCodes.InternalError);
 
     protected CommandException DidNotStart() => new(
         $"The broker service did not start. To see why, run '{LogCommand}'.", ExitCodes.InternalError);
+
+    /// <summary>A folder that everybody can look into. It passes on no access list to what is created in it.</summary>
+    protected static void CreatePublicDirectory(string path)
+    {
+        Directory.CreateDirectory(path, PublicDirectory);
+        RemoveAccessLists(path);
+        File.SetUnixFileMode(path, PublicDirectory);
+    }
 
     protected static void WritePublicFile(string path, byte[] content)
     {
@@ -221,37 +250,60 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
 
     private UnixAccount? FindByAccount(string account) => uint.TryParse(account, out var id) ? FindUser(id) : null;
 
-    /// <summary>Creates the data folder, or gives one that an earlier uninstall kept to the new account.</summary>
+    /// <summary>
+    /// Creates the data folder, or gives to the service what is not its own there: a folder that an earlier uninstall kept, or a
+    /// file that an administrator copied back.
+    /// </summary>
     private void TakeOverData(UnixAccount account)
     {
         Directory.CreateDirectory(Paths.DataDirectory, OwnerOnly);
-        var owner = UnixFile.Read(Paths.DataDirectory).Owner;
-        if (owner == account.UserId)
+        RemoveAccessLists(Paths.DataDirectory);
+        if (UnixFile.Read(Paths.DataDirectory).Owner != account.UserId || _folders.FindFilesToTakeOver(account.UserId).Count > 0)
         {
-            return;
-        }
-
-        if (owner != UnixIdentity.Root)
-        {
-            throw new CommandException(
-                $"{Paths.DataDirectory} belongs to another account, so what it holds cannot be trusted. Move it away and run "
-                + "the command again.",
-                ExitCodes.UnsafeEnvironment);
-        }
-
-        GiveData(account.UserId, account.GroupId);
-    }
-
-    /// <summary>The folder itself goes last, so that its new owner cannot move anything while the files change hands.</summary>
-    private void GiveData(uint user, uint group)
-    {
-        foreach (var entry in Directory.EnumerateFileSystemEntries(Paths.DataDirectory))
-        {
-            UnixIdentity.GiveTo(entry, user, group);
+            GiveData(account.UserId, account.GroupId);
         }
 
         File.SetUnixFileMode(Paths.DataDirectory, OwnerOnly);
+    }
+
+    /// <summary>
+    /// Gives the data folder and everything in it to an account. Root keeps the folder until the end, so that nobody can exchange
+    /// a file in it after it was examined.
+    /// </summary>
+    private void GiveData(uint user, uint group)
+    {
+        UnixIdentity.GiveTo(Paths.DataDirectory, UnixIdentity.Root, UnixIdentity.Root);
+        File.SetUnixFileMode(Paths.DataDirectory, OwnerOnly);
+        foreach (var path in Directory.EnumerateFileSystemEntries(Paths.DataDirectory))
+        {
+            if (user != UnixIdentity.Root && _folders.FindProblem(path, user) is { } problem)
+            {
+                throw new CommandException(
+                    $"{problem} It was not there a moment ago, so something changes the files of the service. The service has no access "
+                    + "to them now.",
+                    ExitCodes.UnsafeEnvironment);
+            }
+
+            // What the service put there can be a link or a second name of a file of the system, which keeps its rights.
+            if (UnixFile.FindEntry(path) is { IsLink: false, IsDirectory: false, Names: 1 })
+            {
+                RemoveAccessLists(path);
+                File.SetUnixFileMode(path, OwnerOnlyFile);
+            }
+
+            UnixIdentity.GiveTo(path, user, group);
+        }
+
         UnixIdentity.GiveTo(Paths.DataDirectory, user, group);
+    }
+
+    /// <summary>On Linux the mode alone closes a file, because it limits what a list can allow.</summary>
+    private static void RemoveAccessLists(string path)
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            MacAccessList.Remove(path);
+        }
     }
 
     private static void DeleteDirectory(string path)
