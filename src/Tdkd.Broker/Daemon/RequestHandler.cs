@@ -113,10 +113,8 @@ internal sealed class RequestHandler(
             keyUse.End();
         }
 
-        if (outcome.ClientGone || (outcome.Error is not null && keyUse.Ended.IsCancellationRequested))
+        if (outcome.ClientGone || outcome.KeysWiped)
         {
-            // An error of a broker that lost its keys says nothing about the request, so the client gets none, like above, and
-            // asks again.
             context.Abort();
         }
         else if (outcome.Error is not null)

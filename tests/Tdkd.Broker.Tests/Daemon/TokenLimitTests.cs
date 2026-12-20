@@ -89,7 +89,7 @@ public sealed class TokenLimitTests
 
         await broker.Run.WaitAsync(BrokerDaemon.DrainTime / 2, Token);
         Assert.Equal(
-            ["started", $"forward {BrokerErrorCodes.UpstreamResponseWithheld}", "stopped lock"],
+            ["started", "forward keys_wiped", "stopped lock"],
             world.AuditEntries.Select(entry => $"{Text(entry, "event")} {Text(entry, "error")}".Trim()));
     }
 
@@ -112,7 +112,7 @@ public sealed class TokenLimitTests
         await Assert.ThrowsAnyAsync<HttpRequestException>(() => waiting.WaitAsync(BrokerDaemon.DrainTime / 2, Token));
         await broker.Run.WaitAsync(BrokerDaemon.DrainTime / 2, Token);
         Assert.Equal(
-            ["started", $"forward {BrokerErrorCodes.UpstreamResponseWithheld}", "stopped lock"],
+            ["started", "forward keys_wiped", "stopped lock"],
             world.AuditEntries.Select(entry => $"{Text(entry, "event")} {Text(entry, "error")}".Trim()));
     }
 

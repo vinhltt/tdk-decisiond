@@ -36,6 +36,12 @@ internal sealed record ForwardOutcome
 
     /// <summary>The client went away, so there is nobody to answer.</summary>
     public bool ClientGone { get; init; }
+
+    /// <summary>
+    /// The keys were wiped before there was an answer to pass on. The client gets none, so that it asks again and finds the next
+    /// broker, or that there is none.
+    /// </summary>
+    public bool KeysWiped { get; init; }
 }
 
 /// <summary>
@@ -53,7 +59,9 @@ internal sealed class Forwarder(
     string version,
     DaemonPolicy policy)
 {
+    // Only for the audit log: in both cases there is no answer that could carry an error code.
     private const string ClientGoneError = "client_gone";
+    private const string KeysWipedError = "keys_wiped";
 
     private readonly string _userAgent = $"tdkd-broker/{version}";
     private volatile bool _auditFailed;
@@ -98,13 +106,9 @@ internal sealed class Forwarder(
                 ? null
                 : await BodyReader.ReadAsync(body, limits.MaxRequestBytes, ArrayPool<byte>.Shared, noRequest.Token);
         }
-        catch (OperationCanceledException) when (keysEnded.IsCancellationRequested)
-        {
-            return Record(call, match, Refused(BrokerErrorCodes.ProfileNotUnlocked), null);
-        }
         catch (Exception exception) when (exception is OperationCanceledException or IOException)
         {
-            return Record(call, match, new ForwardOutcome { ClientGone = true }, null);
+            return Finish(new ForwardOutcome { ClientGone = true });
         }
 
         if (content is null)
@@ -155,7 +159,7 @@ internal sealed class Forwarder(
         if (binding.KeySource is not null && !keys.TryAttach(binding.Id, binding.Auth.Name, request))
         {
             ledger.SetInputTokens(counted, 0);
-            return Record(call, match, Refused(BrokerErrorCodes.ProfileNotUnlocked), null);
+            return Finish(Refused(BrokerErrorCodes.ProfileNotUnlocked));
         }
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
@@ -183,7 +187,7 @@ internal sealed class Forwarder(
             var usage = tokens is null ? AuditEntry.UsageUnknown : AuditEntry.UsageReported;
 
             // An upstream that repeats the key, for example in an error message, must not hand it to the client.
-            if (clientGone.IsCancellationRequested || keysEnded.IsCancellationRequested
+            if (clientGone.IsCancellationRequested || keys.IsWiped
                 || (binding.KeySource is not null && (!IsPlainText(response, answer) || keys.MayBeIn(binding.Id, answer))))
             {
                 CryptographicOperations.ZeroMemory(answer);
@@ -203,9 +207,7 @@ internal sealed class Forwarder(
         }
         catch (OperationCanceledException)
         {
-            // Without the key, an answer could not be searched for it any more.
-            return Finish(Refused(
-                keysEnded.IsCancellationRequested ? BrokerErrorCodes.UpstreamResponseWithheld : BrokerErrorCodes.UpstreamTimeout));
+            return Finish(Refused(BrokerErrorCodes.UpstreamTimeout));
         }
         catch (HttpRequestException exception)
         {
@@ -227,13 +229,19 @@ internal sealed class Forwarder(
             return Finish(Refused(BrokerErrorCodes.UpstreamUnreachable));
         }
 
-        // The end of the keys is the reason that counts when the client left as well.
-        ForwardOutcome Finish(ForwardOutcome outcome, int? status = null, string? usage = null, long? tokens = null) => Record(
-            call, match,
-            clientGone.IsCancellationRequested && !keysEnded.IsCancellationRequested
-                ? new ForwardOutcome { ClientGone = true }
-                : outcome,
-            status, usage, tokens);
+        // Where there is no answer to pass on, the real reason counts: first the end of the keys, and then that of the client.
+        ForwardOutcome Finish(ForwardOutcome outcome, int? status = null, string? usage = null, long? tokens = null)
+        {
+            var isClientGone = outcome.ClientGone || clientGone.IsCancellationRequested;
+            if (isClientGone || outcome.Error is not null)
+            {
+                outcome = keys.IsWiped ? new ForwardOutcome { KeysWiped = true }
+                    : isClientGone ? new ForwardOutcome { ClientGone = true }
+                    : outcome;
+            }
+
+            return Record(call, match, outcome, status, usage, tokens);
+        }
     }
 
     private static ForwardOutcome Refused(string error) => new() { Error = error };
@@ -331,7 +339,7 @@ internal sealed class Forwarder(
             Method = match.Route?.Method,
             Path = match.Route?.TemplatePath,
             UpstreamStatus = upstreamStatus,
-            Error = outcome.ClientGone ? ClientGoneError : outcome.Error,
+            Error = outcome.KeysWiped ? KeysWipedError : outcome.ClientGone ? ClientGoneError : outcome.Error,
             InputTokens = tokens,
             Usage = usage,
             CallerPid = call.Caller?.ProcessId,

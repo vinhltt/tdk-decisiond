@@ -97,11 +97,39 @@ public sealed class ForwarderTests : IAsyncLifetime
     public async Task An_answer_that_is_complete_when_the_keys_end_counts_and_is_not_passed_on()
     {
         AnswerAfter(TimeSpan.Zero);
-        _ledger.TokensReported = _keysEnded.Cancel;
+        _ledger.TokensReported = () => EndKeysAsync();
 
         var outcome = await ForwardAsync(hasKey: false, new MemoryStream(Encoding.UTF8.GetBytes(Body)));
 
-        AssertEndedWithTheKeys(outcome, usedTokens: 7);
+        AssertEndedWithTheKeys(outcome, usedTokens: 7, upstreamStatus: 200);
+    }
+
+    /// <summary>The keys are gone a moment before the signal says so.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Without_the_signal_the_missing_keys_are_the_reason_as_well(bool isSent)
+    {
+        AnswerAfter(TimeSpan.Zero);
+        _ledger.RequestCounted = isSent ? null : _keys.Dispose;
+        _ledger.TokensReported = isSent ? _keys.Dispose : null;
+
+        var outcome = await ForwardAsync(hasKey: true, new MemoryStream(Encoding.UTF8.GetBytes(Body)));
+
+        AssertEndedWithTheKeys(outcome, usedTokens: isSent ? 7 : 0, upstreamStatus: isSent ? 200 : null);
+        Assert.Equal(isSent ? 1 : 0, _upstream.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Only_an_answer_that_is_there_is_recorded_as_withheld()
+    {
+        _upstream.Respond = request => new FakeResponse(400, $"You sent {request.Headers["Authorization"]}");
+
+        var outcome = await ForwardAsync(hasKey: true, new MemoryStream(Encoding.UTF8.GetBytes(Body)));
+
+        Assert.Equal((BrokerErrorCodes.UpstreamResponseWithheld, false), (outcome.Error, outcome.KeysWiped));
+        var entry = Assert.Single(_audit.Entries);
+        Assert.Equal((BrokerErrorCodes.UpstreamResponseWithheld, 400), (entry.Error, entry.UpstreamStatus));
     }
 
     [Fact]
@@ -113,19 +141,20 @@ public sealed class ForwarderTests : IAsyncLifetime
 
         await EndKeysAsync();
 
-        Assert.Equal(BrokerErrorCodes.ProfileNotUnlocked, (await call.WaitAsync(AtOnce, Token)).Error);
-        Assert.Equal((0, 0), (_ledger.GetUsage(Binding).Requests, _ledger.GetUsage(Binding).InputTokens));
-        Assert.Single(_audit.Entries);
+        AssertEndedWithTheKeys(await call.WaitAsync(AtOnce, Token), usedTokens: 0, requests: 0);
         Assert.Empty(_upstream.Requests);
     }
 
     /// <param name="usedTokens">One for each byte of the request, as long as the upstream did not say.</param>
-    private void AssertEndedWithTheKeys(ForwardOutcome outcome, long usedTokens = 37)
+    /// <param name="upstreamStatus">Null when the upstream had not answered yet.</param>
+    private void AssertEndedWithTheKeys(
+        ForwardOutcome outcome, long usedTokens = 37, long requests = 1, int? upstreamStatus = null)
     {
-        Assert.Equal((BrokerErrorCodes.UpstreamResponseWithheld, false), (outcome.Error, outcome.ClientGone));
+        Assert.Equal((true, false, null), (outcome.KeysWiped, outcome.ClientGone, outcome.Error));
         Assert.Empty(outcome.Body);
-        Assert.Equal(BrokerErrorCodes.UpstreamResponseWithheld, Assert.Single(_audit.Entries).Error);
-        Assert.Equal((1, usedTokens), (_ledger.GetUsage(Binding).Requests, _ledger.GetUsage(Binding).InputTokens));
+        var entry = Assert.Single(_audit.Entries);
+        Assert.Equal(("keys_wiped", upstreamStatus), (entry.Error, entry.UpstreamStatus));
+        Assert.Equal((requests, usedTokens), (_ledger.GetUsage(Binding).Requests, _ledger.GetUsage(Binding).InputTokens));
     }
 
     private void AnswerAfter(TimeSpan delay) =>
@@ -183,15 +212,24 @@ public sealed class ForwarderTests : IAsyncLifetime
             body, null, _clientGone.Token, _keysEnded.Token);
     }
 
-    /// <summary>Tells a test when the answer was read, which is the last moment before it is passed on.</summary>
+    /// <summary>
+    /// Tells a test when a request is about to be sent, and when its answer was read, which is the last moment before that is
+    /// passed on.
+    /// </summary>
     private sealed class ObservedLedger : IBudgetLedger
     {
         private readonly InMemoryBudgetLedger _inner = new(TimeProvider.System);
 
+        public Action? RequestCounted { get; set; }
+
         public Action? TokensReported { get; set; }
 
-        public CountedRequest? TryCountRequest(BudgetKey key, BudgetLimit limit, long expectedTokens) =>
-            _inner.TryCountRequest(key, limit, expectedTokens);
+        public CountedRequest? TryCountRequest(BudgetKey key, BudgetLimit limit, long expectedTokens)
+        {
+            var counted = _inner.TryCountRequest(key, limit, expectedTokens);
+            RequestCounted?.Invoke();
+            return counted;
+        }
 
         public void SetInputTokens(CountedRequest request, long tokens)
         {

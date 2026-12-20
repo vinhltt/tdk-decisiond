@@ -123,7 +123,7 @@ The commands are the same. Three things differ:
   tdkd-broker unlock
   ```
 
-  What the server answers does not matter. Windows gets the authority while it connects. An administrator starts the [broker service](provision-l2.md#windows) again with `Restart-Service tdkd-broker` instead.
+  What the server answers does not matter. Windows gets the authority while it connects. We have not tried this on a Windows that really lacked the authority. An administrator starts the [broker service](provision-l2.md#windows) again with `Restart-Service tdkd-broker` instead.
 - **Another program can hold the name of the pipe.** `unlock` then stops and says so. It cannot take the name away as it can on Linux, so end the other program first.
 
 ## macOS today

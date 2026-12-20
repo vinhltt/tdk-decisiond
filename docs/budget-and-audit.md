@@ -75,7 +75,7 @@ tail ~/.local/state/tdkd/audit.log
 | `profile`, `binding` | Profile, and the provider or endpoint |
 | `method`, `path` | The path as the broker lists it; an account id in it is not shown |
 | `upstream_status` | HTTP status of the provider; missing when there was no answer |
-| `error` | Why the broker refused or ended the call; for `stopped`, the reason: `lock`, `expired` after 12 hours, `signal` when the system or a program ended it, or `unreachable` when [its socket was gone](setup-and-unlock.md#when-you-log-out) |
+| `error` | Why the broker refused or ended the call. `client_gone` means that the program that asked went away, and `keys_wiped` that the keys were wiped before there was an answer to pass on, for example by `tdkd-broker lock`. For `stopped`, the reason: `lock`, `expired` after 12 hours, `signal` when the system or a program ended it, or `unreachable` when [its socket was gone](setup-and-unlock.md#when-you-log-out) |
 | `input_tokens`, `usage` | Tokens the provider reported; `usage` is `unknown` when it reported none. An estimate is not written here, so the sum of the log can be lower than the count in `tdkd status` |
 | `caller_pid`, `caller_cwd` | Process and folder of the program that asked |
 
