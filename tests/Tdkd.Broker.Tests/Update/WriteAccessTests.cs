@@ -78,6 +78,27 @@ public sealed class WriteAccessTests : IDisposable
     }
 
     [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task An_entry_is_examined_itself_also_when_it_is_a_link()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix files only");
+        var file = _directory.PathOf("sample");
+        File.WriteAllText(file, "sample");
+        var link = _directory.PathOf("link");
+        File.CreateSymbolicLink(link, "/etc");
+        var owner = UnixFile.CurrentUser;
+
+        Assert.Equal(new UnixEntry(owner, 1, IsLink: false, IsDirectory: false), UnixFile.FindEntry(file));
+        Assert.Equal(new UnixEntry(owner, 1, IsLink: true, IsDirectory: false), UnixFile.FindEntry(link));
+        Assert.Equal((0u, false, true), UnixFile.FindEntry("/etc/.") is { } system ? (system.Owner, system.IsLink, system.IsDirectory) : default);
+
+        Assert.Equal(0, (await ProcessRunner.RunAsync("ln", [file, _directory.PathOf("second")])).ExitCode);
+        Assert.Equal(2u, UnixFile.FindEntry(file)!.Names);
+        Assert.Null(UnixFile.FindEntry(_directory.PathOf("missing")));
+        Assert.Null(UnixFile.FindEntry(Path.Combine(file, "below-a-file")));
+    }
+
+    [Fact]
     public void A_folder_of_this_user_is_accepted_until_others_may_write_to_it()
     {
         var folder = Directory.CreateDirectory(_directory.PathOf("bin")).FullName;
@@ -135,6 +156,27 @@ public sealed class WriteAccessTests : IDisposable
 
         Assert.Equal(ExitCodes.UnsafeEnvironment, refusal.ExitCode);
         Assert.Contains(folder, refusal.Message);
+    }
+
+    /// <summary>An update of the programs of the service is as strict as the installation of the service.</summary>
+    [Fact]
+    public void On_Windows_the_user_who_asks_is_not_trusted_with_the_folder_of_the_service()
+    {
+        var folder = Directory.CreateDirectory(_directory.PathOf("bin")).FullName;
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(folder, Private);
+            WriteAccess.RequireExclusiveForService(folder);
+            LetOthersWrite(folder);
+            Assert.Throws<CommandException>(() => WriteAccess.RequireExclusiveForService(folder));
+            return;
+        }
+
+        WriteAccess.RequireExclusiveChain(folder);
+
+        var refusal = Assert.Throws<CommandException>(() => WriteAccess.RequireExclusiveForService(folder));
+        Assert.Contains("no administrators", refusal.Message);
+        WriteAccess.RequireExclusiveForService(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
     }
 
     /// <summary>Whoever may delete a folder can put another one in its place, however well its content is protected.</summary>

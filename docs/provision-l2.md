@@ -31,8 +31,10 @@ After you typed your password for `sudo`, it stays valid in that terminal for a 
    <!-- pending: first release -->
 
    ```sh
-   curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | sudo sh -s -- --system
+   /usr/bin/curl -q -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | /usr/bin/sudo /bin/sh -s -- --system
    ```
+
+   Write the whole paths, as above, and run the command from a shell you trust. [Install and update](install-and-update.md#install-for-the-broker-service) says why.
 
 2. Install and start the service. It creates the account `_tdkd`, and only the user who ran `sudo` may use the service.
 
@@ -85,6 +87,8 @@ sudo tdkd-broker model allow typesafe/jev-1.16 --profile sample-dev --provider o
 
 Each saved change restarts the service, so it takes effect at once. The daily count survives the restart.
 
+A question that still waits for a provider when a broker stops, restarts or crashes is ended, and `tdkd` sends it once more when a broker answers again. The provider may have counted the first one already, so you can pay for such a question twice. Both count against the daily budget.
+
 The service takes keys only from its own vault. The sources `env` and `exec` are refused, because nobody is there to set a variable for it.
 
 To use another profile in one of your projects, run `tdkd-broker profile bind . sample-dev` there, without `sudo`. [Profiles](profiles.md) explains the choice.
@@ -135,6 +139,9 @@ If macOS refuses to delete the account, allow your terminal under System Setting
 ## What you should know
 
 - **There is no recovery key.** If the vault of the service is lost, provision the keys again. Keep them where you got them.
+- **After you copied files of the service back from a backup, run `sudo tdkd-broker service install`.** Files copied with `sudo` belong to root, and the service cannot open them. The command gives them to the service. Until then, every command with `--service` refuses to work.
+- **The service accepts only folders that nobody else could have prepared.** When one of its folders is a link, belongs to another account, or is in a place that others can change, `service install`, `provision` and every command with `--service` refuse to work and name it. Find out who made it before you move it away.
+- **`tdkd-broker service status` warns when others can read what opens the vault**, for example because somebody changed the rights of the folder. Then replace the keys at their providers and run the command that it names.
 - **On Linux, a copy of the whole disk can open the vault** when the machine has no usable TPM 2.0 chip. The service must start without you, so the system keeps what opens the vault. systemd encrypts it with a key of this machine, and without a chip that key is on the same disk. Encrypt the disk if somebody could copy it. We conclude this from how systemd stores the key; we have not tried it, and a real TPM chip has not been tested either.
 - **On macOS, and on Linux without systemd credentials**, what opens the vault is a plain file that only the service and an administrator can read. A copy of the disk opens the vault. On a Mac, turn on FileVault.
 - **Every profile in the vault is always unlocked.** Put only those keys into it that agents may use at any time, and set a [budget](budget-and-audit.md).

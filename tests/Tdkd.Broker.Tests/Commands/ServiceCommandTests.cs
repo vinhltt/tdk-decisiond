@@ -359,6 +359,25 @@ public sealed class ServiceCommandTests : IDisposable
         Assert.Matches(@"Users:\s+sample", running.Output);
     }
 
+    [Fact]
+    public async Task The_status_says_when_others_can_read_what_opens_the_vault()
+    {
+        _world.Service.Installed();
+        _world.Service.State = _world.Service.State with { IsRunning = true, Identity = IdentityProtection.FilePermissions };
+        var closed = await _world.RunAsync(new UserAtTerminal(), "service", "status");
+        _world.Service.State = _world.Service.State with { Exposure = new IdentityExposure("/sample/data", "sample-remedy") };
+        var open = await _world.RunAsync(new UserAtTerminal(), "service", "status");
+
+        Assert.Contains("only the service can read", closed.Output);
+        Assert.DoesNotContain("warning", closed.Output);
+        Assert.Equal(ExitCodes.Success, open.ExitCode);
+        Assert.DoesNotContain("only the service can read", open.Output);
+        Assert.Contains("others can read", open.Output);
+        Assert.Contains("can read /sample/data", open.Output);
+        Assert.Contains("replace them at their providers", open.Output);
+        Assert.Contains("  sample-remedy", open.Output);
+    }
+
     /// <summary>With sudo in front where there is one.</summary>
     private static string Administrator(string command) => ServicePlatform.AdministratorCommand(command);
 

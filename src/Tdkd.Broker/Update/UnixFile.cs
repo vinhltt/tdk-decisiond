@@ -10,8 +10,16 @@ namespace Tdkd.Broker.Update;
 internal sealed partial record UnixFile(uint Owner, uint Group, UnixFileMode Mode)
 {
     private const int CurrentDirectory = -100; // AT_FDCWD
-    private const uint Wanted = 0x2 | 0x8 | 0x10 | 0x100; // STATX_MODE, STATX_UID, STATX_GID, STATX_INO
+    private const int DoNotFollow = 0x100; // AT_SYMLINK_NOFOLLOW
+
+    // STATX_TYPE, STATX_MODE, STATX_NLINK, STATX_UID, STATX_GID, STATX_INO
+    private const uint Wanted = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x100;
     private const int PermissionBits = 0xFFF;
+    private const int KindBits = 0xF000;
+    private const int LinkKind = 0xA000;
+    private const int DirectoryKind = 0x4000;
+    private const int NoSuchEntry = 2; // ENOENT
+    private const int NotADirectory = 20; // ENOTDIR
 
     // struct statx is 256 bytes on every Linux architecture; struct stat is 144 bytes on both macOS architectures.
     private const int BufferSize = 256;
@@ -25,14 +33,35 @@ internal sealed partial record UnixFile(uint Owner, uint Group, UnixFileMode Mod
         var (owner, group, mode) = OperatingSystem.IsMacOS() ? (16, 20, 4) : (20, 24, 28);
         if (!TryExamine(path, buffer))
         {
-            var error = Marshal.GetLastPInvokeError();
-            throw new IOException($"{path}: {Marshal.GetPInvokeErrorMessage(error)}", new Win32Exception(error));
+            throw Failure(path, Marshal.GetLastPInvokeError());
         }
 
         return new UnixFile(
             BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(owner)),
             BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(group)),
             (UnixFileMode)(BinaryPrimitives.ReadUInt16LittleEndian(buffer.AsSpan(mode)) & PermissionBits));
+    }
+
+    /// <summary>Examines what is at a path itself: a link there is not followed. Returns null when there is nothing.</summary>
+    /// <exception cref="IOException">The path cannot be examined.</exception>
+    public static UnixEntry? FindEntry(string path)
+    {
+        var buffer = new byte[BufferSize];
+        if (!TryExamine(path, buffer, follow: false))
+        {
+            var error = Marshal.GetLastPInvokeError();
+            return error is NoSuchEntry or NotADirectory ? null : throw Failure(path, error);
+        }
+
+        var (owner, mode) = OperatingSystem.IsMacOS() ? (16, 4) : (20, 28);
+        var kind = BinaryPrimitives.ReadUInt16LittleEndian(buffer.AsSpan(mode)) & KindBits;
+        return new UnixEntry(
+            BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(owner)),
+            OperatingSystem.IsMacOS()
+                ? BinaryPrimitives.ReadUInt16LittleEndian(buffer.AsSpan(6))
+                : BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(16)),
+            IsLink: kind == LinkKind,
+            IsDirectory: kind == DirectoryKind);
     }
 
     /// <summary>
@@ -54,13 +83,22 @@ internal sealed partial record UnixFile(uint Owner, uint Group, UnixFileMode Mod
         uint UInt32At(int offset) => BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(offset));
     }
 
-    private static bool TryExamine(string path, byte[] buffer) => 0 == (OperatingSystem.IsMacOS()
-        ? ReadMac(path, ref buffer[0])
-        : statx(CurrentDirectory, path, 0, Wanted, ref buffer[0]));
+    private static IOException Failure(string path, int error) =>
+        new($"{path}: {Marshal.GetPInvokeErrorMessage(error)}", new Win32Exception(error));
 
-    // On x64 the plain name is the old call with 32-bit inode numbers and another layout.
-    private static int ReadMac(string path, ref byte buffer) =>
-        RuntimeInformation.ProcessArchitecture == Architecture.X64 ? stat64(path, ref buffer) : stat(path, ref buffer);
+    private static bool TryExamine(string path, byte[] buffer, bool follow = true) => 0 == (OperatingSystem.IsMacOS()
+        ? ReadMac(path, ref buffer[0], follow)
+        : statx(CurrentDirectory, path, follow ? 0 : DoNotFollow, Wanted, ref buffer[0]));
+
+    // On x64 the plain names are the old calls with 32-bit inode numbers and another layout.
+    private static int ReadMac(string path, ref byte buffer, bool follow) =>
+        (RuntimeInformation.ProcessArchitecture == Architecture.X64, follow) switch
+        {
+            (true, true) => stat64(path, ref buffer),
+            (true, false) => lstat64(path, ref buffer),
+            (false, true) => stat(path, ref buffer),
+            (false, false) => lstat(path, ref buffer),
+        };
 
     [LibraryImport("libc")]
     private static partial uint geteuid();
@@ -74,4 +112,14 @@ internal sealed partial record UnixFile(uint Owner, uint Group, UnixFileMode Mod
 
     [LibraryImport("libSystem.dylib", EntryPoint = "stat$INODE64", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int stat64(string path, ref byte buffer);
+
+    [LibraryImport("libSystem.dylib", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int lstat(string path, ref byte buffer);
+
+    [LibraryImport("libSystem.dylib", EntryPoint = "lstat$INODE64", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int lstat64(string path, ref byte buffer);
 }
+
+/// <summary>What is at a path itself, which may be a link.</summary>
+/// <param name="Names">How many names the file has. With more than one, it is also somewhere else.</param>
+internal sealed record UnixEntry(uint Owner, uint Names, bool IsLink, bool IsDirectory);
