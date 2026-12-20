@@ -21,11 +21,15 @@ public sealed class ForwarderTests : IAsyncLifetime
     private static readonly BudgetKey Binding = new("sample-dev", "sample-gw");
 
     private readonly CancellationTokenSource _clientGone = new();
-    private readonly CancellationTokenSource _keysEnded = new();
     private readonly RecordedAudit _audit = new();
     private readonly ObservedLedger _ledger = new();
     private readonly KeyStore _keys = new();
+    private readonly FakeListener _listener = new();
+    private readonly KeyUse _keyUse;
     private FakeUpstream _upstream = null!;
+
+    public ForwarderTests() =>
+        _keyUse = new KeyUse(_keys, _listener, DaemonPolicy.ForUser(TimeSpan.FromHours(12)), TimeProvider.System);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -33,9 +37,9 @@ public sealed class ForwarderTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
+        await _keyUse.DisposeAsync();
         _keys.Dispose();
         _clientGone.Dispose();
-        _keysEnded.Dispose();
         await _upstream.DisposeAsync();
     }
 
@@ -47,7 +51,7 @@ public sealed class ForwarderTests : IAsyncLifetime
         AnswerAfter(TimeSpan.FromMinutes(1));
         var call = await SendAsync(hasKey);
 
-        await EndKeysAsync();
+        EndKeys();
 
         var outcome = await call.WaitAsync(AtOnce, Token);
         AssertEndedWithTheKeys(outcome);
@@ -77,7 +81,7 @@ public sealed class ForwarderTests : IAsyncLifetime
         await Task.Delay(300, Token);
         Assert.False(call.IsCompleted, "The call ended with its client, so nobody knows what it cost");
 
-        await EndKeysAsync();
+        EndKeys();
 
         AssertEndedWithTheKeys(await call.WaitAsync(AtOnce, Token));
     }
@@ -88,7 +92,8 @@ public sealed class ForwarderTests : IAsyncLifetime
         AnswerAfter(TimeSpan.FromMinutes(1));
         var call = await SendAsync();
 
-        await Task.WhenAll(_clientGone.CancelAsync(), EndKeysAsync());
+        EndKeys();
+        await _clientGone.CancelAsync();
 
         AssertEndedWithTheKeys(await call.WaitAsync(AtOnce, Token));
     }
@@ -97,7 +102,7 @@ public sealed class ForwarderTests : IAsyncLifetime
     public async Task An_answer_that_is_complete_when_the_keys_end_counts_and_is_not_passed_on()
     {
         AnswerAfter(TimeSpan.Zero);
-        _ledger.TokensReported = () => EndKeysAsync();
+        _ledger.TokensReported = EndKeys;
 
         var outcome = await ForwardAsync(hasKey: false, new MemoryStream(Encoding.UTF8.GetBytes(Body)));
 
@@ -139,10 +144,31 @@ public sealed class ForwarderTests : IAsyncLifetime
         await sending.Writer.WriteAsync("{"u8.ToArray(), Token);
         var call = ForwardAsync(hasKey: true, sending.Reader.AsStream());
 
-        await EndKeysAsync();
+        EndKeys();
 
         AssertEndedWithTheKeys(await call.WaitAsync(AtOnce, Token), usedTokens: 0, requests: 0);
         Assert.Empty(_upstream.Requests);
+    }
+
+    /// <summary>
+    /// The first look is taken when the request arrives. Its client can send the body long after that, and this is the last
+    /// moment before the key goes out.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_body_that_comes_after_the_address_was_lost_gets_no_key(bool hasKey)
+    {
+        var sending = new Pipe();
+        var call = ForwardAsync(hasKey, sending.Reader.AsStream());
+
+        _listener.IsReachable = false;
+        await sending.Writer.WriteAsync(Encoding.UTF8.GetBytes(Body), Token);
+        await sending.Writer.CompleteAsync();
+
+        AssertEndedWithTheKeys(await call.WaitAsync(AtOnce, Token), usedTokens: 0);
+        Assert.Empty(_upstream.Requests);
+        Assert.Equal(BrokerDaemon.StoppedByLostAddress, await _keyUse.StopReason.WaitAsync(AtOnce, Token));
     }
 
     /// <param name="usedTokens">One for each byte of the request, as long as the upstream did not say.</param>
@@ -160,12 +186,7 @@ public sealed class ForwarderTests : IAsyncLifetime
     private void AnswerAfter(TimeSpan delay) =>
         _upstream.Respond = _ => new FakeResponse(200, """{"usage":{"input_tokens":7}}""") { Delay = delay };
 
-    /// <summary>In the order of a lock: the keys first, and then the signal.</summary>
-    private Task EndKeysAsync()
-    {
-        _keys.Dispose();
-        return _keysEnded.CancelAsync();
-    }
+    private void EndKeys() => _keyUse.Wipe();
 
     /// <summary>Starts a call and returns once the upstream has the request.</summary>
     private async Task<Task<ForwardOutcome>> SendAsync(bool hasKey = true)
@@ -209,7 +230,7 @@ public sealed class ForwarderTests : IAsyncLifetime
             DaemonPolicy.ForService);
         return await forwarder.ForwardAsync(
             new ForwardCall(Binding.Profile, Binding.Binding, "POST", "/v1/systemone", null),
-            body, null, _clientGone.Token, _keysEnded.Token);
+            body, null, _clientGone.Token, _keyUse);
     }
 
     /// <summary>

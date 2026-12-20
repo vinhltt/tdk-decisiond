@@ -62,11 +62,6 @@ internal sealed partial class PipeListener : IBrokerListener
             _ => Interlocked.Exchange(ref _first, null) ?? CreateInstance(isFirst: false))
         .ConfigureKestrel(options => options.ListenNamedPipe(_pipeName, configure));
 
-    /// <summary>Nothing to do: the server has taken the first instance.</summary>
-    public void HandOver()
-    {
-    }
-
     public BrokerPeer? Admit(ConnectionContext connection)
     {
         if (connection.Features.Get<IConnectionNamedPipeFeature>()?.NamedPipe is not { } pipe

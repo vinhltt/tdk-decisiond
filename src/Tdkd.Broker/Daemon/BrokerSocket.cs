@@ -70,13 +70,27 @@ internal static class BrokerSocket
             File.Delete(path);
             socket.Bind(new UnixDomainSocketEndPoint(path));
             File.SetUnixFileMode(path, OwnerSocket);
-            return socket;
+            return WithoutItsFile(socket);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SocketException)
         {
             socket.Dispose();
             throw new BrokerChannelException($"The broker socket cannot be created at {path}", exception);
         }
+    }
+
+    /// <summary>
+    /// The runtime deletes the file at the path when it closes a socket that it has bound, also when another broker has put its
+    /// own there since. It knows nothing of a file for a socket that it got as a handle.
+    /// </summary>
+    private static Socket WithoutItsFile(Socket bound)
+    {
+        var handle = bound.SafeHandle.DangerousGetHandle();
+        bound.SafeHandle.SetHandleAsInvalid();
+
+        // Neither now nor by the garbage collection: without its handle it would wait forever for that to be released.
+        GC.SuppressFinalize(bound);
+        return new Socket(new SafeSocketHandle(handle, ownsHandle: true));
     }
 
     private static string DirectoryOf(string path) => Path.GetDirectoryName(path)

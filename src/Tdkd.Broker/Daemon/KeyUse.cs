@@ -5,8 +5,10 @@ namespace Tdkd.Broker.Daemon;
 /// asks here before it can get near a key.
 /// </summary>
 /// <remarks>
-/// The time is up at whichever comes first: the timer, which counts only while the computer is awake, or the time of day that
-/// the user was told. So neither sleep nor a clock that is set back makes the keys last longer.
+/// No clock tells how old the keys are: the timer stands still while the computer sleeps, and the time of day jumps when
+/// somebody sets it. So every look adds what has passed since the last one, by whichever of the two shows more. Neither sleep
+/// nor a clock that is set back makes the keys last longer then, and not both together either. Only what happens between two
+/// looks cannot be told apart, and they are seconds apart.
 /// </remarks>
 internal sealed class KeyUse : IAsyncDisposable
 {
@@ -20,6 +22,9 @@ internal sealed class KeyUse : IAsyncDisposable
     private readonly TaskCompletionSource<string> _stopReason = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _unused = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Lock _gate = new();
+    private TimeSpan _age;
+    private long _lastTimestamp;
+    private DateTimeOffset _lastTime;
     private int _running;
     private bool _isOver;
 
@@ -29,7 +34,9 @@ internal sealed class KeyUse : IAsyncDisposable
         _listener = listener;
         _policy = policy;
         _clock = clock;
-        ExpiresAt = clock.GetUtcNow() + policy.Lifetime;
+        _lastTimestamp = clock.GetTimestamp();
+        _lastTime = clock.GetUtcNow();
+        ExpiresAt = _lastTime + policy.Lifetime;
         _expiry = policy.Lifetime is { } lifetime
             ? clock.CreateTimer(_ => Stop(BrokerDaemon.StoppedByExpiry), null, lifetime, Timeout.InfiniteTimeSpan)
             : null;
@@ -62,7 +69,7 @@ internal sealed class KeyUse : IAsyncDisposable
     /// <remarks>Called from a timer as well, so it must not throw.</remarks>
     public bool IsAllowed()
     {
-        if (_clock.GetUtcNow() >= ExpiresAt)
+        if (IsTimeUp())
         {
             Stop(BrokerDaemon.StoppedByExpiry);
         }
@@ -140,6 +147,19 @@ internal sealed class KeyUse : IAsyncDisposable
         if (_check is not null)
         {
             await _check.DisposeAsync();
+        }
+    }
+
+    private bool IsTimeUp()
+    {
+        lock (_gate)
+        {
+            var (timestamp, time) = (_clock.GetTimestamp(), _clock.GetUtcNow());
+            var awake = _clock.GetElapsedTime(_lastTimestamp, timestamp);
+            var shown = time - _lastTime;
+            (_lastTimestamp, _lastTime) = (timestamp, time);
+            _age += awake > shown ? awake : shown;
+            return _age >= _policy.Lifetime;
         }
     }
 

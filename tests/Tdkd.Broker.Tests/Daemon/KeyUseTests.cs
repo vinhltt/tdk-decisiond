@@ -1,6 +1,3 @@
-using Microsoft.AspNetCore.Connections;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Tdkd.Broker.Daemon;
 
 namespace Tdkd.Broker.Tests.Daemon;
@@ -72,22 +69,5 @@ public sealed class KeyUseTests : IAsyncDisposable
         Assert.Null(service.ExpiresAt);
         Assert.True(service.TryBegin());
         Assert.False(keys.IsWiped);
-    }
-
-    private sealed class FakeListener : IBrokerListener
-    {
-        public bool IsReachable { get; set; } = true;
-
-        public void AddTo(IWebHostBuilder server, Action<ListenOptions> configure) => throw new NotSupportedException();
-
-        public void HandOver() => throw new NotSupportedException();
-
-        public BrokerPeer? Admit(ConnectionContext connection) => throw new NotSupportedException();
-
-        public void Release() => throw new NotSupportedException();
-
-        public void Dispose()
-        {
-        }
     }
 }

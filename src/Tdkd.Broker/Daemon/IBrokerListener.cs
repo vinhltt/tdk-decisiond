@@ -14,9 +14,6 @@ internal interface IBrokerListener : IDisposable
     /// <param name="configure">Sets up the protocol and the check of every connection. It must run before anything is read.</param>
     void AddTo(IWebHostBuilder server, Action<ListenOptions> configure);
 
-    /// <summary>Called once the server has started. From then on the server closes what it listens on.</summary>
-    void HandOver();
-
     /// <summary>
     /// Returns who is at the other end when they may use the broker, and null otherwise. The daemon drops a connection that
     /// is not admitted before it reads a byte of it.
@@ -32,8 +29,8 @@ internal interface IBrokerListener : IDisposable
     bool IsReachable => true;
 
     /// <summary>
-    /// Gives the address up while the server still answers on it, so that a broker that takes over sees a free address only
-    /// when this one will not touch it any more. An address that a newer broker already uses is left alone.
+    /// Gives the address up. The daemon calls this last, because others take a free address as the sign that it has stopped.
+    /// Until then they can connect, and get no answer. An address that a newer broker already uses is left alone.
     /// </summary>
     void Release();
 }

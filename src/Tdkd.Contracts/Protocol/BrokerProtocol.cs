@@ -14,7 +14,8 @@ namespace Tdkd.Contracts.Protocol;
 /// <para><c>GET /status</c> returns a <see cref="BrokerStatus"/>.</para>
 /// <para>
 /// <c>POST /lock</c> wipes the keys, answers 204 and ends the broker. A broker that runs as a service refuses it, because
-/// any program of an allowed user could send it.
+/// any program of an allowed user could send it. A request with <see cref="FinalStatusHeader"/> gets 200 and a last
+/// <see cref="BrokerStatus"/> instead, with everything that was counted. A broker that does not know the header answers 204.
 /// </para>
 /// </remarks>
 public static class BrokerProtocol
@@ -42,6 +43,11 @@ public static class BrokerProtocol
     /// that placeholder literally; only the broker knows the value.
     /// </summary>
     public const string UpstreamPathHeader = "X-Tdkd-Upstream-Path";
+
+    /// <summary>
+    /// Sent with <see cref="LockPath"/>, with any value, by a broker that takes over and goes on counting where this one stops.
+    /// </summary>
+    public const string FinalStatusHeader = "X-Tdkd-Final-Status";
 
     /// <summary>Carries the <see cref="BrokerError.Code"/> when the broker, not the upstream, produced the response.</summary>
     public const string ErrorHeader = "X-Tdkd-Error";

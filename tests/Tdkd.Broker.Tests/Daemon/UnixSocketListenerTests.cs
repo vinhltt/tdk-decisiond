@@ -62,15 +62,32 @@ public sealed class UnixSocketListenerTests : IDisposable
     [Fact]
     public void The_socket_of_another_broker_is_neither_taken_for_the_own_one_nor_deleted()
     {
-        using var listener = Listen();
         for (var attempt = 0; attempt < 50; attempt++)
         {
             // Binding removes the socket that was there.
+            using var listener = Listen();
             using var other = Listen();
 
             Assert.False(listener.IsReachable);
             listener.Release();
             Assert.True(other.IsReachable);
+        }
+    }
+
+    /// <summary>Its number can belong to the socket of the next broker by then.</summary>
+    [Fact]
+    public void A_listener_that_gave_its_address_up_leaves_what_comes_after_it_alone()
+    {
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            using var listener = Listen();
+            listener.Release();
+            using var next = Listen();
+
+            Assert.False(listener.IsReachable);
+            listener.Release();
+            listener.Dispose();
+            Assert.True(next.IsReachable);
         }
     }
 
