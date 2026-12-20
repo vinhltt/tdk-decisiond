@@ -171,9 +171,11 @@ internal sealed class WindowsPty : IPty
         public StandardHandles Handles =>
             new(_input.DangerousGetHandle(), _output.DangerousGetHandle(), _error.DangerousGetHandle());
 
-        public string ReadOutput() => File.ReadAllText(_outputFile);
+        // The program has ended, so the files are complete. A program that another test started at the same moment can still have
+        // them open, because Windows hands every inheritable handle to every new program.
+        public string ReadOutput() => SharedFile.ReadAllText(_outputFile);
 
-        public string ReadError() => File.ReadAllText(_errorFile);
+        public string ReadError() => SharedFile.ReadAllText(_errorFile);
 
         public void Dispose()
         {
