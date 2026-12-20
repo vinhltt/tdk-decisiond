@@ -167,10 +167,11 @@ public sealed class TokenLimitTests
         upstream.Respond = _ => new FakeResponse(
             ending == "tls" ? 200 : int.Parse(ending[..3]),
             ending.EndsWith("count", StringComparison.Ordinal) ? """{"usage":{"input_tokens":5}}""" : """{"error":"sample"}""");
+        using var refused = new RefusedPort();
         await using var world = new BrokerWorld();
         var broker = await UnlockAsync(
             world,
-            ending == "unreachable" ? $"http://127.0.0.1:{FreePort()}" : upstream.Origin,
+            ending == "unreachable" ? refused.Origin : upstream.Origin,
             limit: 1000,
             caPem: ending == "tls" ? otherAuthority.CertificatePem : null);
 
@@ -280,13 +281,6 @@ public sealed class TokenLimitTests
 
     private static long? Number(JsonElement entry, string property) =>
         entry.TryGetProperty(property, out var value) ? value.GetInt64() : null;
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
 
     /// <summary>An upstream that reads each request and closes the connection after <paramref name="answer"/>.</summary>
     private static string StartCuttingServer(string answer)

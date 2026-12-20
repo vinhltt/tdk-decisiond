@@ -24,6 +24,9 @@ public sealed class RefusedPort : IDisposable
 
     public int Number => ((IPEndPoint)_socket.LocalEndPoint!).Port;
 
+    /// <summary>The address of a server that does not run.</summary>
+    public string Origin => $"http://127.0.0.1:{Number}";
+
     public void Dispose()
     {
         _socket.Dispose();
