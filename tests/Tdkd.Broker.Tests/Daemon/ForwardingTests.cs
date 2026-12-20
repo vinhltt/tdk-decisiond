@@ -9,6 +9,7 @@ using Tdkd.Broker.Daemon;
 using Tdkd.Broker.Update;
 using Tdkd.Contracts.Protocol;
 using Tdkd.TestSupport;
+using Tdkd.TestSupport.Sockets;
 using Tdkd.TestSupport.Upstream;
 using Tdkd.Vault.Payload;
 
@@ -377,9 +378,10 @@ public sealed class ForwardingTests
             _ when int.TryParse(failure, out var status) => new FakeResponse(status, """{"error":{"message":"sample refusal"}}"""),
             _ => new FakeResponse(200, "{}"),
         };
+        using var refused = new RefusedPort();
         var origin = failure switch
         {
-            "unreachable" => $"http://127.0.0.1:{FreePort()}",
+            "unreachable" => refused.Origin,
             "connection-cut" => await StartCuttingServerAsync(),
             _ => upstream.Origin,
         };
@@ -556,13 +558,6 @@ public sealed class ForwardingTests
 
     private static Func<System.Text.Json.JsonElement, string?> Text(string property) =>
         entry => entry.TryGetProperty(property, out var value) ? value.GetString() : null;
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
 
     /// <summary>An upstream that reads the request and closes the connection in the middle of its answer.</summary>
     private static async Task<string> StartCuttingServerAsync()

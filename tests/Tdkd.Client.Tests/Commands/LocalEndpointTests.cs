@@ -164,20 +164,15 @@ public sealed class LocalEndpointTests : IDisposable
     }
 
     [Fact]
-    public async Task An_endpoint_that_does_not_run_is_an_upstream_failure()
+    public void An_endpoint_that_does_not_run_is_an_upstream_failure()
     {
-        string origin;
-        await using (var endpoint = await FakeUpstream.StartAsync())
-        {
-            origin = endpoint.Origin;
-        }
-
-        Declare(origin, "systemone");
+        using var refused = new RefusedPort();
+        Declare(refused.Origin, "systemone");
 
         var result = Ask();
 
         Assert.Equal(ExitCodes.UpstreamFailed, result.ExitCode);
-        Assert.Contains($"the local endpoint {origin} cannot be reached", result.Error);
+        Assert.Contains($"the local endpoint {refused.Origin} cannot be reached", result.Error);
     }
 
     [Fact]
