@@ -31,7 +31,7 @@ internal sealed class ServiceFolders(ServicePaths paths, uint administrator = Un
     private const UnixFileMode ReadByOthers = UnixFileMode.GroupRead | UnixFileMode.OtherRead;
 
     private const string NothingChanged = " Nothing was changed. ";
-    private const string MoveAway = "Move it away and run the command again.";
+    private const string MoveAway = "Find out who made it before you move it away, and then run the command again.";
 
     /// <summary>The service cannot do without these, and it only gets to them when they are its own.</summary>
     private static readonly string[] NeededByService =
@@ -45,13 +45,20 @@ internal sealed class ServiceFolders(ServicePaths paths, uint administrator = Un
     {
         foreach (var folder in (string[])[paths.SettingsDirectory, paths.DataDirectory, paths.RuntimeDirectory])
         {
-            if (UnixFile.FindEntry(folder) is { IsDirectory: false } entry)
+            var entry = UnixFile.FindEntry(folder);
+            if (entry is { IsDirectory: false })
             {
                 throw Refusal(
                     entry.IsLink
                         ? $"{folder} is a link, so whoever can change it decides which files the service uses."
                         : $"{folder} is not a folder.",
                     MoveAway);
+            }
+
+            // Only the other two are ever the service's own.
+            if (entry is not null && folder == paths.SettingsDirectory)
+            {
+                RequireOwner(folder, entry, service: null);
             }
 
             var above = Path.GetDirectoryName(folder)!;
@@ -84,7 +91,8 @@ internal sealed class ServiceFolders(ServicePaths paths, uint administrator = Un
             RequireOwner(folder, entry, service);
             if (WriteAccess.OthersCanChange(folder, entry.Owner))
             {
-                throw Refusal($"Accounts other than root and the service can change {folder}.", WriteAccess.Remedy("the service"));
+                throw Refusal(
+                    $"Accounts other than root and the service can change {folder}.", WriteAccess.RemedyForFolderAlone("the service"));
             }
         }
 
@@ -218,7 +226,7 @@ internal sealed class ServiceFolders(ServicePaths paths, uint administrator = Un
         {
             throw Refusal(
                 $"Users other than root can change {changeable}, so they could replace the files of the service.",
-                WriteAccess.Remedy("root"));
+                WriteAccess.RemedyForFolderAlone("root"));
         }
     }
 }
