@@ -3,7 +3,7 @@ using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging;
+using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.E2E.Tests.Install;
 
@@ -30,8 +30,7 @@ internal sealed class LocalReleases : IAsyncDisposable
 
     public static async Task<LocalReleases> StartAsync()
     {
-        var builder = WebApplication.CreateSlimBuilder();
-        builder.Logging.ClearProviders();
+        var builder = TestServer.CreateBuilder();
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
         var releases = new LocalReleases(builder.Build());
         releases._server.Run(releases.AnswerAsync);

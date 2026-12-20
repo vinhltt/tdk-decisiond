@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using Tdkd.Client.Transport;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Upstream;
+using Tdkd.TestSupport.Sockets;
 using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.Client.Tests.Commands;
@@ -141,18 +142,20 @@ public sealed class LocalEndpointTests : IDisposable
     [InlineData("[::1]")]
     public async Task An_endpoint_that_listens_only_on_the_IPv6_loopback_address_is_reached(string host)
     {
-        using var listener = new TcpListener(IPAddress.IPv6Loopback, 0);
+        // The client tries 127.0.0.1 first for the name, where another program could have the same port.
+        using var port = new RefusedPort();
+        using var listener = new TcpListener(IPAddress.IPv6Loopback, port.Number);
         try
         {
             listener.Start();
         }
-        catch (SocketException exception)
+        catch (SocketException exception) when (exception.SocketErrorCode != SocketError.AddressAlreadyInUse)
         {
             Assert.Skip($"This machine has no IPv6 loopback address: {exception.SocketErrorCode}");
         }
 
         var serving = AnswerOnceAsync(listener, """{"answers":{"answer":{"type":"noul","noul":0.8}}}""");
-        Declare($"http://{host}:{((IPEndPoint)listener.LocalEndpoint).Port}", "systemone");
+        Declare($"http://{host}:{port.Number}", "systemone");
 
         var result = Ask();
 
