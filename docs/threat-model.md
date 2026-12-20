@@ -92,7 +92,7 @@ The service (L2) is the boundary that L1 is not. It runs under the account `_tdk
 
 - **The programs are in `/opt/tdkd/bin`**, where only root can change them, because `/usr/local/bin` often belongs to the user who installed Homebrew. Commands for the service refuse to run from a place that other users can change. Call them with the whole path after `sudo`, because `sudo` looks through your own folders on macOS. A false broker in one of them would not refuse anything.
 - **What opens the vault is a plain file** that only the service and root can read. Turn on FileVault if somebody could copy the disk.
-- **Every user can interrupt the service.** macOS lets any program start a system service again with `launchctl kickstart`, or hold it at its start. Requests that are running break off. The program gets no key that way, and no used budget back. If `tdkd` finds no broker although you installed the service, run `sudo /opt/tdkd/bin/tdkd-broker service install`, which starts it again.
+- **Every user of the machine can restart or freeze the service**, also one who is not on its list. macOS allows that for every system service, with `launchctl kickstart`, and no setting of the service prevents it. Requests that are running break off, and a frozen service answers nobody until it is started again. The user cannot read a key that way and gets no used budget back, because the service writes a request down before it sends it. Nobody else can take the place of the service meanwhile: only root and the service itself can write to the folder of its socket. `tdkd` waits a few seconds at most, says that the service does not answer, and names the command that starts it again: `sudo /opt/tdkd/bin/tdkd-broker service install`.
 
 ## Windows
 

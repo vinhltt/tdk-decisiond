@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using Tdkd.Contracts;
 using Tdkd.E2E.Tests.Support;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Pty;
@@ -26,6 +28,9 @@ internal sealed class ServiceMachine : IAsyncDisposable
 
     private const string AuthorityFile = "ca.pem";
     private const string ConsentVariable = "TDKD_SERVICE_TESTS";
+
+    /// <summary>The client waits five seconds for an answer. The rest is for a slow machine.</summary>
+    private static readonly TimeSpan PatienceOfTheClient = TimeSpan.FromSeconds(15);
 
     private readonly TemporaryDirectory _directory = new();
     private readonly List<string> _printed = [];
@@ -171,6 +176,60 @@ internal sealed class ServiceMachine : IAsyncDisposable
     /// <summary>The agent asks one yes or no question through the service.</summary>
     public Task<ProcessResult> AskAsync() => RunAsAgentAsync(
         Client, "is", "--question", "Is this a sample?", "--profile", Profile, "--provider", Endpoint);
+
+    public Task SetBudgetAsync(string limit, int value) => RequireBrokerAsync(
+        ["budget", "set", "--profile", Profile, "--provider", Endpoint, limit, $"{value}", "--service"]);
+
+    /// <summary>
+    /// For a service that does not answer: every command of the client ends soon and says how to get the service back.
+    /// </summary>
+    public async Task RequireClientNamesTheWayBackAsync()
+    {
+        const string request = """{"kind":"noul","question":"Is this a sample?","state":"Sample"}""";
+        string[][] commands =
+        [
+            [Client, "status"],
+            [Client, "is", "--question", "Is this a sample?", "--profile", Profile, "--provider", Endpoint],
+            ["sh", "-c", $"echo '{request}' | {Client} decide --profile {Profile} --provider {Endpoint}"],
+        ];
+        foreach (var command in commands)
+        {
+            var watch = Stopwatch.StartNew();
+            var result = await RunAsAgentAsync(command);
+            var shown = $"{string.Join(' ', command)}: {result.ExitCode}\n{result.StandardOutput}{result.StandardError}";
+
+            Assert.True(watch.Elapsed < PatienceOfTheClient, $"After {watch.Elapsed}: {shown}");
+            Assert.True(result.ExitCode == (command is [_, "status"] ? ExitCodes.Success : ExitCodes.BrokerLocked), shown);
+            Assert.Contains("not answering, although the broker service is installed", shown);
+            Assert.Contains($"Ask the user to run '{Host.RestartCommand}' in their own terminal", shown);
+        }
+    }
+
+    /// <summary>
+    /// For a service that does not answer: neither the agent nor another user can listen where the clients look for it.
+    /// </summary>
+    public async Task RequireAddressIsClosedAsync()
+    {
+        var shared = SharedFolder();
+        Assert.Equal(0, (await RunAsAgentAsync(Listen($"{shared}/sample.sock"))).ExitCode);
+
+        string[][] attempts =
+        [
+            Listen(Socket),
+            ["mv", Host.Runtime, $"{Host.Runtime}.old"],
+            ["ln", "-s", shared, Host.Runtime],
+            ["touch", $"{Host.Runtime}/sample"],
+        ];
+        foreach (var attempt in attempts)
+        {
+            Assert.True((await RunAsAgentAsync(attempt)).ExitCode != 0, $"The agent: {string.Join(' ', attempt)}");
+            Assert.True((await RunAsStrangerAsync(attempt[0], attempt[1..])).ExitCode != 0, $"A stranger: {string.Join(' ', attempt)}");
+        }
+
+        // A service that was killed leaves its socket behind, so whoever wants the address has to delete that first.
+        static string[] Listen(string path) =>
+            ["perl", "-MIO::Socket::UNIX", "-e", "unlink $ARGV[0]; IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 1) or die $!", path];
+    }
 
     /// <returns>Zero when the service does not serve.</returns>
     public Task<int> ProcessIdAsync() => Host.ProcessIdAsync(this);

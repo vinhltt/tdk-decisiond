@@ -1,6 +1,7 @@
 using System.Globalization;
 using Tdkd.Contracts;
 using Tdkd.E2E.Tests.MacOS;
+using Tdkd.TestSupport;
 
 namespace Tdkd.E2E.Tests.Service;
 
@@ -35,6 +36,9 @@ internal abstract class ServiceHost
     /// <summary>What a user would type to stop the service.</summary>
     public abstract string[] StopCommand { get; }
 
+    /// <summary>What the client tells the user to type when the service does not answer.</summary>
+    public abstract string RestartCommand { get; }
+
     /// <summary>Files with secrets that the system itself makes for the service.</summary>
     public abstract IReadOnlyList<string> SystemFilesWithSecrets(int process);
 
@@ -49,6 +53,11 @@ internal abstract class ServiceHost
 
     /// <returns>False when the service does not serve afterwards.</returns>
     public abstract Task<bool> RestartAsync(ServiceMachine machine);
+
+    /// <summary>
+    /// Ends the process in the middle of its work, as the least of all users who can. The system starts the service again.
+    /// </summary>
+    public abstract Task<ProcessResult> InterruptAsync(ServiceMachine machine);
 
     /// <summary>What the service printed.</summary>
     public abstract Task<string> LogAsync(ServiceMachine machine);
@@ -101,6 +110,8 @@ internal sealed class SystemdHost : ServiceHost
 
     public override string[] StopCommand => ["systemctl", "--no-ask-password", "stop", Unit];
 
+    public override string RestartCommand => "sudo systemctl restart tdkd-broker";
+
     public override string RemovalScript => $"""
         systemctl disable --now {Unit} 2>/dev/null
         rm -rf {ServiceFile} {ServiceFile}.d {Settings} {Data} {Runtime}
@@ -124,6 +135,9 @@ internal sealed class SystemdHost : ServiceHost
 
     public override async Task<bool> RestartAsync(ServiceMachine machine) =>
         (await machine.RunAsRootAsync("systemctl", "restart", Unit)).ExitCode == ExitCodes.Success;
+
+    public override Task<ProcessResult> InterruptAsync(ServiceMachine machine) =>
+        machine.RunAsRootAsync("systemctl", "kill", "--signal=KILL", Unit);
 
     public override async Task<string> LogAsync(ServiceMachine machine) =>
         (await machine.RunAsRootAsync("journalctl", "--unit", Unit, "--no-pager", "--output=cat")).StandardOutput;
@@ -192,6 +206,8 @@ internal sealed class LaunchdHost : ServiceHost
 
     public override string[] StopCommand => ["launchctl", "bootout", Job];
 
+    public override string RestartCommand => "sudo /opt/tdkd/bin/tdkd-broker service install";
+
     public override string RemovalScript => $"""
         launchctl bootout {Job} 2>/dev/null
         launchctl enable {Job}
@@ -233,6 +249,10 @@ internal sealed class LaunchdHost : ServiceHost
 
         return false;
     }
+
+    /// <summary>launchd lets every user start a job of the system again, whatever it is doing.</summary>
+    public override Task<ProcessResult> InterruptAsync(ServiceMachine machine) =>
+        machine.RunAsAgentAsync("launchctl", "kickstart", "-k", Job);
 
     public override async Task<string> LogAsync(ServiceMachine machine) =>
         (await machine.RunAsRootAsync("cat", $"{Data}/service.log")).StandardOutput;

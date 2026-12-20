@@ -90,16 +90,25 @@ public class ServiceUseTests
     }
 
     [Fact]
+    public async Task While_the_service_is_stopped_the_client_says_so_and_nobody_takes_its_address()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
+        await using var cleanup = machine;
+        await machine.RequireRootAsync(ServiceMachine.Host.StopCommand);
+        await machine.WaitUntilAsync(async () => await machine.ProcessIdAsync() == 0, "The end of the process");
+
+        await machine.RequireClientNamesTheWayBackAsync();
+        await machine.RequireAddressIsClosedAsync();
+    }
+
+    [Fact]
     public async Task The_used_budget_survives_a_restart_and_a_crash()
     {
         await using var upstream = await SystemOne.StartAsync();
         var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
         await using var cleanup = machine;
-        await machine.RequireBrokerAsync(
-        [
-            "budget", "set", "--profile", ServiceMachine.Profile, "--provider", ServiceMachine.Endpoint, "--requests-per-day", "3",
-            "--service",
-        ]);
+        await machine.SetBudgetAsync("--requests-per-day", 3);
 
         Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
         Assert.True(await ServiceMachine.Host.RestartAsync(machine));
@@ -115,6 +124,36 @@ public class ServiceUseTests
 
         Assert.Equal(ExitCodes.BudgetExhausted, (await machine.AskAsync()).ExitCode);
         Assert.Equal(3, upstream.Requests.Count);
+    }
+
+    /// <summary>The request was sent, so it stays in the used budget, with the tokens that it probably cost.</summary>
+    [Theory]
+    [InlineData("--requests-per-day")]
+    [InlineData("--input-tokens-per-day")]
+    public async Task A_request_that_an_interruption_cuts_off_is_not_given_back(string limit)
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        upstream.Respond = _ => SystemOne.Noul() with
+        {
+            Delay = upstream.Requests.Count == 1 ? TimeSpan.FromMinutes(2) : TimeSpan.Zero,
+        };
+        var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
+        await using var cleanup = machine;
+        await machine.SetBudgetAsync(limit, 1);
+        var process = await machine.ProcessIdAsync();
+
+        var cutOff = machine.AskAsync();
+        await machine.WaitUntilAsync(() => Task.FromResult(upstream.Requests.Count == 1), "The request to the upstream");
+        var interrupted = await ServiceMachine.Host.InterruptAsync(machine);
+        await machine.WaitUntilAsync(
+            async () => await machine.ProcessIdAsync() is not 0 and var next && next != process
+                && await machine.ExistsAsync(ServiceMachine.Socket),
+            "The start after the interruption");
+
+        Assert.True(interrupted.ExitCode == 0, interrupted.StandardError);
+        Assert.NotEqual(ExitCodes.Success, (await cutOff).ExitCode);
+        Assert.Equal(ExitCodes.BudgetExhausted, (await machine.AskAsync()).ExitCode);
+        Assert.Single(upstream.Requests);
     }
 
     [Fact]

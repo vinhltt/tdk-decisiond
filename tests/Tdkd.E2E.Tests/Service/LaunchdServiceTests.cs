@@ -121,36 +121,28 @@ public class LaunchdServiceTests
     }
 
     /// <summary>
-    /// The limit of the service on macOS, written down as a test: launchd lets every user start a job of the system again, and
-    /// also hold it before its first step. That interrupts the service, but it gives nothing away and no budget back.
+    /// For every user who asks, launchd even holds the job before its first step, until somebody starts it again. That is the limit
+    /// of the service on macOS: the agent can keep it from working, but gets nothing for it.
     /// </summary>
     [Fact]
-    public async Task The_agent_can_interrupt_the_service_but_gains_nothing_by_it()
+    public async Task While_the_agent_holds_the_service_the_client_says_so_and_nobody_takes_its_address()
     {
         await using var upstream = await SystemOne.StartAsync();
         var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
         await using var cleanup = machine;
-        await machine.RequireBrokerAsync(
-        [
-            "budget", "set", "--profile", ServiceMachine.Profile, "--provider", ServiceMachine.Endpoint, "--requests-per-day", "2",
-            "--service",
-        ]);
-        Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
-        var process = await machine.ProcessIdAsync();
 
-        var restarted = await machine.RunAsAgentAsync("launchctl", "kickstart", "-k", "system/tdkd-broker");
-        await machine.WaitUntilAsync(
-            async () => await machine.ProcessIdAsync() is not 0 and var next && next != process, "The start after the interruption");
-        Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
         var held = await machine.RunAsAgentAsync("launchctl", "kickstart", "-k", "-s", "system/tdkd-broker");
-        var withoutService = await machine.AskAsync();
-        await machine.RequireBrokerAsync(["service", "install"]);
 
         Assert.True(
-            (restarted.ExitCode, held.ExitCode, withoutService.ExitCode) == (0, 0, ExitCodes.BrokerLocked),
+            (held.ExitCode, await machine.ProcessIdAsync()) == (0, 0),
             "launchd keeps the agent from this now. Correct what the documentation says about it");
-        Assert.Equal(ExitCodes.BudgetExhausted, (await machine.AskAsync()).ExitCode);
-        Assert.Equal(2, upstream.Requests.Count);
+        await machine.RequireClientNamesTheWayBackAsync();
+        await machine.RequireAddressIsClosedAsync();
+
+        // What the client told the user to run.
+        await machine.RequireBrokerAsync(["service", "install"]);
+        Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
+        Assert.Single(upstream.Requests);
     }
 
     /// <summary>With the commands of the documentation first, and then with the one that the status names.</summary>
