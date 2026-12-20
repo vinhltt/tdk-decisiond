@@ -137,6 +137,25 @@ public sealed class ServiceFlowTests : IAsyncDisposable
         Assert.Single(upstream.Requests);
     }
 
+    /// <summary>The system starts it again as soon as it has ended, and somebody is always connected.</summary>
+    [Fact]
+    public async Task The_service_gets_its_address_again_every_time()
+    {
+        _world.CreateVault(_world.ProfileFor("http://127.0.0.1:9"));
+        for (var start = 0; start < 10; start++)
+        {
+            await using var service = await _world.StartAsync();
+            await using var connected = await LocalAddress.ConnectAsync(
+                _world.Runtime.Address, TestContext.Current.CancellationToken);
+            Assert.Single((await service.StatusAsync()).Profiles);
+
+            _world.Runtime.Stop!();
+
+            Assert.Equal(ExitCodes.Success, await service.Run);
+            Assert.False(LocalAddress.IsTaken(_world.Runtime.Address));
+        }
+    }
+
     [Fact]
     [UnsupportedOSPlatform("windows")]
     public async Task A_request_that_cannot_be_counted_is_not_sent()

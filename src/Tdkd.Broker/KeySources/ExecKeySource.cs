@@ -101,9 +101,10 @@ internal sealed class ExecKeySource(KeySourceOptions options, TimeSpan timeout) 
         if (!EnvironmentPolicy.AllowedNames.Contains(name, StringComparer.Ordinal)
             && !options.AllowedVariables.Contains(name, StringComparer.Ordinal))
         {
-            throw new HelperException(
-                $"needs {VariableName.Describe(name)}, which no --key-env option names. Set the variable and add the option "
-                + "to unlock this profile.");
+            throw new HelperException(VariableName.MayBeShown(name)
+                ? $"needs {VariableName.Describe(name)}, which no --key-env option names. Set the variable and add the option "
+                    + "to unlock this profile."
+                : $"needs {VariableName.Describe(name)}. {VariableName.AdviceOnHidden}");
         }
 
         var value = EnvironBlock.Read(name)
