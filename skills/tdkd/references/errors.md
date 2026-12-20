@@ -30,7 +30,7 @@ The codes 60 to 65 are listed so that an agent can read a message that the user 
 
 ## More commands for the user
 
-Like every `tdkd-broker` command, these are for the user to run. After a change of a profile or a key, the user unlocks again.
+Like every `tdkd-broker` command, these are for the user to run. After a change of a profile, a key or a model, the user unlocks again.
 
 | Task | Command |
 |---|---|
@@ -55,5 +55,7 @@ When no message names a command, take it from here and leave the typing to the u
 | Update | `sudo tdkd-broker update` |
 
 On macOS, write `sudo /opt/tdkd/bin/tdkd-broker` instead of `sudo tdkd-broker`. On Windows, write `& "C:\Program Files\tdkd\tdkd-broker.exe"`, in a PowerShell that was started with "Run as administrator".
+
+`tdkd-broker lock` does not reach the service, so do not name it at L2. The user stops the service with `sudo systemctl stop tdkd-broker` on Linux, `sudo launchctl bootout system/tdkd-broker` on macOS, or `Stop-Service tdkd-broker` in that PowerShell on Windows.
 
 Choosing the profile of a directory works as without the service: the user runs `tdkd-broker profile bind <directory> <name>` without `sudo`.
