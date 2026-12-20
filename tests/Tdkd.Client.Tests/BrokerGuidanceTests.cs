@@ -59,5 +59,6 @@ public class BrokerGuidanceTests
         guidance.AddKey("sample-dev"),
         guidance.StopOnBudget("sample-dev", "openrouter"),
         guidance.InstallSameVersion(),
+        guidance.Update(),
     ];
 }
