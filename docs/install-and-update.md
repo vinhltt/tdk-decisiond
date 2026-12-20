@@ -102,6 +102,8 @@ openssl dgst -sha256 -verify release-signing-key.pub.pem -signature SHA256SUMS.s
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
+On macOS, write `shasum -a 256` instead of `sha256sum`.
+
 ## Warnings of macOS and Windows
 
 - **macOS:** the programs are signed ad hoc and are not notarized by Apple. Gatekeeper rejects a copy that is marked as downloaded with a browser, so macOS can refuse to open it. Install with the script, which checks the release signature itself. We have not tried a download with a real browser.
@@ -164,6 +166,12 @@ Run the commands that fit your installation. The second step deletes your vault 
 
    ```sh
    rm -r ~/.local/share/tdkd ~/.local/state/tdkd ~/.config/tdkd
+   ```
+
+   On macOS, everything is in one folder:
+
+   ```sh
+   rm -r ~/Library/Application\ Support/tdkd
    ```
 
 3. If you installed the service, remove it before its programs. You are asked whether to delete its vault.

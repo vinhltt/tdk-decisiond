@@ -111,6 +111,8 @@ sudo tail -n 20 '/Library/Application Support/tdkd/data/service.log'
 
 Both start the service again when the computer starts.
 
+When the service is installed but does not answer, `tdkd` says so and names the command that starts it again.
+
 To remove the service, its account and its list of users:
 
 ```sh
@@ -191,7 +193,7 @@ Every command from the sections above works with the whole path instead of `sudo
 & "C:\Program Files\tdkd\tdkd-broker.exe" budget set --profile sample-dev --provider openrouter --requests-per-day 200 --service
 ```
 
-An administrator stops and starts the service like any other. When it does not start, the event log of Windows says why:
+An administrator stops and starts the service like any other. When `tdkd` says that the service does not answer, run `Restart-Service tdkd-broker`. When it does not start, the event log of Windows says why:
 
 ```powershell
 Stop-Service tdkd-broker
