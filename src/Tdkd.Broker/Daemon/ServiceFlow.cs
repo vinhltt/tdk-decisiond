@@ -47,7 +47,7 @@ internal sealed record ServiceEnvironment
 /// </summary>
 /// <remarks>
 /// Nobody sits at a terminal, so everything that would be a question during unlock is a refusal here. The message goes to
-/// standard error, which the service manager records.
+/// standard error, which systemd records, or into the event log of Windows.
 /// </remarks>
 internal static class ServiceFlow
 {

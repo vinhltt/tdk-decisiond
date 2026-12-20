@@ -18,6 +18,9 @@ public sealed record ProcessOptions
 
     /// <summary>For a program that needs the login session, such as podman. Never for one that runs the broker or the client.</summary>
     public bool KeepsLoginSession { get; init; }
+
+    /// <summary>On Windows: runs the program as this user, whose folders the variables then have to name.</summary>
+    public Windows.WindowsUser? User { get; init; }
 }
 
 /// <summary>Runs a program with piped standard streams and collects what it printed.</summary>
@@ -28,16 +31,7 @@ public static class ProcessRunner
         string fileName, IEnumerable<string> arguments, ProcessOptions? options = null)
     {
         options ??= new ProcessOptions();
-        var start = new ProcessStartInfo(fileName, arguments)
-        {
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = options.WorkingDirectory ?? "",
-        };
-        Apply(options.Environment, start, options.KeepsLoginSession);
-
-        using var process = Process.Start(start)!;
+        using var process = Start(fileName, arguments, options);
         using var timeout = new CancellationTokenSource(options.Timeout);
         try
         {
@@ -52,6 +46,27 @@ public static class ProcessRunner
             process.Kill(entireProcessTree: true);
             throw new TimeoutException($"{Path.GetFileName(fileName)} did not end within {options.Timeout}");
         }
+    }
+
+    /// <summary>Starts a program that a test talks to while it runs. The caller writes its input and waits for its end.</summary>
+    public static Process Start(string fileName, IEnumerable<string> arguments, ProcessOptions options)
+    {
+        var start = new ProcessStartInfo(fileName, arguments)
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = options.WorkingDirectory ?? "",
+        };
+        Apply(options.Environment, start, options.KeepsLoginSession);
+        if (OperatingSystem.IsWindows() && options.User is { } user)
+        {
+            (start.UserName, start.Domain, start.PasswordInClearText) = (user.Name, ".", user.Password);
+            start.LoadUserProfile = true;
+            start.CreateNoWindow = true;
+        }
+
+        return Process.Start(start)!;
     }
 
     internal static void Apply(IReadOnlyDictionary<string, string?> variables, ProcessStartInfo start, bool keepsLoginSession)

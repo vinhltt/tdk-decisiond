@@ -1,5 +1,6 @@
 using System.CommandLine;
 using Tdkd.Broker.Commands;
+using Tdkd.Broker.Platform;
 using Tdkd.Contracts;
 
 namespace Tdkd.Broker.Tests.Commands;
@@ -50,9 +51,11 @@ public sealed class HelpTests
         var documented = (DocumentedCommand)command.Split(' ').Aggregate(
             (Command)root, (parent, name) => parent.Subcommands.Single(child => child.Name == name));
 
-        var examples = documented.Details.ReplaceLineEndings("\n").Replace("\\\n", " ", StringComparison.Ordinal).Split('\n')
+        var administrator = ServicePlatform.AdministratorCommand("");
+        var examples = documented.Details.ReplaceLineEndings("\n")
+            .Replace(OperatingSystem.IsWindows() ? "`\n" : "\\\n", " ", StringComparison.Ordinal).Split('\n')
             .Select(line => line.Trim())
-            .Select(line => line.StartsWith("sudo ", StringComparison.Ordinal) ? line["sudo ".Length..] : line)
+            .Select(line => line.StartsWith(administrator, StringComparison.Ordinal) ? $"tdkd-broker {line[administrator.Length..]}" : line)
             .Where(line => line.StartsWith("tdkd-broker ", StringComparison.Ordinal));
 
         Assert.All(examples, example => Assert.Empty(

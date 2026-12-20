@@ -214,7 +214,8 @@ find_command() {
   local -a words
   while IFS= read -r part; do
     read -r -a words <<<"$part"
-    [[ "$part" =~ ^(sudo )?(systemctl|journalctl) ]] && continue # They take the name of the unit, which is the same.
+    # These take the name of the service, which is the same.
+    [[ "$part" =~ ^((sudo )?(systemctl|journalctl)|(Start|Stop|Restart)-Service) ]] && continue
     for i in "${!words[@]}"; do
       word="${words[$i]}"
       if [ "$word" = tdkd ] || [ "$word" = tdkd-broker ]; then
@@ -225,7 +226,7 @@ find_command() {
         break
       fi
     done
-  done < <(sed -E "s/'(tdkd[^']*)'/\1/g; s/'[^']*'/QUOTED/g; s/\"[^\"]*\"/QUOTED/g; s/(^| )# .*//; s/ [<>] *[^ ]+//g; s/&&|\|\||[;|]( |$)/\n/g" <<<"$3")
+  done < <(sed -E "s/\& \"C:\\\\Program Files\\\\tdkd\\\\(tdkd(-broker)?)\.exe\"/\1/g; s/'(tdkd[^']*)'/\1/g; s/'[^']*'/QUOTED/g; s/\"[^\"]*\"/QUOTED/g; s/(^| )# .*//; s/ [<>] *[^ ]+//g; s/&&|\|\||[;|]( |$)/\n/g" <<<"$3")
 }
 
 # The options of the install scripts, which have no --help.
