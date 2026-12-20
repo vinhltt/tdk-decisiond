@@ -9,8 +9,18 @@ namespace Tdkd.Client.Tests;
 public sealed class StopSignalTests : IDisposable
 {
     private readonly ClientHarness _client = new();
+    private Process? _process;
 
-    public void Dispose() => _client.Dispose();
+    public void Dispose()
+    {
+        if (_process is { HasExited: false })
+        {
+            _process.Kill(entireProcessTree: true);
+        }
+
+        _process?.Dispose();
+        _client.Dispose();
+    }
 
     [Theory]
     [InlineData("INT", ExitCodes.Interrupted)]
@@ -28,7 +38,7 @@ public sealed class StopSignalTests : IDisposable
         _client.WriteConfig(
             $$"""{"local_endpoints":[{"name":"sample-local","origin":"{{endpoint.Origin}}","format":"systemone"}]}""");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        using var process = Start("is", "--question", "Sample?", "--provider", "sample-local");
+        var process = Start("is", "--question", "Sample?", "--provider", "sample-local");
         var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
         var error = process.StandardError.ReadToEndAsync(timeout.Token);
 
@@ -45,7 +55,7 @@ public sealed class StopSignalTests : IDisposable
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "A test cannot send a signal to one process on Windows");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        using var process = Start("decide");
+        var process = Start("decide");
 
         // More than a pipe holds, so this only ends when the program reads its input.
         await process.StandardInput.WriteAsync(new string(' ', 1024 * 1024).AsMemory(), timeout.Token);
@@ -65,7 +75,17 @@ public sealed class StopSignalTests : IDisposable
             WorkingDirectory = _client.WorkingDirectory,
         };
         start.Environment["HOME"] = _client.User.Home;
-        start.Environment.Remove("XDG_CONFIG_HOME");
-        return Process.Start(start)!;
+        start.Environment["XDG_RUNTIME_DIR"] = _client.PathOf("run");
+        foreach (var name in start.Environment.Keys.Where(IsSetting).ToList())
+        {
+            start.Environment.Remove(name);
+        }
+
+        return _process = Process.Start(start)!;
     }
+
+    /// <summary>The settings of the person who runs the tests. Without them, every folder is below the temporary home.</summary>
+    private static bool IsSetting(string name) =>
+        name.StartsWith("TDKD_", StringComparison.Ordinal)
+        || (name.StartsWith("XDG_", StringComparison.Ordinal) && name != "XDG_RUNTIME_DIR");
 }
