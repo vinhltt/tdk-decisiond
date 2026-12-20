@@ -151,14 +151,11 @@ public sealed class BrokerConnectionTests : IDisposable
         Assert.Contains($"broker: {state}", status.Output);
     }
 
-    /// <summary>The kernel accepts connections for a process that is stopped, so only the time limit ends the wait.</summary>
     [Fact]
-    public void A_service_that_hangs_ends_the_call_in_time_and_is_reported_in_the_same_way()
+    public async Task A_service_that_hangs_ends_the_call_in_time_and_is_reported_in_the_same_way()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix sockets only");
-        using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        listener.Bind(new UnixDomainSocketEndPoint(_client.ServiceSocket));
-        listener.Listen();
+        await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
+        service.IsFrozen = true;
         UseBothSockets();
         _client.Trust = new BrokerTrust(ClientHarness.CurrentUser, serviceUser: ClientHarness.CurrentUser);
         _client.HasService = true;
@@ -170,6 +167,22 @@ public sealed class BrokerConnectionTests : IDisposable
         Assert.Equal(ExitCodes.BrokerLocked, result.ExitCode);
         Assert.Contains("something listens on its socket but does not answer", result.Error);
         Assert.Contains(Guidance.RestartService(_client.User.Os), result.Error);
+    }
+
+    /// <summary>The user works with a broker of their own here, so to start the service again is not what helps.</summary>
+    [Fact]
+    public async Task A_broker_of_the_user_that_ends_is_not_mistaken_for_the_service()
+    {
+        await using var user = await FakeBroker.StartAsync(_client.UserSocket);
+        user.Forward = _ => null;
+        UseBothSockets();
+        _client.HasService = true;
+
+        var result = _client.Run(Ask);
+
+        Assert.Equal(ExitCodes.BrokerLocked, result.ExitCode);
+        Assert.Contains($"it closed the connection. {Guidance.Unlock}", result.Error);
+        Assert.DoesNotContain("starts the service again", result.Error);
     }
 
     [Fact]
