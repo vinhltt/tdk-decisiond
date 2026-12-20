@@ -125,6 +125,23 @@ public sealed class WindowsInstallScriptTests : IAsyncLifetime
     [Theory]
     [InlineData("pwsh")]
     [InlineData("powershell")]
+    public async Task A_folder_that_other_users_can_change_is_judged_before_a_program_in_it_is_started(string shell)
+    {
+        Directory.CreateDirectory(_user.InstallFolder);
+        File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), _user.Broker);
+        var changed = await ProcessRunner.RunAsync("icacls", [_user.InstallFolder, "/grant", "*S-1-5-32-545:(OI)(CI)(M)"]);
+        Assert.True(changed.ExitCode == 0, changed.StandardOutput + changed.StandardError);
+
+        var result = await RunAsync(shell);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.DoesNotContain("Installing tdkd", result.StandardOutput);
+        InstallScript.AssertSays("can be changed by users other than you and the administrators", result.StandardError);
+    }
+
+    [Theory]
+    [InlineData("pwsh")]
+    [InlineData("powershell")]
     public async Task A_folder_that_other_users_can_change_is_refused(string shell)
     {
         Directory.CreateDirectory(_user.InstallFolder);

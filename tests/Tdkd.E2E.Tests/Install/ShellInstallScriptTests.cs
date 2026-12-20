@@ -66,7 +66,7 @@ public sealed class ShellInstallScriptTests : IDisposable
         var result = await InstallScript.Released.RunAsync(_user, NoServer, "sh", ["--system"]);
 
         Assert.NotEqual(0, result.ExitCode);
-        Assert.Contains("sudo sh -s -- --system", result.StandardError);
+        Assert.Contains("/usr/bin/sudo /bin/sh -s -- --system", result.StandardError);
     }
 
     [Theory]
@@ -214,13 +214,149 @@ public sealed class ShellInstallScriptTests : IDisposable
         Assert.True(Directory.Exists(recent));
     }
 
+    [Fact]
+    public async Task A_program_that_others_may_change_is_not_started_before_the_folder_is_judged()
+    {
+        var marker = _user.PathOf("started");
+        Directory.CreateDirectory(_user.InstallFolder);
+        File.SetUnixFileMode(_user.InstallFolder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        await WritePlantedProgramAsync(_user.Client, marker, UnixFileMode.OtherWrite);
+
+        var result = await InstallFromAsync([]);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.False(File.Exists(marker), "The program of the folder was started");
+        Assert.Contains("Nothing was installed", result.StandardError);
+    }
+
+    [Fact]
+    public async Task A_program_in_a_folder_that_others_may_change_is_not_started()
+    {
+        var marker = _user.PathOf("started");
+        Directory.CreateDirectory(_user.InstallFolder);
+        await WritePlantedProgramAsync(_user.Client, marker, 0);
+        File.SetUnixFileMode(_user.InstallFolder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.OtherWrite | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+
+        var result = await InstallFromAsync([]);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.False(File.Exists(marker), "The program of the folder was started");
+    }
+
+    [Fact]
+    public async Task A_link_in_a_folder_that_every_user_may_change_is_refused_and_the_folder_is_named()
+    {
+        var real = Directory.CreateDirectory(_user.PathOf("real", "bin")).FullName;
+        var holder = Directory.CreateDirectory(Path.GetDirectoryName(_user.InstallFolder)!).FullName;
+        Directory.CreateSymbolicLink(_user.InstallFolder, real);
+        File.SetUnixFileMode(holder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.OtherWrite | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+
+        var result = await InstallFromAsync([]);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains($"chmod go-w {await PhysicalAsync(holder)}", result.StandardError);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(real));
+    }
+
+    [Fact]
+    public async Task A_folder_that_a_link_enters_and_leaves_again_counts_as_well()
+    {
+        var open = Directory.CreateDirectory(_user.PathOf("open")).FullName;
+        Directory.CreateDirectory(Path.Combine(open, "inner"));
+        var safe = Directory.CreateDirectory(_user.PathOf("safe")).FullName;
+        File.SetUnixFileMode(open, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.OtherWrite | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        Directory.CreateDirectory(Path.GetDirectoryName(_user.InstallFolder)!);
+        Directory.CreateSymbolicLink(_user.InstallFolder, Path.Combine(open, "inner", "..", "..", "safe"));
+
+        var result = await InstallFromAsync([]);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains($"chmod go-w {await PhysicalAsync(open)}", result.StandardError);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(safe));
+    }
+
+    [Fact]
+    public async Task A_link_in_a_sticky_folder_that_the_user_owns_is_accepted()
+    {
+        var real = Directory.CreateDirectory(_user.PathOf("real", "bin")).FullName;
+        var holder = Directory.CreateDirectory(Path.GetDirectoryName(_user.InstallFolder)!).FullName;
+        Directory.CreateSymbolicLink(_user.InstallFolder, real);
+        File.SetUnixFileMode(holder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.OtherWrite | UnixFileMode.OtherRead | UnixFileMode.OtherExecute | UnixFileMode.StickyBit);
+
+        var result = await InstallFromAsync([]);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(2, Directory.EnumerateFileSystemEntries(real).Count());
+    }
+
+    [Fact]
+    public async Task A_link_with_a_relative_target_and_a_link_to_a_link_are_followed()
+    {
+        var real = Directory.CreateDirectory(_user.PathOf("home", "elsewhere", "bin")).FullName;
+        var holder = Directory.CreateDirectory(Path.GetDirectoryName(_user.InstallFolder)!).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(holder, "second"), "../elsewhere/bin");
+        Directory.CreateSymbolicLink(_user.InstallFolder, "second");
+
+        var result = await InstallFromAsync([]);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(2, Directory.EnumerateFileSystemEntries(real).Count());
+    }
+
+    [Fact]
+    public async Task A_link_that_leads_to_itself_is_refused()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_user.InstallFolder)!);
+        Directory.CreateSymbolicLink(_user.InstallFolder, _user.InstallFolder);
+
+        var result = await InstallFromAsync([]);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains("too many links", result.StandardError);
+    }
+
+    [Fact]
+    public async Task A_missing_or_unusable_TMPDIR_does_not_matter_because_nothing_is_kept_there()
+    {
+        var result = await InstallFromAsync([], new Dictionary<string, string?> { ["TMPDIR"] = _user.PathOf("missing") });
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal([_user.Client, _user.Broker], _user.InstalledFiles);
+    }
+
+    [Fact]
+    public async Task A_system_install_asks_root_the_system_and_not_the_programs_the_PATH_names_first()
+    {
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "This is root");
+        var marker = _user.PathOf("started");
+        var tools = Directory.CreateDirectory(_user.PathOf("tools")).FullName;
+        WriteProgram(Path.Combine(tools, "id"), $"echo ran >{marker}\necho 0\n");
+
+        var result = await InstallScript.Released.RunAsync(
+            _user, NoServer, "sh", ["--system"], path: $"{tools}:{Environment.GetEnvironmentVariable("PATH")}");
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.False(File.Exists(marker), "A program of the PATH ran before the system folders were chosen");
+        Assert.Contains("must run as root", result.StandardError);
+    }
+
     private SignedRelease _release = null!;
+
+    private static async Task WritePlantedProgramAsync(string file, string marker, UnixFileMode extra)
+    {
+        await File.WriteAllTextAsync(file, $"#!/bin/sh\necho ran >{marker}\necho 9.9.9\n", TestContext.Current.CancellationToken);
+        File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | extra);
+    }
 
     /// <summary>The place of a folder without links, which is what the script names: on macOS the temporary folder is behind one.</summary>
     private static async Task<string> PhysicalAsync(string folder) =>
         (await ProcessRunner.RunAsync("sh", ["-c", "cd \"$1\" && pwd -P", "sh", folder])).StandardOutput.Trim();
 
-    private async Task<ProcessResult> InstallFromAsync(string[] options)
+    private async Task<ProcessResult> InstallFromAsync(string[] options, IReadOnlyDictionary<string, string?>? variables = null)
     {
         using var key = new ThrowawayKey();
         await using var server = await LocalReleases.StartAsync();
@@ -228,7 +364,7 @@ public sealed class ShellInstallScriptTests : IDisposable
         _release.Sign(key);
         server.Offered[_release.Version] = _release;
         server.Latest = _release.Version;
-        return await InstallScript.Trusting(key.PublicPem).RunAsync(_user, server.BaseUrl, "sh", options);
+        return await InstallScript.Trusting(key.PublicPem).RunAsync(_user, server.BaseUrl, "sh", options, variables: variables);
     }
 
     private async Task WriteInstalledProgramsAsync(string version)
@@ -252,7 +388,7 @@ public sealed class ShellInstallScriptTests : IDisposable
     {
         var tools = Directory.CreateDirectory(_user.PathOf("tools")).FullName;
         string[] all =
-            ["sh", "curl", "openssl", "uname", "grep", "sed", "mktemp", "mkdir", "cp", "mv", "rm", "chmod", "find", "id", "awk", "ls", "dirname"];
+            ["sh", "curl", "openssl", "uname", "grep", "sed", "mktemp", "mkdir", "cp", "mv", "rm", "chmod", "find", "id", "awk", "ls", "dirname", "readlink"];
         foreach (var tool in all.Where(tool => tool != missing))
         {
             File.CreateSymbolicLink(Path.Combine(tools, tool), InstallScript.FindProgram(tool)!);

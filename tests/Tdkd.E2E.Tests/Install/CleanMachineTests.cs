@@ -94,6 +94,84 @@ public sealed class CleanMachineTests : IAsyncLifetime
         Assert.Contains("setfacl -b /usr/local/bin", result.StandardError);
     }
 
+    [Theory]
+    [InlineData(Debian, AptInstall)]
+    [InlineData(Alpine, "apk add -q curl openssl")]
+    public async Task A_system_install_does_not_start_the_programs_that_the_PATH_of_the_caller_names_first(string image, string prepare)
+    {
+        var result = await RunAsync(
+            image,
+            $"{prepare} && mkdir /evil && for tool in id uname grep sed find awk openssl curl mktemp ls dirname readlink cp mv chmod; do "
+            + "printf '#!/bin/sh\\ntouch /evil/ran\\nexit 99\\n' >/evil/$tool; chmod 755 /evil/$tool; done && "
+            + "{ PATH=/evil:$PATH sh /script/install.sh --system; echo status=$?; ls /evil; ls /usr/local/bin; }");
+
+        Assert.Contains("status=0", result.StandardOutput);
+        Assert.DoesNotContain("ran", result.StandardOutput.Split('\n').Where(line => line == "ran"));
+        Assert.Contains("tdkd-broker", result.StandardOutput.Split('\n'));
+    }
+
+    [Fact]
+    public async Task The_curlrc_of_the_user_is_not_read_by_a_system_install()
+    {
+        var result = await RunAsync(
+            Debian,
+            $"{AptInstall} && printf 'trace-ascii = /tmp/curlrc-was-read\\n' >\"$HOME/.curlrc\" && "
+            + "{ sh /script/install.sh --system; echo status=$?; ls /tmp; }");
+
+        Assert.Contains("status=0", result.StandardOutput);
+        Assert.DoesNotContain("curlrc-was-read", result.StandardOutput);
+    }
+
+    [Fact]
+    public async Task A_system_install_says_how_to_restart_a_service_that_runs_the_old_version()
+    {
+        var result = await RunAsync(Debian, $"{AptInstall} && sh /script/install.sh --system");
+
+        Assert.Contains("sudo systemctl restart tdkd-broker", result.StandardOutput);
+        Assert.DoesNotContain("tdkd-broker setup", result.StandardOutput);
+    }
+
+    [Fact]
+    public async Task Where_ls_shows_no_access_list_a_folder_that_its_group_may_write_is_refused()
+    {
+        var result = await RunAsync(
+            Alpine,
+            "apk add -q curl openssl && adduser -D sample && cp /script/install.sh /tmp/install.sh && chmod 644 /tmp/install.sh && su -l sample -c \"mkdir -p ~/.local/bin && chmod 775 ~/.local/bin && "
+            + $"TDKD_INSTALL_BASE_URL={_server.BaseUrl} sh /tmp/install.sh; echo status=\\$?; ls -A ~/.local/bin\"");
+
+        Assert.Contains("status=1", result.StandardOutput);
+        Assert.Contains("chmod g-w", result.StandardError);
+        Assert.DoesNotContain("tdkd-broker", result.StandardOutput);
+    }
+
+    [Fact]
+    public async Task A_group_that_is_not_the_private_group_of_the_user_is_not_taken_for_one()
+    {
+        var result = await RunAsync(
+            Debian,
+            $"{AptInstall} && cp /script/install.sh /tmp/install.sh && chmod 644 /tmp/install.sh && mkdir -p /tmp/sample-home/.local/bin && chown -R 4242:100 /tmp/sample-home && "
+            + "chmod 775 /tmp/sample-home/.local/bin && { setpriv --reuid 4242 --regid 100 --clear-groups "
+            + $"env HOME=/tmp/sample-home TDKD_INSTALL_BASE_URL={_server.BaseUrl} sh /tmp/install.sh; echo status=$?; "
+            + "ls -A /tmp/sample-home/.local/bin; }");
+
+        Assert.True(result.StandardOutput.Contains("status=1"), result.StandardOutput + result.StandardError);
+        Assert.Contains("chmod go-w /tmp/sample-home/.local/bin", result.StandardError);
+        Assert.DoesNotContain("tdkd-broker", result.StandardOutput);
+    }
+
+    [Fact]
+    public async Task A_link_in_a_sticky_folder_that_belongs_to_another_user_is_refused()
+    {
+        var result = await RunAsync(
+            Debian,
+            $"{AptInstall} && mkdir -p /srv/real/.local/bin && setpriv --reuid nobody --regid nogroup --clear-groups ln -s /srv/real /tmp/linked-home && "
+            + "{ HOME=/tmp/linked-home sh /script/install.sh; echo status=$?; ls -A /srv/real/.local/bin; }");
+
+        Assert.Contains("status=1", result.StandardOutput);
+        Assert.Contains("/tmp/linked-home is a link that does not belong to you or root", result.StandardError);
+        Assert.DoesNotContain("tdkd-broker", result.StandardOutput);
+    }
+
     private Task<ProcessResult> RunAsync(string image, string commands) => ProcessRunner.RunAsync(
         "podman",
         [

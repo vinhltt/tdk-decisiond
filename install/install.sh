@@ -7,7 +7,7 @@
 #
 #   --version X   install version X instead of the newest release
 #   --system      install into /usr/local/bin for the broker service, or into /opt/tdkd/bin on macOS; must run as root, so pipe
-#                 into "sudo sh -s -- --system"
+#                 into "/usr/bin/sudo /bin/sh -s -- --system". Only the system folders are searched for tools then.
 #
 # Nothing is installed before the signature of the checksum list, the checksums and the version of both programs were
 # checked. The list names no version, so an old release could be served again under a new number; the programs themselves
@@ -82,8 +82,9 @@ check_version() {
   printf '%s\n' "$1" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+)?'
 }
 
+# -q first: curl then reads no .curlrc, and sudo may leave the HOME of the user in place.
 fetch() {
-  curl -fsS --proto "$protocols" --proto-redir "$protocols" --connect-timeout 20 --retry 2 "$@"
+  curl -q -fsS --proto "$protocols" --proto-redir "$protocols" --connect-timeout 20 --retry 2 "$@"
 }
 
 # The newest release is found from the redirect of its page, so the programs can be compared with that number afterwards.
@@ -129,16 +130,28 @@ check_program() {
 # folders, which is no access for others.
 private_group() {
   [ -r /etc/passwd ] && [ -r /etc/group ] || return 0
+  # Only a group that this account is the primary group of in /etc/passwd can be private: an account that is not listed there
+  # (LDAP, SSSD) may have a group like "users", whose members the files do not show.
   awk -F: -v gid="$(id -g)" -v me="$(id -u)" '
-    FILENAME == "/etc/passwd" { if ($4 == gid) { names[$1] = 1; if ($3 != me) shared = 1 } next }
+    FILENAME == "/etc/passwd" { if ($4 == gid) { names[$1] = 1; if ($3 != me) shared = 1; else mine = 1 } next }
     $3 == gid { found = 1; n = split($4, members, ","); for (i = 1; i <= n; i++) if (members[i] != "" && !(members[i] in names)) shared = 1 }
-    END { if (found && !shared) print gid }' /etc/passwd /etc/group
+    END { if (found && mine && !shared) print gid }' /etc/passwd /etc/group
 }
 
-# Succeeds when the folder has an access control list beyond its mode; "ls -l" marks it with a plus sign.
+# Succeeds when the folder may have an access control list beyond its mode. getfacl is asked whenever it exists, because the
+# ls of busybox shows no plus sign for a list; otherwise "ls -l" marks it with a plus sign.
 has_acl() {
+  command -v getfacl >/dev/null 2>&1 && return 0
   # shellcheck disable=SC2012 # only ls prints the ACL marker, the owner and the group in one place
   ls -ld "$1" | awk '{ exit !($1 ~ /[+]$/) }'
+}
+
+# Succeeds when ls is the one of busybox, which cannot show that a list exists.
+ls_is_busybox() {
+  case "$(ls --help 2>&1 || true)" in
+    *[Bb]usy[Bb]ox*) return 0 ;;
+  esac
+  return 1
 }
 
 # Prints "unsafe" when an access control list of macOS lets an account other than this one change the folder. An entry that denies
@@ -202,11 +215,79 @@ check_folder() {
   if [ -n "$(find -H "$1" -prune -perm -0020)" ] && [ "$group" != 0 ] && [ "$group" != "$private" ]; then
     fail "$1 can be changed by users other than $trusted_writer, who could replace the programs. Nothing was installed. Run: chmod go-w $1"
   fi
+  # With a list, the group part of the mode is only a mask, and this ls and no getfacl cannot show whether there is one.
+  if [ -n "$(find -H "$1" -prune -perm -0020)" ] && ls_is_busybox; then
+    fail "$1 can be changed by its group, and this system cannot show whether an access control list lets others change it too. Nothing was installed. Run: chmod g-w $1"
+  fi
+}
+
+# check_link <link>
+# Whoever owns a link can make it lead somewhere else after this script has looked. The folder that holds it was judged
+# before its name was looked up.
+check_link() {
+  if [ -n "$(find "$1" -prune ! -user 0 ! -user "$safe_user")" ]; then
+    fail "$1 is a link that does not belong to $trusted_owner, so its owner could point it elsewhere. Nothing was installed."
+  fi
+}
+
+# check_path <path to an existing file or folder>
+# Walks the path from / the way the system does, and judges what it steps through: each link, the folder that holds it, and
+# then the real folder at the end and every folder above that.
+check_path() {
+  rest="$1"
+  case "$rest" in
+    /*) ;;
+    *) rest="$PWD/$rest" ;;
+  esac
+  at=/
+  hops=0
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    case "$rest" in
+      */*) rest="${rest#*/}" ;;
+      *) rest='' ;;
+    esac
+    case "$part" in
+      '' | .) continue ;;
+    esac
+    # A name is looked up in this folder, `..` too, so whoever may write here could put something else in its place.
+    check_folder "$at" yes
+    if [ "$part" = .. ]; then
+      at="$(dirname "$at")"
+      continue
+    fi
+    step="${at%/}/$part"
+    if [ -L "$step" ]; then
+      hops=$((hops + 1))
+      [ "$hops" -le 40 ] || fail "$1 leads through too many links. Nothing was installed."
+      check_link "$step"
+      target="$(readlink "$step")" || fail "could not read the link $step"
+      case "$target" in
+        /*)
+          at=/
+          rest="${target#/}/$rest"
+          ;;
+        *) rest="$target/$rest" ;;
+      esac
+    else
+      at="$step"
+    fi
+  done
+  [ -e "$at" ] || fail "$at does not exist"
+  # The folders above were judged when the walk looked a name up in each of them.
+  check_folder "$at" no
+}
+
+# check_file <file in the install folder>
+# Judged like a folder, because whoever may change the file can change what the root account runs.
+check_file() {
+  if [ -L "$1" ]; then check_path "$1"; else check_folder "$1" no; fi
 }
 
 # The programs that the system or the user starts later are in this folder, so nobody else may change it, nor any folder above
-# it, nor the folder a link leads to.
-check_install_folder() {
+# it, nor a link on the way, nor the folder that holds a link. Nothing in the folder is started, and nothing is downloaded,
+# before this has passed. What is downloaded stays in a staging folder inside it, which only the trusted accounts can reach.
+prepare_install_folder() {
   if [ "$system_install" = yes ]; then
     safe_user=0
     trusted_owner=root
@@ -217,12 +298,16 @@ check_install_folder() {
     trusted_writer=you
   fi
   private="$(private_group)"
-  checked="$(cd "$install_folder" && pwd -P)" || fail "could not find the real place of $install_folder"
-  check_folder "$checked" no
-  while [ "$checked" != / ]; do
-    checked="$(dirname "$checked")"
-    check_folder "$checked" yes
-  done
+
+  # The folders that exist are judged before one is made in them.
+  existing="$install_folder"
+  while [ ! -e "$existing" ] && [ ! -L "$existing" ]; do existing="$(dirname "$existing")"; done
+  check_path "$existing"
+  mkdir -p "$install_folder" || fail "could not create $install_folder"
+  check_path "$install_folder"
+  remove_old_staging
+  staging_folder="$(mktemp -d "$install_folder/.tdkd-install.XXXXXX")" || fail "you may not write to $install_folder"
+  download_folder="$staging_folder"
 }
 
 # Succeeds when version $1 comes after version $2. A suffix, as in 0.0.0-dev, comes before the release with the same numbers.
@@ -241,6 +326,8 @@ version_after() {
 # Prints the version of an installed program, or nothing when it is missing or does not print a version.
 installed_version() {
   [ -x "$install_folder/$1" ] || return 0
+  # A program that someone else may change is not started: this runs as root with --system.
+  check_file "$install_folder/$1"
   shown="$("$install_folder/$1" --version 2>/dev/null)" || return 0
   if check_version "$shown"; then echo "$shown"; fi
 }
@@ -275,10 +362,6 @@ add_to_mac_path() {
 # The programs are started and renamed from inside the install folder: renaming is one step only within a file system, and
 # the folder for temporary files may not allow programs to run.
 install_programs() {
-  mkdir -p "$install_folder" || fail "could not create $install_folder"
-  check_install_folder
-  remove_old_staging
-  staging_folder="$(mktemp -d "$install_folder/.tdkd-install.XXXXXX")" || fail "you may not write to $install_folder"
   for program in tdkd tdkd-broker; do
     [ ! -d "$install_folder/$program" ] || fail "$install_folder/$program is a folder"
     cp "$download_folder/$program-$platform" "$staging_folder/$program" || fail "could not write to $install_folder"
@@ -312,14 +395,22 @@ restore_client() {
 
 print_next_steps() {
   echo "Installed tdkd and tdkd-broker $version in $install_folder."
-  if [ "$mac_system_install" = yes ]; then
-    echo "A new terminal window finds them there."
+  if [ "$system_install" = yes ]; then
+    if [ "$mac_system_install" = yes ]; then
+      echo "A new terminal window finds them there."
+      restart='sudo /bin/launchctl kickstart -k system/tdkd-broker'
+    else
+      restart='sudo systemctl restart tdkd-broker'
+    fi
     echo "Next, unless the broker service is installed already, run this yourself in a terminal: sudo $install_folder/tdkd-broker service install"
+    echo "A service that is installed already still runs the old version until you restart it: $restart"
     return
   fi
+  profile=.profile
+  if [ "$(uname -s)" = Darwin ]; then profile=.zprofile; fi
   case ":${PATH:-}:" in
     *":$install_folder:"*) ;;
-    *) echo "Add $install_folder to your PATH, for example in ~/.profile: export PATH=\"$install_folder:\$PATH\"" ;;
+    *) echo "Add $install_folder to your PATH, for example in ~/$profile: export PATH=\"$install_folder:\$PATH\"" ;;
   esac
   echo "Next, unless you have a vault already, run this yourself in a terminal: tdkd-broker setup"
   if [ "$replaces_broker" = yes ]; then
@@ -328,6 +419,16 @@ print_next_steps() {
 }
 
 main() {
+  # Before anything is looked up in the PATH. A system install runs as root, and the PATH of a user may hold a folder that
+  # the user writes to. Only builtins run here.
+  for argument in "$@"; do
+    if [ "$argument" = --system ]; then
+      PATH=/usr/bin:/bin:/usr/sbin:/sbin
+      export PATH
+      break
+    fi
+  done
+
   version=''
   version_asked=no
   system_install=no
@@ -349,7 +450,7 @@ main() {
   if [ "$system_install" = yes ]; then
     install_folder='/usr/local/bin'
     if [ "$(uname -s)" = Darwin ]; then install_folder='/opt/tdkd/bin'; fi
-    [ "$(id -u)" -eq 0 ] || fail "--system installs into $install_folder and must run as root; pipe the script into: sudo sh -s -- --system"
+    [ "$(id -u)" -eq 0 ] || fail "--system installs into $install_folder and must run as root; pipe the script into: /usr/bin/sudo /bin/sh -s -- --system"
   else
     [ -n "${HOME:-}" ] || fail "HOME is not set, so there is no folder to install into"
     install_folder="$HOME/.local/bin"
@@ -367,16 +468,15 @@ main() {
     protocols='=http,https'
   fi
 
+  trap clean_up EXIT
+  trap 'exit 1' HUP INT TERM
+  umask 022
+  prepare_install_folder
   if [ -z "$version" ]; then
     version="$(find_latest)" || exit 1
   fi
   echo "Installing tdkd $version for $platform"
   check_not_older
-
-  trap clean_up EXIT
-  trap 'exit 1' HUP INT TERM
-  umask 022
-  download_folder="$(mktemp -d)" || fail "could not create a temporary folder"
   download SHA256SUMS 65536
   download SHA256SUMS.sig 1024
   check_signature

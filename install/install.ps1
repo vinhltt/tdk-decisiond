@@ -225,6 +225,14 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
             return
         }
 
+        # A program that someone else may change is not started: the administrator who runs -System would start it.
+        if ($System) {
+            Assert-OnlyAdministratorsWrite $file
+        }
+        else {
+            Assert-OnlyThisUserWrites $file
+        }
+
         try {
             $printed = & $file --version
         }
@@ -468,6 +476,17 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
         $Version = Find-Latest
     }
 
+    # The folder is judged before a program of it is started.
+    if ($System) {
+        Assert-OnlyAdministratorsWrite $programFiles
+        New-SystemFolder $installFolder
+        Assert-OnlyAdministratorsWrite $installFolder
+    }
+    else {
+        New-Item -ItemType Directory -Force $installFolder | Out-Null
+        Assert-OnlyThisUserWrites $installFolder
+    }
+
     Write-Host "Installing tdkd $Version for win-x64"
     Assert-NotOlder
     $list = Get-ReleaseFile 'SHA256SUMS' 64KB
@@ -482,14 +501,9 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
 
     $stagingFolder = Join-Path $installFolder ('.tdkd-install-' + [Guid]::NewGuid().ToString('N'))
     if ($System) {
-        Assert-OnlyAdministratorsWrite $programFiles
-        New-SystemFolder $installFolder
-        Assert-OnlyAdministratorsWrite $installFolder
         New-SystemFolder $stagingFolder
     }
     else {
-        New-Item -ItemType Directory -Force $installFolder | Out-Null
-        Assert-OnlyThisUserWrites $installFolder
         New-Item -ItemType Directory -Force $stagingFolder | Out-Null
     }
 
@@ -517,8 +531,12 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
         Write-Host "Added $installFolder to $(if ($System) { 'the PATH of this computer' } else { 'your PATH' }). Open a new terminal to use it."
     }
 
+    if ($System) {
+        Write-Host 'A service that is installed already still runs the old version until you restart it: Restart-Service tdkd-broker'
+    }
+
     Write-Host 'Next, unless you have a vault already, run this yourself in a terminal: tdkd-broker setup'
-    if ($replacesBroker) {
+    if ($replacesBroker -and -not $System) {
         Write-Host 'A broker that is unlocked still runs the old version until you run: tdkd-broker unlock'
     }
 }
