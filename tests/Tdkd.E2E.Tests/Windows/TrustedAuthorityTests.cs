@@ -85,7 +85,7 @@ public sealed class TrustedAuthorityTests
     {
         var result = await ProcessRunner.RunAsync(
             openssl, ["s_client", "-brief", "-verify_return_error", "-connect", new Uri(origin).Authority],
-            new ProcessOptions { Environment = variables });
+            new ProcessOptions { Environment = variables, StandardInput = "Q\n" }); // quit
         var printed = result.StandardOutput + result.StandardError;
         var isTrusted = printed.Contains("Verification: OK", StringComparison.Ordinal);
         Assert.True(
