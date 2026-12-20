@@ -78,8 +78,18 @@ public static partial class BrokerPipe
     public static string PathOf(string name) => $@"\\.\pipe\{name}";
 
     /// <summary>The account that created the pipe.</summary>
-    public static SecurityIdentifier? OwnerOf(NamedPipeClientStream connection) =>
-        (SecurityIdentifier?)connection.GetAccessControl().GetOwner(typeof(SecurityIdentifier));
+    /// <exception cref="IOException">The listener has closed the connection, and Windows does not tell any more.</exception>
+    public static SecurityIdentifier? OwnerOf(NamedPipeClientStream connection)
+    {
+        try
+        {
+            return (SecurityIdentifier?)connection.GetAccessControl().GetOwner(typeof(SecurityIdentifier));
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new IOException("The listener has closed the pipe", exception);
+        }
+    }
 
     [LibraryImport("kernel32", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     private static partial SafePipeHandle CreateFileW(
