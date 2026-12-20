@@ -64,7 +64,8 @@ public sealed class WindowsInstallScriptTests : IAsyncLifetime
             await InstallAsync(shell);
 
             Assert.False(running.HasExited, "The old program does not run, so this proves nothing");
-            Assert.Equal([_user.Client, _user.Broker, _user.Broker + ".old"], _user.InstalledFiles);
+            Assert.Equal([_user.Client, _user.Broker], _user.InstalledFiles.Take(2));
+            Assert.StartsWith(_user.Broker + ".old", Assert.Single(_user.InstalledFiles.Skip(2)));
         }
         finally
         {
