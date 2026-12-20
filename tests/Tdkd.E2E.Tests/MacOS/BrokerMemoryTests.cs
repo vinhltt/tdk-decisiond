@@ -18,27 +18,30 @@ public sealed class BrokerMemoryTests
     [Fact]
     public async Task A_debugger_cannot_attach_to_the_broker()
     {
-        await MacRequirements.DebuggingAsync();
+        using var reader = await MemoryReader.CreateAsync();
 
-        Assert.True(await DumpHoldsKeyAsync(PublishedBinaries.UnprotectedBroker), "The debugger does not dump the key");
+        Assert.True(await DebuggerReadsKeyAsync(PublishedBinaries.UnprotectedBroker), "The debugger does not read the key");
 
-        Assert.Null(await DumpHoldsKeyAsync(PublishedBinaries.Broker));
+        Assert.Null(await DebuggerReadsKeyAsync(PublishedBinaries.Broker));
 
-        static async Task<bool?> DumpHoldsKeyAsync(string broker)
+        // The debugger is told where the key is. A dump would have to be complete, and then it has several gigabytes: the small
+        // one that only holds what the process changed leaves out every page that macOS has compressed in the meantime.
+        async Task<bool?> DebuggerReadsKeyAsync(string broker)
         {
             await using var upstream = await SystemOne.StartAsync();
             await using var user = new BrokerSandbox(broker);
             var (daemon, key) = await ServeAsync(user, upstream.Origin);
-            var dump = user.TestFile("core");
+            var copy = user.TestFile("memory");
+            var place = await reader.FindAsync(daemon, key);
             await ProcessRunner.RunAsync(
                 "/usr/bin/xcrun",
                 [
                     "lldb", "--batch", "--no-lldbinit", "-p", $"{daemon}",
-                    "-o", $"process save-core --style modified-memory {dump}", "-o", "detach",
+                    "-o", $"memory read --binary --outfile {copy} {place} {place + 1024}", "-o", "detach",
                 ],
                 new ProcessOptions { Timeout = TimeSpan.FromMinutes(3) });
             Assert.True(BrokerSandbox.IsRunning(daemon), "The debugger ended the broker");
-            return File.Exists(dump) ? LeakScan.IsInLargeFile(key, dump) : null;
+            return File.Exists(copy) ? LeakScan.IsInLargeFile(key, copy) : null;
         }
     }
 

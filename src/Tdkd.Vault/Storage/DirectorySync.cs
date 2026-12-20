@@ -7,6 +7,9 @@ namespace Tdkd.Vault.Storage;
 /// <summary>Makes a renamed file survive a power loss. The runtime can flush files but not directories.</summary>
 internal static partial class DirectorySync
 {
+    private const int CloseOnExecLinux = 0x80000; // O_CLOEXEC
+    private const int CloseOnExecMac = 0x1000000;
+
     // The same numbers on Linux and macOS.
     private const int ReadOnly = 0; // O_RDONLY
     private const int Interrupted = 4; // EINTR
@@ -21,7 +24,9 @@ internal static partial class DirectorySync
             return;
         }
 
-        var descriptor = Retry(() => open(directory, ReadOnly), out var openError);
+        // Another thread may start a program right now, which would inherit the descriptor otherwise.
+        var flags = ReadOnly | (OperatingSystem.IsMacOS() ? CloseOnExecMac : CloseOnExecLinux);
+        var descriptor = Retry(() => open(directory, flags), out var openError);
         if (descriptor < 0)
         {
             throw Failure(openError);
