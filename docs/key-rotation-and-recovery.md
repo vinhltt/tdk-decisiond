@@ -65,6 +65,8 @@ tdkd-broker recover
 
 Type or paste the recovery key, which starts with `AGE-SECRET-KEY-1`. Then choose a new passphrase. Your keys, profiles and limits stay, and so does the recovery key.
 
+If the command is cut off, for example by a power failure, run it again. Until then a passphrase may be refused with a message that `vault.age` and `identity.age` do not belong together, but no key is lost.
+
 Without the passphrase and without the recovery key, nobody can open the vault. Delete it, run `tdkd-broker setup` and enter your keys again.
 
 ## Back up the vault
