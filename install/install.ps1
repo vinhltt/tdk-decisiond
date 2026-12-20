@@ -341,15 +341,30 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
         }
     }
 
-    # Windows does not overwrite a program that runs, but lets it be renamed. Its file is removed by the next installation.
+    # Deletes what earlier installations left beside a program. A file whose program still runs stays for the next time.
+    function Remove-LeftOver([string]$target) {
+        foreach ($old in [IO.Directory]::GetFiles($installFolder, ([IO.Path]::GetFileName($target) + '.old*'))) {
+            try {
+                [IO.File]::Delete($old)
+            }
+            catch {
+                Write-Verbose "$old is still in use"
+            }
+        }
+    }
+
+    # Windows does not overwrite a program that runs, but lets it be renamed. Each run names the old file in its own way,
+    # because an earlier one may still run and then its file cannot be deleted.
     function Install-Program([string]$stagingFolder) {
         $moved = @()
+        $aside = @{}
         try {
             foreach ($program in $programs) {
                 $target = Join-Path $installFolder "$program.exe"
-                [IO.File]::Delete("$target.old")
+                Remove-LeftOver $target
                 if ([IO.File]::Exists($target)) {
-                    [IO.File]::Move($target, "$target.old")
+                    $aside[$target] = "$target.old-" + [guid]::NewGuid().ToString('N')
+                    [IO.File]::Move($target, $aside[$target])
                 }
 
                 $moved = @($target) + $moved
@@ -360,8 +375,8 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
             $problem = $_.Exception.GetBaseException().Message
             foreach ($target in $moved) {
                 [IO.File]::Delete($target)
-                if ([IO.File]::Exists("$target.old")) {
-                    [IO.File]::Move("$target.old", $target)
+                if ($aside.ContainsKey($target)) {
+                    [IO.File]::Move($aside[$target], $target)
                 }
             }
 
@@ -369,12 +384,7 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
         }
 
         foreach ($target in $moved) {
-            try {
-                [IO.File]::Delete("$target.old")
-            }
-            catch {
-                Write-Verbose "$target.old is still in use"
-            }
+            Remove-LeftOver $target
         }
     }
 
