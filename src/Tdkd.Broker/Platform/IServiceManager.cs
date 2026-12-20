@@ -38,8 +38,13 @@ internal sealed record ServiceState
     /// <summary>Why this account cannot tell whether others can read the identity, or null when that was examined.</summary>
     public string? NotExamined { get; init; }
 
-    /// <summary>Names of the users who may use the service, or their ids when they have no name.</summary>
+    /// <summary>
+    /// Names of the users who may use the service, or their ids when they have no name. Empty as well when the list cannot be read.
+    /// </summary>
     public IReadOnlyList<string> Users { get; init; } = [];
+
+    /// <summary>Why this account cannot tell who may use the service, or null when the list was read.</summary>
+    public string? UsersNotRead { get; init; }
 }
 
 /// <summary>

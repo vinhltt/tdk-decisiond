@@ -166,12 +166,22 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
     /// <summary>Stops the service and takes it away from the service manager. Does nothing when there is none.</summary>
     protected abstract void RemoveService();
 
-    /// <summary>The users on the list by name, or by number when they have no name any more.</summary>
-    protected IReadOnlyList<string> AllowedNames() =>
-        [.. ReadAllowedUsers().Select(account => FindByAccount(account)?.Name ?? account)];
-
-    /// <inheritdoc cref="ServiceFolders.Examine"/>
-    protected ServiceState Examine(ServiceState state) => _folders.Examine(state, FindServiceAccount()?.UserId);
+    /// <summary>
+    /// Adds to the state of the service what its files say: who may use it, and whether others can read what opens the vault. This
+    /// account may not be allowed to see either, and the rest of the state holds all the same.
+    /// </summary>
+    protected ServiceState Examine(ServiceState state)
+    {
+        var accounts = AllowedUsers.Read(AllowedUsersFile, out var problem);
+        return _folders.Examine(
+            state with
+            {
+                // Somebody who was deleted has only a number.
+                Users = [.. accounts.Select(account => FindByAccount(account)?.Name ?? account)],
+                UsersNotRead = problem,
+            },
+            FindServiceAccount()?.UserId);
+    }
 
     protected static CommandException IdentityIsMissing() => new(
         $"The identity that opens the vault of the service is missing. {StartOver}", ExitCodes.InternalError);
@@ -191,19 +201,6 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
     {
         PrivateFile.Replace(path, content);
         File.SetUnixFileMode(path, PublicFile);
-    }
-
-    private IReadOnlyCollection<string> ReadAllowedUsers()
-    {
-        try
-        {
-            return [.. AllowedUsers.Parse(File.ReadAllText(AllowedUsersFile)).Order()];
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FormatException)
-        {
-            // The service refuses to start with such a list and says so. Here it means that nobody is allowed.
-            return [];
-        }
     }
 
     /// <summary>
@@ -240,7 +237,7 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
             ];
         }
 
-        if (ReadAllowedUsers() is { Count: > 0 } present)
+        if (AllowedUsers.Read(AllowedUsersFile, out _) is { Count: > 0 } present)
         {
             return [.. present.Select(account => (account, FindByAccount(account)?.Name ?? "unknown"))];
         }

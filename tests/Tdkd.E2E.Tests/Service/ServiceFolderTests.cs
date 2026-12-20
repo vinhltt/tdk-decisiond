@@ -136,6 +136,39 @@ public class ServiceFolderTests
         Assert.DoesNotContain("could not be examined", ofRoot.Screen);
     }
 
+    /// <summary>A list that cannot be read is not a list without an entry, neither for somebody who asks nor for the service.</summary>
+    [Fact]
+    public async Task A_list_of_users_that_cannot_be_read_is_not_taken_for_an_empty_one()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
+        await using var cleanup = machine;
+        await machine.RequireRootAsync("chmod", "600", ServiceMachine.AllowedUsers);
+
+        var shown = await machine.RunAsAgentAsync(ServiceMachine.Broker, "service", "status");
+        var ofRoot = await machine.RequireBrokerAsync(["service", "status"]);
+
+        var text = $"{shown.ExitCode}\n{shown.StandardOutput}{shown.StandardError}";
+        Assert.True(shown.ExitCode == ExitCodes.Success, text);
+        Assert.Matches(@"Running:\s+yes", shown.StandardOutput);
+        Assert.Matches(@"Users:\s+not known", shown.StandardOutput);
+        Assert.Contains($"'{ServiceMachine.AllowedUsers}' is denied", shown.StandardOutput);
+        Assert.Contains(Host.AdministratorCommand("service status"), shown.StandardOutput);
+        Assert.Matches($@"Users:\s+{machine.Agent}", ofRoot.Screen);
+
+        // The service reads the list when it starts.
+        Assert.False(await Host.RestartAsync(machine));
+        var log = await machine.LogAsync();
+        Assert.Contains("does not say who may use the service", log);
+        Assert.Contains($"'{ServiceMachine.AllowedUsers}' is denied", log);
+        Assert.Equal(ExitCodes.BrokerLocked, (await machine.AskAsync()).ExitCode);
+        Assert.Empty(upstream.Requests);
+
+        // The next installation opens the list again and keeps who is on it.
+        await machine.RequireBrokerAsync(["service", "install"]);
+        Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
+    }
+
     /// <summary>Some systems have the folder of their programs somewhere else, and a link of root leads there.</summary>
     [Fact]
     public async Task A_link_to_the_programs_is_accepted_when_only_root_can_change_it()
