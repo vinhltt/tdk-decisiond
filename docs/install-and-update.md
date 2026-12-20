@@ -78,6 +78,8 @@ You do not have to do anything for these checks. Nothing is installed when one o
 
 If the script is cut off between replacing the two programs, for example by a power failure, run it again: both programs are then replaced as a pair. A staging folder named `.tdkd-install.*` that an earlier run left in the install folder is removed by the next run once it is an hour old.
 
+If `tdkd-broker update` is cut off in the same way, run it again. On Windows, `tdkd-broker.exe` itself can be missing afterwards, because Windows cannot put a new file in the place of a running program in one step. Then run the install script again, the way you installed the programs. Your vault is not touched.
+
 Some things remain that the script cannot check:
 
 - **What runs before the script.** Your shell and `curl` start first, and the script cannot guard against them. For a system install, run the command from a shell you trust, with the whole paths shown for it above.
@@ -128,6 +130,8 @@ sudo tdkd-broker update
 
 On macOS, write `sudo /opt/tdkd/bin/tdkd-broker update`.
 
+With `sudo`, the command does not stop a broker that you unlocked under your own account. Run `tdkd-broker lock` and then `tdkd-broker unlock`, without `sudo`, to start the new version.
+
 On Linux and macOS, the automatic restart of a real service by `update` has only been tested with a stand-in for the service so far. Check with `tdkd-broker service status` afterwards.
 
 On Windows, only the programs in `C:\Program Files\tdkd` update the service. Run this in a PowerShell that you started with "Run as administrator". If you also have the programs in your own folder, update those afterwards, as yourself.
@@ -136,7 +140,7 @@ On Windows, only the programs in `C:\Program Files\tdkd` update the service. Run
 & "C:\Program Files\tdkd\tdkd-broker.exe" update
 ```
 
-To install a certain version, name it. Without a version, neither `update` nor the install script goes back to an older release, so naming it is how you go back on purpose (the install script accepts `--version` for the same reason):
+To install a certain version, name it. Without a version, neither `update` nor the install script goes back to an older release, so naming it is how you go back on purpose (the install script accepts `--version` for the same reason). When the service runs a newer copy than the newest release, `update` leaves that copy as it is and says so:
 
 ```sh
 tdkd-broker update --version 1.0.0
