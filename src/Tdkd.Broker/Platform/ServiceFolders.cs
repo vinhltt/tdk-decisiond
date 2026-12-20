@@ -92,7 +92,7 @@ internal sealed class ServiceFolders(ServicePaths paths, uint administrator = Un
             if (WriteAccess.OthersCanChange(folder, entry.Owner))
             {
                 throw Refusal(
-                    $"Accounts other than root and the service can change {folder}.", WriteAccess.RemedyForFolderAlone("the service"));
+                    $"Accounts other than root and the service can change {folder}.", CloseFolder("the service"));
             }
         }
 
@@ -200,6 +200,16 @@ internal sealed class ServiceFolders(ServicePaths paths, uint administrator = Un
 
     private static string BelongsToOther(string path) => $"{path} belongs to another account, so what it holds cannot be trusted.";
 
+    /// <summary>
+    /// How to take away what others may do, for the folder alone: they may have put something into it, and giving that to root or the
+    /// service would hide where it comes from.
+    /// </summary>
+    /// <param name="owner">Who has to own the folder.</param>
+    private static string CloseFolder(string owner) =>
+        $"The folder itself must belong to {owner}; 'chmod go-w' takes the write access of others away, and "
+        + (OperatingSystem.IsMacOS() ? "'chmod -N'" : "'setfacl -b'") + " takes away the extra access rules of an ACL. Leave the owner "
+        + "of what is in it as it is, because it shows who put it there.";
+
     private static CommandException Refusal(string problem, string advice) =>
         new(problem + NothingChanged + advice, ExitCodes.UnsafeEnvironment);
 
@@ -226,7 +236,7 @@ internal sealed class ServiceFolders(ServicePaths paths, uint administrator = Un
         {
             throw Refusal(
                 $"Users other than root can change {changeable}, so they could replace the files of the service.",
-                WriteAccess.RemedyForFolderAlone("root"));
+                CloseFolder("root"));
         }
     }
 }

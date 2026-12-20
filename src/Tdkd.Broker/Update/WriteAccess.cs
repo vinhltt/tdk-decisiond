@@ -99,19 +99,8 @@ internal static class WriteAccess
 
     /// <summary>How to take away what others may do on Linux and macOS.</summary>
     /// <param name="owner">Who has to own everything.</param>
-    public static string Remedy(string owner) => $"The folder and what is in it must belong to {owner}; {CloseToOthers}";
-
-    /// <summary>
-    /// Like <see cref="Remedy"/>, for a folder where others may have put something that root would use. Giving that to the owner of
-    /// the folder would hide where it comes from.
-    /// </summary>
-    /// <param name="owner">Who has to own the folder.</param>
-    public static string RemedyForFolderAlone(string owner) =>
-        $"The folder itself must belong to {owner}; {CloseToOthers} Leave the owner of what is in it as it is, because it shows who "
-        + "put it there.";
-
-    private static string CloseToOthers =>
-        "'chmod go-w' takes the write access of others away, and "
+    public static string Remedy(string owner) =>
+        $"The folder and what is in it must belong to {owner}; 'chmod go-w' takes the write access of others away, and "
         + (OperatingSystem.IsMacOS() ? "'chmod -N'" : "'setfacl -b'") + " takes away the extra access rules of an ACL.";
 
     /// <summary>
