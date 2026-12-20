@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Http.Headers;
 using Tdkd.TestSupport.Helper;
 
@@ -13,6 +14,13 @@ public static class DefaultHttpClient
     public static Task<ProcessResult> RunAsync(
         string address, string tokenFile, IReadOnlyDictionary<string, string?> environment) =>
         ProcessRunner.RunAsync(
+            DotnetHost.FileName,
+            [HelperProgram.AssemblyFile, HelperProgram.SendBearer, address, tokenFile],
+            new ProcessOptions { Environment = environment });
+
+    /// <summary>Starts the same program without waiting for it. The caller ends it.</summary>
+    public static Process Start(string address, string tokenFile, IReadOnlyDictionary<string, string?> environment) =>
+        ProcessRunner.Start(
             DotnetHost.FileName,
             [HelperProgram.AssemblyFile, HelperProgram.SendBearer, address, tokenFile],
             new ProcessOptions { Environment = environment });
