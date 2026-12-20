@@ -8,13 +8,14 @@ namespace Tdkd.Broker.Commands;
 
 internal static class ProvisionCommand
 {
-    /// <summary>The whole path on Windows leaves less room in a line, and PowerShell continues one with another character.</summary>
+    /// <summary>The whole path on Windows leaves less room in a line.</summary>
     private static string Examples => OperatingSystem.IsWindows()
         ? $"""
-              {ServicePlatform.AdministratorCommand("provision")} `
+              {ServicePlatform.AdministratorCommand("provision")} \
                 --profile sample-dev --provider openrouter
-              {ServicePlatform.AdministratorCommand("budget set")} `
-                --profile sample-dev --provider openrouter --requests-per-day 200 --service
+              {ServicePlatform.AdministratorCommand("budget set")} \
+                --profile sample-dev --provider openrouter --service \
+                --requests-per-day 200
             """
         : $"""
               {ServicePlatform.AdministratorCommand("provision --profile sample-dev --provider openrouter")}

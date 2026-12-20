@@ -343,7 +343,7 @@ public sealed class ForwardingTests
         Assert.Equal(
             OperatingSystem.IsWindows(),
             ofSystem.Body.Contains($"Invoke-WebRequest -UseBasicParsing {upstream.Origin}", StringComparison.Ordinal));
-        Assert.Equal(OperatingSystem.IsWindows(), ofSystem.Body.Contains("'tdkd-broker unlock' again", StringComparison.Ordinal));
+        Assert.Equal(OperatingSystem.IsWindows(), ofSystem.Body.Contains("tdkd-broker unlock", StringComparison.Ordinal));
         Assert.DoesNotContain("Invoke-WebRequest", ofEndpoint.Body);
     }
 

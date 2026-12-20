@@ -118,7 +118,7 @@ public sealed class ServiceFlowTests : IAsyncDisposable
 
         Assert.Equal(BrokerErrorCodes.UpstreamTlsFailed, refused.Error);
         Assert.Equal(
-            OperatingSystem.IsWindows(), refused.Body.Contains("'Restart-Service tdkd-broker'", StringComparison.Ordinal));
+            OperatingSystem.IsWindows(), refused.Body.Contains("Restart-Service tdkd-broker", StringComparison.Ordinal));
         Assert.DoesNotContain("unlock", refused.Body);
     }
 

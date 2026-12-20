@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
+using System.Text;
 using Tdkd.Broker.Commands;
 using Tdkd.Broker.Daemon;
 using Tdkd.Broker.Platform.Windows;
@@ -63,21 +64,22 @@ public sealed class WindowsServiceUpdateTests : IDisposable
     [Fact]
     public async Task The_programs_of_the_service_are_replaced_and_it_runs_the_new_one()
     {
-        // The installed programs differ from the released ones by one byte at the end, which does not change what they do.
+        const string version = "10.20.300";
         var (broker, client) = (Published("tdkd-broker.exe"), Published("tdkd.exe"));
-        File.WriteAllBytes(Broker, [.. broker, 0]);
-        File.WriteAllBytes(Client, [.. client, 0]);
+        File.WriteAllBytes(Broker, broker);
+        File.WriteAllBytes(Client, client);
         _service.Install(Broker, [Environment.UserName]);
         CreateVault();
         _service.Restart();
         var before = RunningService();
-        var version = await ProgramFiles.ReadVersionAsync(Broker, Cancellation);
-        var release = SampleRelease.Create(_key, version!);
+        var installed = await ProgramFiles.ReadVersionAsync(Broker, Cancellation);
+        (broker, client) = (WithVersion(broker, installed!, version), WithVersion(client, installed!, version));
+        var release = SampleRelease.Create(_key, version);
         (release.Files[SampleRelease.BrokerAsset], release.Files[SampleRelease.ClientAsset]) = (broker, client);
         release.Sign(_key);
-        _source.Releases[version!] = release;
+        _source.Releases[version] = release;
 
-        var exitCode = await UpdateFlow.RunAsync(new UpdateOptions(version, Force: true), EnvironmentOf(Broker), Cancellation);
+        var exitCode = await UpdateFlow.RunAsync(new UpdateOptions(version, Force: false), EnvironmentOf(Broker), Cancellation);
 
         Assert.True(exitCode == ExitCodes.Success, _terminal.Screen);
         Assert.Contains("The broker service was restarted and runs the new version.", _terminal.Screen);
@@ -112,6 +114,26 @@ public sealed class WindowsServiceUpdateTests : IDisposable
 
     private static byte[] Published(string program) => File.ReadAllBytes(Path.Combine(
         Path.GetFullPath(Environment.GetEnvironmentVariable("TDKD_BIN_DIR")!, RepositoryRoot.PathOf()), program));
+
+    /// <summary>
+    /// The same program, which prints another version. Building a second one would take minutes. The new text takes the place of
+    /// the old one, so both have to be equally long.
+    /// </summary>
+    private static byte[] WithVersion(byte[] program, string installed, string version)
+    {
+        var (old, next) = (Encoding.UTF8.GetBytes(installed), Encoding.UTF8.GetBytes(version));
+        Assert.Equal(old.Length, next.Length);
+        byte[] changed = [.. program];
+        var count = 0;
+        for (var start = 0; changed.AsSpan(start).IndexOf(old) is var found and >= 0; start += found + next.Length)
+        {
+            next.CopyTo(changed.AsSpan(start + found));
+            count++;
+        }
+
+        Assert.NotEqual(0, count);
+        return changed;
+    }
 
     private static int RunningService() => Assert.Single(Process.GetProcessesByName("tdkd-broker")).Id;
 
