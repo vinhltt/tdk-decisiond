@@ -130,6 +130,11 @@ internal static class UnlockFlow
     {
         using var terminal = environment.OpenTerminal();
         var channel = environment.OpenChannel(environment.User);
+        if (channel.Problem is { } problem)
+        {
+            throw new UnlockRefusedException(ExitCodes.InternalError, problem);
+        }
+
         var store = environment.OpenStore(paths);
         if (!store.Exists)
         {

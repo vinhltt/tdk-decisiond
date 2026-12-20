@@ -181,6 +181,14 @@ internal sealed class BrokerWorld : IAsyncDisposable
 
     public UserEnvironment User { get; }
 
+    /// <summary>The same user with a folder for the socket whose path is longer than any system allows for a socket.</summary>
+    public UserEnvironment UserWithLongAddress()
+    {
+        var runtime = _directory.PathOf("run", new string('s', 120));
+        return new UserEnvironment(
+            OsFamily.Linux, _directory.PathOf("home"), "sample", name => name == "XDG_RUNTIME_DIR" ? runtime : null);
+    }
+
     public SentinelKey Passphrase { get; } = SentinelKey.Create();
 
     public SentinelKey Key { get; } = SentinelKey.Create();
