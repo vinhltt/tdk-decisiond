@@ -261,6 +261,55 @@ public sealed class ShellInstallScriptTests : IDisposable
     }
 
     [Fact]
+    public async Task Without_getfacl_an_access_list_on_the_install_folder_stops_the_installation()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && InstallScript.FindProgram("setfacl") is not null, "This machine has no setfacl");
+        Directory.CreateDirectory(_user.InstallFolder);
+        File.SetUnixFileMode(_user.InstallFolder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        await SetAclAsync(_user.InstallFolder, "u:54321:rwx");
+
+        var result = await InstallFromAsync([], path: CreateToolsWithout(""));
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains("getfacl", result.StandardError);
+        Assert.Empty(_user.InstalledFiles);
+    }
+
+    [Fact]
+    public async Task Without_getfacl_an_access_list_on_an_installed_program_stops_it_before_it_is_started()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && InstallScript.FindProgram("setfacl") is not null, "This machine has no setfacl");
+        var marker = _user.PathOf("started");
+        Directory.CreateDirectory(_user.InstallFolder);
+        File.SetUnixFileMode(_user.InstallFolder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        await WritePlantedProgramAsync(_user.Client, marker, 0);
+        await SetAclAsync(_user.Client, "u:54321:rwx");
+
+        var result = await InstallFromAsync([], path: CreateToolsWithout(""));
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.False(File.Exists(marker), "The program of the folder was started");
+        Assert.Contains("Nothing was installed", result.StandardError);
+    }
+
+    [Theory]
+    [InlineData("find")]
+    [InlineData("ls")]
+    [InlineData("awk")]
+    [InlineData("getfacl")]
+    public async Task A_check_that_cannot_be_carried_out_refuses_and_installs_nothing(string broken)
+    {
+        var tools = CreateToolsWithout(broken == "getfacl" ? "" : broken);
+        WriteProgram(Path.Combine(tools, broken), "exit 1\n");
+
+        var result = await InstallFromAsync([], path: tools);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains("Nothing was installed", result.StandardError);
+        Assert.Empty(_user.InstalledFiles);
+    }
+
+    [Fact]
     public async Task A_folder_that_a_link_enters_and_leaves_again_counts_as_well()
     {
         var open = Directory.CreateDirectory(_user.PathOf("open")).FullName;
@@ -356,7 +405,8 @@ public sealed class ShellInstallScriptTests : IDisposable
     private static async Task<string> PhysicalAsync(string folder) =>
         (await ProcessRunner.RunAsync("sh", ["-c", "cd \"$1\" && pwd -P", "sh", folder])).StandardOutput.Trim();
 
-    private async Task<ProcessResult> InstallFromAsync(string[] options, IReadOnlyDictionary<string, string?>? variables = null)
+    private async Task<ProcessResult> InstallFromAsync(
+        string[] options, IReadOnlyDictionary<string, string?>? variables = null, string? path = null)
     {
         using var key = new ThrowawayKey();
         await using var server = await LocalReleases.StartAsync();
@@ -364,7 +414,7 @@ public sealed class ShellInstallScriptTests : IDisposable
         _release.Sign(key);
         server.Offered[_release.Version] = _release;
         server.Latest = _release.Version;
-        return await InstallScript.Trusting(key.PublicPem).RunAsync(_user, server.BaseUrl, "sh", options, variables: variables);
+        return await InstallScript.Trusting(key.PublicPem).RunAsync(_user, server.BaseUrl, "sh", options, path, variables);
     }
 
     private async Task WriteInstalledProgramsAsync(string version)

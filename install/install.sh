@@ -50,17 +50,17 @@ clean_up() {
 
 check_tools() {
   missing=''
-  for tool in curl openssl; do
+  for tool in curl openssl uname id grep sed awk find ls dirname readlink mktemp mkdir cp mv rm chmod; do
     command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
   done
   [ -z "$missing" ] ||
-    fail "this script needs:$missing. Without openssl the signature cannot be checked. Install the missing tools and try again."
+    fail "this script needs:$missing. Without openssl the signature cannot be checked, and without the others the folders cannot be judged. Install the missing tools and try again."
 }
 
 # Prints the platform part of the release files.
 find_platform() {
-  system="$(uname -s)"
-  machine="$(uname -m)"
+  system="$kernel"
+  machine="$(uname -m)" || fail "could not ask which machine this is"
   case "$system" in
     Linux) system_name='linux' ;;
     Darwin) system_name='osx' ;;
@@ -126,24 +126,30 @@ check_program() {
     fail "${1##*/} is version $printed and not $version, so an old release was served under a new number. Nothing was installed."
 }
 
-# The group of this user when nobody else belongs to it. Many systems give every user such a group and let it write to new
-# folders, which is no access for others.
-private_group() {
-  [ -r /etc/passwd ] && [ -r /etc/group ] || return 0
-  # Only a group that this account is the primary group of in /etc/passwd can be private: an account that is not listed there
-  # (LDAP, SSSD) may have a group like "users", whose members the files do not show.
-  awk -F: -v gid="$(id -g)" -v me="$(id -u)" '
-    FILENAME == "/etc/passwd" { if ($4 == gid) { names[$1] = 1; if ($3 != me) shared = 1; else mine = 1 } next }
-    $3 == gid { found = 1; n = split($4, members, ","); for (i = 1; i <= n; i++) if (members[i] != "" && !(members[i] in names)) shared = 1 }
-    END { if (found && mine && !shared) print gid }' /etc/passwd /etc/group
+# found <path> <find test...>
+# Succeeds when the path itself passes the test. When find cannot answer, the script stops: an empty answer would read as
+# "nobody else may write here".
+found() {
+  where="$1"
+  shift
+  answer="$(find "$where" -prune "$@")" || fail "could not examine $where, so it cannot be judged. Nothing was installed."
+  [ -n "$answer" ]
 }
 
-# Succeeds when the folder may have an access control list beyond its mode. getfacl is asked whenever it exists, because the
-# ls of busybox shows no plus sign for a list; otherwise "ls -l" marks it with a plus sign.
-has_acl() {
-  command -v getfacl >/dev/null 2>&1 && return 0
-  # shellcheck disable=SC2012 # only ls prints the ACL marker, the owner and the group in one place
-  ls -ld "$1" | awk '{ exit !($1 ~ /[+]$/) }'
+# The group of this user when nobody else belongs to it. Many systems give every user such a group and let it write to new
+# folders, which is no access for others. A function that stops the script with fail must not be used where only a
+# subshell would end: callers of this one write "|| exit 1".
+private_group() {
+  [ -r /etc/passwd ] && [ -r /etc/group ] || return 0
+  my_gid="$(id -g)" || fail "could not ask who you are. Nothing was installed."
+  my_uid="$(id -u)" || fail "could not ask who you are. Nothing was installed."
+  # Only a group that this account is the primary group of in /etc/passwd can be private: an account that is not listed there
+  # (LDAP, SSSD) may have a group like "users", whose members the files do not show.
+  awk -F: -v gid="$my_gid" -v me="$my_uid" '
+    FILENAME == "/etc/passwd" { if ($4 == gid) { names[$1] = 1; if ($3 != me) shared = 1; else mine = 1 } next }
+    $3 == gid { found = 1; n = split($4, members, ","); for (i = 1; i <= n; i++) if (members[i] != "" && !(members[i] in names)) shared = 1 }
+    END { if (found && mine && !shared) print gid }' /etc/passwd /etc/group ||
+    fail "could not read /etc/passwd and /etc/group, so the groups cannot be judged. Nothing was installed."
 }
 
 # Succeeds when ls is the one of busybox, which cannot show that a list exists.
@@ -158,65 +164,77 @@ ls_is_busybox() {
 # something does no harm.
 mac_acl_verdict() {
   # The one of the system: another ls in the PATH may not know these lists.
-  entries="$(/bin/ls -led "$1")" || fail "could not examine $1"
-  echo "$entries" | awk -v me="$(id -un)" '
+  entries="$(/bin/ls -led "$1")" || fail "could not examine $1. Nothing was installed."
+  me_name="$(id -un)" || fail "could not ask who you are. Nothing was installed."
+  printf '%s\n' "$entries" | awk -v me="$me_name" '
     /^ *[0-9]+: / {
       for (i = 2; i < NF; i++) if ($i == "allow") {
         if ($(i + 1) ~ /(write|delete|append|add_file|add_subdirectory|delete_child|writeattr|writeextattr|chown|writesecurity)/ \
           && $2 != "user:" me && $2 != "user:root") print "unsafe"
       }
-    }'
+    }' || fail "could not read the access control list of $1. Nothing was installed."
 }
 
-# Prints "unsafe" when an access control list lets an account other than this one write to the folder. getfacl lists the entries;
-# the group part of the mode is only the mask there, so the entries decide.
+# Prints "unsafe" when an access control list lets an account other than this one write to the folder, "group" when only the
+# group part of the plain mode does, and "unreadable" when getfacl printed nothing. getfacl lists the entries; with a list the
+# group part of the mode is only the mask, so the entries decide.
 acl_verdict() {
   command -v getfacl >/dev/null 2>&1 ||
     fail "$1 has an access control list that this script cannot read without getfacl. Install it (package acl), or remove the list with: setfacl -b $1. Nothing was installed."
-  getfacl -cn -- "$1" 2>/dev/null | awk -F: -v me="$safe_user" -v private="$private" -v group="$2" '
+  entries="$(getfacl -cn -- "$1" 2>/dev/null)" ||
+    fail "could not read the access control list of $1, so it cannot be judged. Nothing was installed."
+  printf '%s\n' "$entries" | awk -F: -v me="$safe_user" -v private="$private" -v group="$2" '
     function writes(entry) { return substr(entry, 2, 1) == "w" }
     /^default:/ { next }
     $1 == "mask" { mask = substr($3, 1, 3); next }
     { kind[++n] = $1; id[n] = $2; perm[n] = substr($3, 1, 3) }
     END {
+      if (n == 0) print "unreadable"
       allowed = (mask == "" || writes(mask))
       for (i = 1; i <= n; i++) {
         if (!allowed || !writes(perm[i])) continue
         if (kind[i] == "user" && id[i] != "" && id[i] != 0 && id[i] != me) print "unsafe"
         if (kind[i] == "group" && id[i] != "" && id[i] != 0 && id[i] != private) print "unsafe"
-        if (kind[i] == "group" && id[i] == "" && group != 0 && group != private) print "unsafe"
+        if (kind[i] == "group" && id[i] == "" && group != 0 && group != private) print (mask == "" ? "group" : "unsafe")
       }
-    }'
+    }' || fail "could not read the access control list of $1, so it cannot be judged. Nothing was installed."
 }
 
 # check_folder <folder> <yes when it is above the install folder>
 # Stops when another account could change the folder: that account could put other programs in the place of the ones
 # installed. A folder above that every user may write to and that has the sticky bit, such as /tmp, is no harm, because only
-# the owner of an entry can rename it.
+# the owner of an entry can rename it. A folder that cannot be examined is refused, like one that is not safe.
 check_folder() {
-  if [ -n "$(find -H "$1" -prune ! -user 0 ! -user "$safe_user")" ]; then
+  if found "$1" ! -user 0 ! -user "$safe_user"; then
     fail "$1 does not belong to $trusted_owner, so its owner could replace the programs. Nothing was installed."
   fi
-  if [ "$2" = yes ] && [ -n "$(find -H "$1" -prune -perm -1000)" ]; then return 0; fi
-  if [ -n "$(find -H "$1" -prune -perm -0002)" ]; then
-    fail "$1 can be changed by users other than $trusted_writer, who could replace the programs. Nothing was installed. Run: chmod go-w $1"
-  fi
+  if [ "$2" = yes ] && found "$1" -perm -1000; then return 0; fi
+  mode_problem="$1 can be changed by users other than $trusted_writer, who could replace the programs. Nothing was installed. Run: chmod go-w $1"
+  if found "$1" -perm -0002; then fail "$mode_problem"; fi
   # shellcheck disable=SC2012 # only ls prints the ACL marker, the owner and the group in one place
-  group="$(ls -ldn "$1" | awk '{ print $4 }')"
+  listing="$(ls -ldn "$1")" || fail "could not examine $1, so it cannot be judged. Nothing was installed."
+  group="$(printf '%s\n' "$listing" | awk '{ print $4 }')" || fail "could not read the group of $1. Nothing was installed."
+  case "$group" in
+    '' | *[!0-9]*) fail "could not read the group of $1. Nothing was installed." ;;
+  esac
+  mark="$(printf '%s\n' "$listing" | awk '{ print ($1 ~ /[+]$/) ? "list" : "plain" }')" || fail "could not examine $1. Nothing was installed."
   acl_problem="$1 has an access control list that lets users other than $trusted_writer change it, and they could replace the programs. Nothing was installed."
-  if [ "$(uname -s)" = Darwin ]; then
+  if [ "$kernel" = Darwin ]; then
     # It counts on top of the mode there. "ls -l" shows no plus sign when the folder has extended attributes as well.
     verdict="$(mac_acl_verdict "$1")" || exit 1
     [ -z "$verdict" ] || fail "$acl_problem Run: chmod -N $1"
-  elif has_acl "$1"; then
-    [ -z "$(acl_verdict "$1" "$group")" ] || fail "$acl_problem Run: setfacl -b $1"
-    return 0
+  elif command -v getfacl >/dev/null 2>&1 || [ "$mark" = list ]; then
+    # getfacl is asked whenever it exists, because the ls of busybox shows no plus sign for a list.
+    verdict="$(acl_verdict "$1" "$group")" || exit 1
+    case "$verdict" in
+      '') return 0 ;;
+      *unsafe* | *unreadable*) fail "$acl_problem Run: setfacl -b $1" ;;
+      *) fail "$mode_problem" ;;
+    esac
   fi
-  if [ -n "$(find -H "$1" -prune -perm -0020)" ] && [ "$group" != 0 ] && [ "$group" != "$private" ]; then
-    fail "$1 can be changed by users other than $trusted_writer, who could replace the programs. Nothing was installed. Run: chmod go-w $1"
-  fi
+  if found "$1" -perm -0020 && [ "$group" != 0 ] && [ "$group" != "$private" ]; then fail "$mode_problem"; fi
   # With a list, the group part of the mode is only a mask, and this ls and no getfacl cannot show whether there is one.
-  if [ -n "$(find -H "$1" -prune -perm -0020)" ] && ls_is_busybox; then
+  if found "$1" -perm -0020 && ls_is_busybox; then
     fail "$1 can be changed by its group, and this system cannot show whether an access control list lets others change it too. Nothing was installed. Run: chmod g-w $1"
   fi
 }
@@ -225,7 +243,7 @@ check_folder() {
 # Whoever owns a link can make it lead somewhere else after this script has looked. The folder that holds it was judged
 # before its name was looked up.
 check_link() {
-  if [ -n "$(find "$1" -prune ! -user 0 ! -user "$safe_user")" ]; then
+  if found "$1" ! -user 0 ! -user "$safe_user"; then
     fail "$1 is a link that does not belong to $trusted_owner, so its owner could point it elsewhere. Nothing was installed."
   fi
 }
@@ -253,7 +271,7 @@ check_path() {
     # A name is looked up in this folder, `..` too, so whoever may write here could put something else in its place.
     check_folder "$at" yes
     if [ "$part" = .. ]; then
-      at="$(dirname "$at")"
+      at="$(dirname "$at")" || fail "could not find the folder above $at. Nothing was installed."
       continue
     fi
     step="${at%/}/$part"
@@ -293,15 +311,15 @@ prepare_install_folder() {
     trusted_owner=root
     trusted_writer=root
   else
-    safe_user="$(id -u)"
+    safe_user="$(id -u)" || fail "could not ask who you are. Nothing was installed."
     trusted_owner='you or root'
     trusted_writer=you
   fi
-  private="$(private_group)"
+  private="$(private_group)" || exit 1
 
   # The folders that exist are judged before one is made in them.
   existing="$install_folder"
-  while [ ! -e "$existing" ] && [ ! -L "$existing" ]; do existing="$(dirname "$existing")"; done
+  while [ ! -e "$existing" ] && [ ! -L "$existing" ]; do existing="$(dirname "$existing")" || fail "could not find the folder above $existing"; done
   check_path "$existing"
   mkdir -p "$install_folder" || fail "could not create $install_folder"
   check_path "$install_folder"
@@ -310,17 +328,18 @@ prepare_install_folder() {
   download_folder="$staging_folder"
 }
 
-# Succeeds when version $1 comes after version $2. A suffix, as in 0.0.0-dev, comes before the release with the same numbers.
-version_after() {
+# Prints "after" when version $1 comes after version $2, and "not-after" otherwise. A suffix, as in 0.0.0-dev, comes before the
+# release with the same numbers.
+version_order() {
   awk -v a="$1" -v b="$2" 'BEGIN {
     split(a, x, "-"); split(b, y, "-")
-    na = split(x[1], p, "."); split(y[1], q, ".")
-    for (i = 1; i <= 3; i++) if (p[i] + 0 != q[i] + 0) exit !(p[i] + 0 > q[i] + 0)
-    if (x[2] == y[2]) exit 1
-    if (x[2] == "") exit 0
-    if (y[2] == "") exit 1
-    exit !(x[2] > y[2])
-  }'
+    split(x[1], p, "."); split(y[1], q, ".")
+    for (i = 1; i <= 3; i++) if (p[i] + 0 != q[i] + 0) { print (p[i] + 0 > q[i] + 0) ? "after" : "not-after"; exit }
+    if (x[2] == y[2]) print "not-after"
+    else if (x[2] == "") print "after"
+    else if (y[2] == "") print "not-after"
+    else print (x[2] > y[2]) ? "after" : "not-after"
+  }' || fail "could not compare the versions. Nothing was installed."
 }
 
 # Prints the version of an installed program, or nothing when it is missing or does not print a version.
@@ -336,8 +355,14 @@ installed_version() {
 # answers with an old one. Going back is done only when it is asked for.
 check_not_older() {
   for program in tdkd tdkd-broker; do
-    installed="$(installed_version "$program")"
-    if [ -n "$installed" ] && version_after "$installed" "$version"; then
+    installed="$(installed_version "$program")" || exit 1
+    [ -n "$installed" ] || continue
+    order="$(version_order "$installed" "$version")" || exit 1
+    case "$order" in
+      after | not-after) ;;
+      *) fail "could not compare the versions. Nothing was installed." ;;
+    esac
+    if [ "$order" = after ]; then
       if [ "$version_asked" = yes ]; then
         echo "Going back from $installed to $version."
         return 0
@@ -407,7 +432,7 @@ print_next_steps() {
     return
   fi
   profile=.profile
-  if [ "$(uname -s)" = Darwin ]; then profile=.zprofile; fi
+  if [ "$kernel" = Darwin ]; then profile=.zprofile; fi
   case ":${PATH:-}:" in
     *":$install_folder:"*) ;;
     *) echo "Add $install_folder to your PATH, for example in ~/$profile: export PATH=\"$install_folder:\$PATH\"" ;;
@@ -429,6 +454,9 @@ main() {
     fi
   done
 
+  check_tools
+  kernel="$(uname -s)" || fail "could not ask which system this is"
+
   version=''
   version_asked=no
   system_install=no
@@ -449,14 +477,13 @@ main() {
 
   if [ "$system_install" = yes ]; then
     install_folder='/usr/local/bin'
-    if [ "$(uname -s)" = Darwin ]; then install_folder='/opt/tdkd/bin'; fi
+    if [ "$kernel" = Darwin ]; then install_folder='/opt/tdkd/bin'; fi
     [ "$(id -u)" -eq 0 ] || fail "--system installs into $install_folder and must run as root; pipe the script into: /usr/bin/sudo /bin/sh -s -- --system"
   else
     [ -n "${HOME:-}" ] || fail "HOME is not set, so there is no folder to install into"
     install_folder="$HOME/.local/bin"
   fi
 
-  check_tools
   platform="$(find_platform)" || exit 1
   mac_system_install=no
   case "$system_install $platform" in "yes osx-"*) mac_system_install=yes ;; esac
