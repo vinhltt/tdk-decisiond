@@ -15,9 +15,16 @@ public static class LocalAddress
     private static readonly TimeSpan PipeTimeout = TimeSpan.FromSeconds(10);
 
     /// <summary>Whether something has the address, without connecting to it.</summary>
-    public static bool IsTaken(string address) => OperatingSystem.IsWindows()
-        ? Directory.EnumerateFiles(PipeFolder).Contains(PipeFolder + address, StringComparer.OrdinalIgnoreCase)
-        : File.Exists(address);
+    /// <remarks>
+    /// On Windows this asks for the one name. A list of all pipes can miss one, while other programs create and close theirs.
+    /// </remarks>
+    public static bool IsTaken(string address)
+    {
+        const int notFound = 2; // ERROR_FILE_NOT_FOUND
+        return OperatingSystem.IsWindows()
+            ? WindowsCalls.WaitNamedPipeW(PipeFolder + address, 1) != 0 || Marshal.GetLastPInvokeError() != notFound
+            : File.Exists(address);
+    }
 
     /// <summary>Connects as an ordinary client does. The server may learn who that is.</summary>
     /// <exception cref="IOException">Nothing listens there.</exception>

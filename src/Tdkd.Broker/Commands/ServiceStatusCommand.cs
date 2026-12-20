@@ -1,5 +1,6 @@
 using System.CommandLine;
 using Tdkd.Broker.Platform;
+using Tdkd.Broker.Platform.Windows;
 using Tdkd.Contracts;
 
 namespace Tdkd.Broker.Commands;
@@ -30,6 +31,11 @@ internal static class ServiceStatusCommand
         {
             output.WriteLine("The broker service is not installed. To install it:");
             output.WriteLine($"  {ServicePlatform.AdministratorCommand("service install")}");
+            if (OperatingSystem.IsWindows() && !WindowsServiceManager.HasPrograms)
+            {
+                output.WriteLine(WindowsServiceManager.InstallPrograms);
+            }
+
             return;
         }
 

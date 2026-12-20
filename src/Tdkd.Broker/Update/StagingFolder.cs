@@ -17,10 +17,17 @@ internal sealed class StagingFolder : IDisposable
     private readonly string _path;
     private readonly FileStream _lock;
 
-    private StagingFolder(string path, FileStream held)
+    /// <summary>
+    /// Windows makes the person who runs the update the owner of a new file, and every program of an owner may change who can
+    /// write to it. The programs of the whole computer have to stay out of reach of those.
+    /// </summary>
+    private readonly bool _belongsToAdministrators;
+
+    private StagingFolder(string path, FileStream held, bool belongsToAdministrators)
     {
         _path = path;
         _lock = held;
+        _belongsToAdministrators = belongsToAdministrators;
     }
 
     /// <exception cref="UnauthorizedAccessException">This user may not write to the install folder.</exception>
@@ -38,7 +45,8 @@ internal sealed class StagingFolder : IDisposable
         }
 
         var held = new FileStream(Path.Combine(path, LockName), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        var folder = new StagingFolder(path, held);
+        var folder = new StagingFolder(
+            path, held, OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess && WriteAccess.IsOfAdministrators(installFolder));
 
         // An update that was killed leaves its files behind.
         foreach (var leftover in Directory.EnumerateFiles(path).Where(file => Path.GetFileName(file) != LockName))
@@ -63,6 +71,10 @@ internal sealed class StagingFolder : IDisposable
         if (!OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(file, Program);
+        }
+        else if (_belongsToAdministrators)
+        {
+            WriteAccess.GiveToAdministrators(file);
         }
 
         return file;

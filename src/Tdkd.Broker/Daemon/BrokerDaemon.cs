@@ -71,7 +71,7 @@ internal sealed class BrokerDaemon
     {
         var forwarder = new Forwarder(
             parts.Routes, parts.Keys, parts.Clients, parts.Ledger, parts.Audit, parts.Limits, parts.Clock,
-            RequestHandler.ProgramVersion);
+            RequestHandler.ProgramVersion, policy);
         var handler = new RequestHandler(parts.Routes, forwarder, parts.Ledger, policy, keyUse);
 
         // An empty builder reads no settings file and no environment variable, so nothing outside can reconfigure the server.

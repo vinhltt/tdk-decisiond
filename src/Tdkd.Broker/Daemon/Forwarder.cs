@@ -50,7 +50,8 @@ internal sealed class Forwarder(
     IAuditLog audit,
     ForwardLimits limits,
     TimeProvider clock,
-    string version)
+    string version,
+    DaemonPolicy policy)
 {
     private const string ClientGoneError = "client_gone";
 
@@ -246,18 +247,23 @@ internal sealed class Forwarder(
 
     /// <summary>
     /// The broker downloads nothing to check a certificate, because that would be a connection that nobody asked for, made by
-    /// the process that holds the keys. So the server has to send what is missing. A new Windows does not have every public
-    /// authority either. It downloads one when another program checks a certificate in the usual way, and the broker reads the
-    /// authorities when it starts.
+    /// the process that holds the keys. So the server has to send the intermediate certificates. A new Windows does not have
+    /// every public authority either. It downloads one when another program needs it, and the broker, which reads the authorities
+    /// only when it starts, finds it after the next start.
     /// </summary>
-    private static string AdviceOnCertificate(UnlockedBinding binding)
+    private string AdviceOnCertificate(UnlockedBinding binding)
     {
         const string Intermediate = "The server has to send every intermediate certificate itself, because the broker downloads none";
-        return OperatingSystem.IsWindows() && binding.CaCertificatePem is null
-            ? $"{Intermediate}. Windows may also not have downloaded the certificate authority of this server yet. The user can "
-                + $"run 'Invoke-WebRequest -UseBasicParsing {binding.Origin}' in PowerShell, whatever it answers, and then "
-                + "'tdkd-broker unlock' again"
-            : Intermediate;
+        if (!OperatingSystem.IsWindows() || binding.CaCertificatePem is not null)
+        {
+            return Intermediate;
+        }
+
+        var restart = policy.Protection == ProtectionLevel.L2
+            ? $"an administrator can run 'Restart-Service {BrokerAddress.WindowsServiceName}'"
+            : "the user can run 'tdkd-broker unlock' again";
+        return $"{Intermediate}. If Windows does not have the certificate authority yet, 'Invoke-WebRequest -UseBasicParsing "
+            + $"{binding.Origin}' in PowerShell downloads it, whatever it answers. After that, {restart}";
     }
 
     /// <summary>

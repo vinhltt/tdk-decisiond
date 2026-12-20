@@ -64,7 +64,8 @@ public sealed class WindowsInstallScriptTests : IAsyncLifetime
             await InstallAsync(shell);
 
             Assert.False(running.HasExited, "The old program does not run, so this proves nothing");
-            Assert.Equal([_user.Client, _user.Broker, _user.Broker + ".old"], _user.InstalledFiles);
+            Assert.Equal([_user.Client, _user.Broker], _user.InstalledFiles.Take(2));
+            Assert.StartsWith(_user.Broker + ".old", Assert.Single(_user.InstalledFiles.Skip(2)));
         }
         finally
         {
@@ -96,6 +97,70 @@ public sealed class WindowsInstallScriptTests : IAsyncLifetime
         Assert.Equal([_user.Client, _user.Broker], _user.InstalledFiles);
         Assert.Equal("old client", await File.ReadAllTextAsync(_user.Client, TestContext.Current.CancellationToken));
         Assert.Equal("old broker", await File.ReadAllTextAsync(_user.Broker, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("pwsh")]
+    [InlineData("powershell")]
+    public async Task An_older_release_than_the_installed_programs_is_refused_unless_it_is_asked_for(string shell)
+    {
+        await InstallAsync(shell);
+        var installed = await SignedRelease.ReadVersionAsync(_user.Client);
+        _server.Latest = "0.0.0-a";
+
+        var refused = await RunAsync(shell);
+
+        Assert.NotEqual(0, refused.ExitCode);
+        InstallScript.AssertSays($"version {installed} is installed, and the newest release is 0.0.0-a", refused.StandardError);
+        InstallScript.AssertSays("-Version 0.0.0-a", refused.StandardError);
+        Assert.Equal(installed, await SignedRelease.ReadVersionAsync(_user.Client));
+
+        var asked = await InstallScript.Trusting(_key.PublicPem).RunAsync(_user, _server.BaseUrl, shell, ["-Version", "0.0.0-a"]);
+
+        // Nothing is offered under that number, so it stops at the download, after it said that it goes back.
+        Assert.NotEqual(0, asked.ExitCode);
+        Assert.Contains($"Going back from {installed} to 0.0.0-a.", asked.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData("pwsh")]
+    [InlineData("powershell")]
+    public async Task A_folder_that_other_users_can_change_is_refused(string shell)
+    {
+        Directory.CreateDirectory(_user.InstallFolder);
+        var changed = await ProcessRunner.RunAsync("icacls", [_user.InstallFolder, "/grant", "*S-1-5-32-545:(OI)(CI)(M)"]);
+        Assert.True(changed.ExitCode == 0, changed.StandardOutput + changed.StandardError);
+
+        var result = await RunAsync(shell);
+
+        Assert.NotEqual(0, result.ExitCode);
+        InstallScript.AssertSays($"{_user.InstallFolder} can be changed by users other than you and the administrators", result.StandardError);
+        Assert.Empty(_user.InstalledFiles);
+    }
+
+    [Theory]
+    [InlineData("pwsh")]
+    [InlineData("powershell")]
+    public async Task A_program_that_still_runs_from_an_earlier_installation_does_not_stop_the_next_one(string shell)
+    {
+        await InstallAsync(shell);
+        File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), _user.Broker, overwrite: true);
+        using var running = Process.Start(
+            new ProcessStartInfo(_user.Broker, ["-n", "120", "127.0.0.1"]) { RedirectStandardOutput = true })!;
+        try
+        {
+            // The second run moves the running program aside to .old, and the third finds that file still in use.
+            await InstallAsync(shell);
+            await InstallAsync(shell);
+
+            Assert.False(running.HasExited, "The old program does not run, so this proves nothing");
+            Assert.Equal(_server.Offered.Keys.Single(), await SignedRelease.ReadVersionAsync(_user.Broker));
+        }
+        finally
+        {
+            running.Kill();
+            await running.WaitForExitAsync(TestContext.Current.CancellationToken);
+        }
     }
 
     private async Task InstallAsync(string shell)

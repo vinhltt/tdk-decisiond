@@ -176,7 +176,8 @@ public sealed class ForwarderTests : IAsyncLifetime
         var routes = RouteTable.Freeze(payload, [Binding.Profile]);
         using var clients = new UpstreamClients(routes, () => [], ForwardLimits.Default);
         var forwarder = new Forwarder(
-            routes, _keys, clients, _ledger, _audit, ForwardLimits.Default, TimeProvider.System, "0.0.0");
+            routes, _keys, clients, _ledger, _audit, ForwardLimits.Default, TimeProvider.System, "0.0.0",
+            DaemonPolicy.ForService);
         return await forwarder.ForwardAsync(
             new ForwardCall(Binding.Profile, Binding.Binding, "POST", "/v1/systemone", null),
             body, null, _clientGone.Token, _keysEnded.Token);

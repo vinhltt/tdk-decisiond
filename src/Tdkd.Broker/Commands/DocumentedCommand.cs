@@ -11,7 +11,9 @@ namespace Tdkd.Broker.Commands;
 /// <param name="details">Paragraphs, which are wrapped, and indented lines, which are shown as they are.</param>
 internal sealed class DocumentedCommand(string name, string description, string details) : Command(name, description)
 {
-    public string Details { get; } = details;
+    /// <summary>PowerShell continues a command in the next line after another character than the shells of Linux and macOS.</summary>
+    public string Details { get; } =
+        OperatingSystem.IsWindows() ? details.ReplaceLineEndings("\n").Replace(" \\\n", " `\n", StringComparison.Ordinal) : details;
 
     /// <summary>Adds the section to the help of every command below <paramref name="root"/>.</summary>
     public static void ShowDetailsInHelp(RootCommand root)

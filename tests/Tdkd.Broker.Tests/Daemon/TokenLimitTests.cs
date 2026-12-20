@@ -93,6 +93,7 @@ public sealed class TokenLimitTests
             world.AuditEntries.Select(entry => $"{Text(entry, "event")} {Text(entry, "error")}".Trim()));
     }
 
+    /// <summary>It gets no answer, so that it asks again and finds the next broker, or that there is none.</summary>
     [Fact]
     public async Task A_lock_ends_the_waiting_of_a_client_that_is_still_there()
     {
@@ -108,9 +109,11 @@ public sealed class TokenLimitTests
 
         await broker.LockAsync();
 
-        Assert.Equal(
-            BrokerErrorCodes.UpstreamResponseWithheld, (await waiting.WaitAsync(BrokerDaemon.DrainTime / 2, Token)).Error);
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => waiting.WaitAsync(BrokerDaemon.DrainTime / 2, Token));
         await broker.Run.WaitAsync(BrokerDaemon.DrainTime / 2, Token);
+        Assert.Equal(
+            ["started", $"forward {BrokerErrorCodes.UpstreamResponseWithheld}", "stopped lock"],
+            world.AuditEntries.Select(entry => $"{Text(entry, "event")} {Text(entry, "error")}".Trim()));
     }
 
     /// <summary>The provider may have answered, and charged for it, in each of these cases.</summary>
