@@ -85,10 +85,14 @@ internal sealed class OpenAiDecisionsWire(string question)
 
         var type = WireJson.FindCode(error, "type");
         var code = WireJson.FindCode(error, "code") ?? type;
-        var kind = code == RefusedByPolicy ? UpstreamErrorKind.Refusal
-            : AccountLimits.Contains(code) || AccountLimits.Contains(type) ? UpstreamErrorKind.AccountLimit
-            : UpstreamErrorKind.Other;
-        return new UpstreamError(kind, code);
+        if (code == RefusedByPolicy)
+        {
+            return new UpstreamError(UpstreamErrorKind.Refusal, code);
+        }
+
+        return AccountLimits.FirstOrDefault(known => known == code || known == type) is { } limit
+            ? new UpstreamError(UpstreamErrorKind.AccountLimit, limit)
+            : new UpstreamError(UpstreamErrorKind.Other, code);
     }
 
     private static string TypeOf(DecisionKind kind) => kind switch

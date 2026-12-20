@@ -45,7 +45,7 @@ public sealed class UpstreamErrorCodeTests : IDisposable
     [InlineData(ProviderNames.OpenAi, 429, "project_spend_limit_exceeded", """{"error":{"message":"sample","code":"project_spend_limit_exceeded"}}""")]
     [InlineData(ProviderNames.OpenAi, 429, "api_key_spend_limit_exceeded", """{"error":{"message":"sample","code":"api_key_spend_limit_exceeded"}}""")]
     [InlineData(ProviderNames.OpenAi, 429, "organization_usage_limit_exceeded", """{"error":{"message":"sample","code":"organization_usage_limit_exceeded"}}""")]
-    [InlineData(ProviderNames.OpenAi, 429, "sample_new_code", """{"error":{"message":"sample","type":"insufficient_quota","code":"sample_new_code"}}""")]
+    [InlineData(ProviderNames.OpenAi, 429, "insufficient_quota", """{"error":{"message":"sample","type":"insufficient_quota","code":"sample_new_code"}}""")]
     [InlineData(ProviderNames.VercelAiGateway, 429, "credit_balance_exhausted", """{"error":{"message":"sample","type":"insufficient_quota","code":"credit_balance_exhausted"}}""")]
     [InlineData(ProviderNames.VercelAiGateway, 402, "quota_for_entity_exceeded", """{"error":{"message":"sample","type":"quota_for_entity_exceeded"}}""")]
     [InlineData(ProviderNames.Gemini, 429, "quota_exceeded", """{"error":{"code":"quota_exceeded","message":"sample"}}""")]
@@ -127,6 +127,26 @@ public sealed class UpstreamErrorCodeTests : IDisposable
 
         Assert.Contains("refusal", result.Error);
         Assert.False(sentinel.IsIn(result.Output + result.Error), "The key was repeated");
+    }
+
+    /// <summary>The bodies of these statuses may quote a part of the key, and a key can look like a code.</summary>
+    [Theory]
+    [InlineData(ProviderNames.OpenAi, 401, """{"error":{"code":"sample_unknown","message":"sample"}}""")]
+    [InlineData(ProviderNames.OpenAi, 402, """{"error":{"code":"sample_unknown","type":"insufficient_quota"}}""")]
+    [InlineData(ProviderNames.VercelAiGateway, 402, """{"error":{"code":"sample_unknown","type":"quota_for_entity_exceeded"}}""")]
+    [InlineData(ProviderNames.Gemini, 403, """{"error":{"code":"sample_unknown","message":"sample"}}""")]
+    [InlineData(ProviderNames.Cloudflare, 403, """{"errors":[{"code":12345678,"message":"sample"}]}""")]
+    [InlineData(ProviderNames.OpenRouter, 403, """{"error":{"metadata":{"error_type":"sample_unknown","patterns":["sample"]}}}""")]
+    [InlineData(ProviderNames.OpenRouter, 402, """{"error":{"metadata":{"error_type":"sample_unknown","limit_source":"sample_unknown"}}}""")]
+    public async Task A_code_that_is_not_known_is_not_shown_for_a_credential_error(string provider, int status, string body)
+    {
+        await using var broker = await StartAsync(provider, new FakeResponse(status, body));
+
+        var error = Ask().Error;
+
+        Assert.NotEmpty(error);
+        Assert.DoesNotContain("sample_unknown", error);
+        Assert.DoesNotContain("12345678", error);
     }
 
     [Fact]

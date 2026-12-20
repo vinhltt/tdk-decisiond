@@ -51,10 +51,13 @@ internal static class ClefStateLimit
     private static int RoomIn(int window, DecisionRequest request)
     {
         var options = request.Options ?? [];
-        var taken = TemplateBytes + Encoding.UTF8.GetByteCount(request.Question) + options.Sum(option =>
-            TemplateBytesPerOption + Encoding.UTF8.GetByteCount(option.Name) + Encoding.UTF8.GetByteCount(option.Description ?? ""));
+        var taken = TemplateBytes + LengthAsJson(request.Question) + options.Sum(option =>
+            TemplateBytesPerOption + LengthAsJson(option.Name) + LengthAsJson(option.Description ?? ""));
         return Math.Max(0, window - taken);
     }
+
+    // The template holds the options as JSON, where a quote or a line end takes two bytes.
+    private static int LengthAsJson(string text) => WireJson.Write(json => json.WriteStringValue(text)).Length;
 
     private static void RequireRoom(DecisionRequest request, int room)
     {
@@ -65,8 +68,8 @@ internal static class ClefStateLimit
         {
             throw new ClientException(
                 ExitCodes.InvalidUsage,
-                $"the state is {length} bytes long. This model cuts off the end of a long state without an error, and only a "
-                + $"state of at most {room} bytes is sure to be read to its end. Shorten the state");
+                $"the state is {length} bytes long. The provider cuts off the end of a state that is too long for this model "
+                + $"without an error, and by its documentation at most {room} bytes are sure to fit. Shorten the state");
         }
     }
 }

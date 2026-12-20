@@ -21,7 +21,7 @@ tdkd-broker unlock
 Three providers have something special:
 
 - **Gemini:** Google calls this interface Beta, so it can change without notice.
-- **Cloudflare:** the address contains your account id. The command asks for it, or you pass it with `--account-id`. It is stored in the vault. Only the model in the table works. It reads 65,536 tokens, the question and the options included, and cuts off the end of a longer content without telling you. `tdkd` refuses a request that might be cut before it is sent, with exit code 2. It counts one token for each byte, because the real number is never higher. So about 64,000 letters of English pass, although the model could read more.
+- **Cloudflare:** the address contains your account id. The command asks for it, or you pass it with `--account-id`. It is stored in the vault. Only the model in the table works. Cloudflare documents that it reads 65,536 tokens, the question and the options included, and cuts off the end of longer content without telling you. `tdkd` refuses a request that might be cut before it is sent, with exit code 2. It counts one token for each byte, because the real number is never higher. So about 64,000 letters of English pass, although the model could read more.
 - **OpenRouter:** the `cloudflare/clef` models cut long content in the same way, so `tdkd` checks them too. OpenRouter reports that `cloudflare/clef` and `cloudflare/clef-flash` read only about the first 2,000 tokens. They get at most 1,800 bytes of content.
 
 ## Choose a provider for a question

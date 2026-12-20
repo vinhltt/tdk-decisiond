@@ -41,6 +41,12 @@ internal sealed class OpenRouterAdapter(string question = ProviderCatalog.Questi
                 : new UpstreamAnswerException($"the provider failed after it had accepted the request{error.Note}");
         }
 
+        // "True when the provider read only a prefix of the state": the answer is about another text than the one that was sent.
+        if (WireJson.Find(response, "truncated") is { ValueKind: JsonValueKind.True })
+        {
+            throw new UpstreamAnswerException("the provider read only the start of the state. Shorten the state");
+        }
+
         return _wire.ReadResponse(request, source, ModelOf(request), response);
     }
 
@@ -57,9 +63,15 @@ internal sealed class OpenRouterAdapter(string question = ProviderCatalog.Questi
         }
 
         var type = WireJson.FindCode(details, "error_type");
-        var isRefusal = Refusals.Contains(type)
-            || FindingsOfFilters.Any(name => WireJson.Find(details, name) is { ValueKind: JsonValueKind.Array });
-        return new UpstreamError(isRefusal ? UpstreamErrorKind.Refusal : UpstreamErrorKind.Other, type);
+        if (Refusals.Contains(type))
+        {
+            return new UpstreamError(UpstreamErrorKind.Refusal, type);
+        }
+
+        var isFiltered = FindingsOfFilters.Any(name => WireJson.Find(details, name) is { ValueKind: JsonValueKind.Array });
+        return isFiltered
+            ? new UpstreamError(UpstreamErrorKind.Refusal, null)
+            : new UpstreamError(UpstreamErrorKind.Other, type);
     }
 
     private static string ModelOf(DecisionRequest request) => request.Model ?? DefaultModel;

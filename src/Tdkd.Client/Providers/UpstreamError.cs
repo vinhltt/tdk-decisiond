@@ -13,7 +13,10 @@ internal enum UpstreamErrorKind
     AccountLimit,
 }
 
-/// <param name="Code">The provider's own error code, which its documentation explains; null when the body has none.</param>
+/// <param name="Code">
+/// The provider's own error code, or null when the body has none. A refusal and an account limit name only a code this program
+/// knows, because they are also shown for a status whose body may quote a part of the key.
+/// </param>
 internal sealed record UpstreamError(UpstreamErrorKind Kind, string? Code)
 {
     public static UpstreamError Unknown { get; } = new(UpstreamErrorKind.Other, null);

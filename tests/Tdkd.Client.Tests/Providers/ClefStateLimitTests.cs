@@ -1,6 +1,7 @@
 using Tdkd.Client.Tests.Transport;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Upstream;
+using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.Client.Tests.Providers;
 
@@ -61,6 +62,20 @@ public sealed class ClefStateLimitTests : IDisposable
 
         Assert.Equal(ExitCodes.InvalidUsage, result.ExitCode);
         Assert.Empty(broker.Forwarded);
+    }
+
+    [Fact]
+    public async Task An_answer_to_a_state_that_OpenRouter_reports_as_cut_is_not_used()
+    {
+        await using var broker = await StartAsync(ProviderNames.OpenRouter);
+        broker.Forward = _ => new FakeResponse(
+            200, """{"truncated":true,"answers":{"answer":{"type":"noul","noul":0.9}}}""");
+
+        var result = Ask("sample/model", "sample");
+
+        Assert.Equal((ExitCodes.UpstreamFailed, ""), (result.ExitCode, result.Output));
+        Assert.Contains("Shorten the state", result.Error);
+        Assert.Single(broker.Forwarded);
     }
 
     private async Task<FakeBroker> StartAsync(string provider)
