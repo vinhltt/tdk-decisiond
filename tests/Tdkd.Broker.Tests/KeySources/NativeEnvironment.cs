@@ -7,10 +7,7 @@ namespace Tdkd.Broker.Tests.KeySources;
 [UnsupportedOSPlatform("windows")]
 internal static class NativeEnvironment
 {
-    /// <summary>
-    /// Test collection of everything that calls <see cref="SetVariable"/>, so that no test reads this environment while another
-    /// one changes it.
-    /// </summary>
+    /// <summary>Name of <see cref="NativeEnvironmentCollection"/>.</summary>
     public const string Collection = "environment of the C library";
 
     /// <summary>
@@ -22,3 +19,11 @@ internal static class NativeEnvironment
     [DllImport("libc")]
     private static extern int setenv(string name, string value, int overwrite);
 }
+
+/// <summary>
+/// Tests that change or check what a program gets from this whole process: its variables and its open files. No other test may
+/// run at that time. It could read a variable while it is changed, and the certificates that OpenSSL has open for it are passed
+/// on to a program that starts at that moment.
+/// </summary>
+[CollectionDefinition(NativeEnvironment.Collection, DisableParallelization = true)]
+public sealed class NativeEnvironmentCollection;
