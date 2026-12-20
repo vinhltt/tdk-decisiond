@@ -208,7 +208,15 @@ check_folder() {
   if found "$1" ! -user 0 ! -user "$safe_user"; then
     fail "$1 does not belong to $trusted_owner, so its owner could replace the programs. Nothing was installed."
   fi
-  if [ "$2" = yes ] && found "$1" -perm -1000; then return 0; fi
+  acl_problem="$1 has an access control list that lets users other than $trusted_writer change it, and they could replace the programs. Nothing was installed."
+  if [ "$2" = yes ] && found "$1" -perm -1000; then
+    # On macOS an entry that allows deleting in the folder wins over the sticky bit.
+    if [ "$kernel" = Darwin ]; then
+      verdict="$(mac_acl_verdict "$1")" || exit 1
+      [ -z "$verdict" ] || fail "$acl_problem Run: chmod -N $1"
+    fi
+    return 0
+  fi
   mode_problem="$1 can be changed by users other than $trusted_writer, who could replace the programs. Nothing was installed. Run: chmod go-w $1"
   if found "$1" -perm -0002; then fail "$mode_problem"; fi
   # shellcheck disable=SC2012 # only ls prints the ACL marker, the owner and the group in one place
@@ -218,7 +226,6 @@ check_folder() {
     '' | *[!0-9]*) fail "could not read the group of $1. Nothing was installed." ;;
   esac
   mark="$(printf '%s\n' "$listing" | awk '{ print ($1 ~ /[+]$/) ? "list" : "plain" }')" || fail "could not examine $1. Nothing was installed."
-  acl_problem="$1 has an access control list that lets users other than $trusted_writer change it, and they could replace the programs. Nothing was installed."
   if [ "$kernel" = Darwin ]; then
     # It counts on top of the mode there. "ls -l" shows no plus sign when the folder has extended attributes as well.
     verdict="$(mac_acl_verdict "$1")" || exit 1
