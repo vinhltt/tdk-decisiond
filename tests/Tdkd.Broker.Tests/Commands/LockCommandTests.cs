@@ -120,6 +120,7 @@ public sealed class LockCommandTests : IAsyncDisposable
 
         Assert.Equal((ExitCodes.InternalError, ""), (exitCode, output));
         Assert.StartsWith($"tdkd-broker: Nothing was locked: what is at {_world.Address} {reason}", error);
+        Assert.Contains("It is not tdkd-broker, or it is a broker of yours that hangs and still holds its keys.", error);
         Assert.EndsWith("pkill -KILL -u \"$USER\" -x tdkd-broker", error);
     }
 

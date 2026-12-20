@@ -44,8 +44,8 @@ internal static class LockCommand
             case ListenerKind.Silent:
                 var reason = listener.Problem is null ? "" : $" ({listener.Problem})";
                 return (ExitCodes.InternalError,
-                    $"Nothing was locked: what is at {address} does not answer{reason}. If it is a broker of yours, it still "
-                    + $"holds its keys. {RunningBroker.HowToEnd}");
+                    $"Nothing was locked: what is at {address} does not answer{reason}. It is not tdkd-broker, or it is a broker "
+                    + $"of yours that hangs and still holds its keys. {RunningBroker.HowToEnd}");
 
             case ListenerKind.Stranger:
                 return (ExitCodes.InternalError,
