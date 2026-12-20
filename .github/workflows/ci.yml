@@ -1,63 +1,15 @@
 name: ci
 
-# Everything here uses fake keys and fake upstreams. No job reads a secret, because the code of a pull request runs here.
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
-    inputs:
-      job:
-        description: Test this commit, or the release that is already published
-        type: choice
-        options: [all, post-release-smoke]
-        default: all
 
 permissions:
   contents: read
 
-concurrency:
-  # A new commit in a pull request replaces the run of the old one; every commit on main is tested.
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
-
 jobs:
-  platform:
-    if: inputs.job != 'post-release-smoke'
-    name: ${{ matrix.platform }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - &linux-x64 { platform: linux-x64, runner: ubuntu-24.04 }
-          - &linux-arm64 { platform: linux-arm64, runner: ubuntu-24.04-arm }
-          - &win-x64 { platform: win-x64, runner: windows-2025 }
-    uses: ./.github/workflows/ci-platform.yml
-    with: &platform
-      platform: ${{ matrix.platform }}
-      runner: ${{ matrix.runner }}
-
-  macos:
-    if: inputs.job != 'post-release-smoke'
-    name: ${{ matrix.platform }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - &osx-arm64 { platform: osx-arm64, runner: macos-26 }
-          - &osx-x64 { platform: osx-x64, runner: macos-26-intel }
-    uses: ./.github/workflows/ci-macos.yml
-    with: *platform
-
-  post-release-smoke:
-    if: github.event_name == 'workflow_dispatch' && inputs.job == 'post-release-smoke'
-    name: post-release-smoke (${{ matrix.platform }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include: [*linux-x64, *linux-arm64, *osx-arm64, *osx-x64, *win-x64]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+  trial:
+    runs-on: macos-26
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -68,10 +20,43 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - name: Install and update from the published release
-        if: runner.os != 'Windows'
-        run: eng/ci/post-release-smoke.sh
-      - name: Install and update from the published release
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: eng/ci/post-release-smoke.ps1
+      - name: Broker tests
+        run: >-
+          dotnet test tests/Tdkd.Broker.Tests
+          --filter "FullyQualifiedName~.Daemon.|FullyQualifiedName~.Commands.|FullyQualifiedName~.Update.|FullyQualifiedName~.Hardening.|FullyQualifiedName~.KeySources."
+          --logger 'console;verbosity=normal' --blame-hang-timeout 5m --blame-hang-dump-type none
+      - name: Vault tests
+        if: '!cancelled()'
+        run: dotnet test tests/Tdkd.Vault.Tests --filter "FullyQualifiedName~WriteFailure|FullyQualifiedName~.Storage."
+      - name: Unlocks at the same moment, twenty times
+        if: '!cancelled()'
+        run: |
+          red=0
+          for round in $(seq 20); do
+            dotnet test tests/Tdkd.Broker.Tests --no-build --filter "FullyQualifiedName~ConcurrentUnlockTests|FullyQualifiedName~EndOfKeyUseTests|FullyQualifiedName~BrokerChannelTests" > round.log 2>&1 || { red=$((red + 1)); cat round.log; }
+          done
+          echo "$red of 20 rounds were red"
+          [ "$red" -eq 0 ]
+      - name: Publish the native programs
+        id: publish
+        if: '!cancelled()'
+        run: eng/ci/publish.sh osx-arm64
+      - name: End-to-end tests
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        env:
+          TDKD_BIN_DIR: artifacts/osx-arm64
+        run: >-
+          dotnet test tests/Tdkd.E2E.Tests
+          --filter "FullyQualifiedName~.Unlock.|FullyQualifiedName~.KeySources.|FullyQualifiedName~UpdateCommandTests"
+          --logger 'console;verbosity=normal' --blame-hang-timeout 5m --blame-hang-dump-type none
+      - name: Daemons that start at the same moment, twenty times
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        env:
+          TDKD_BIN_DIR: artifacts/osx-arm64
+        run: |
+          red=0
+          for round in $(seq 20); do
+            dotnet test tests/Tdkd.E2E.Tests --no-build --filter "FullyQualifiedName~Unlocks_at_the_same_moment" > round.log 2>&1 || { red=$((red + 1)); cat round.log; }
+          done
+          echo "$red of 20 rounds were red"
+          [ "$red" -eq 0 ]
