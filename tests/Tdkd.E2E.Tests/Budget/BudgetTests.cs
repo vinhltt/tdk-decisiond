@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Protocol;
 using Tdkd.E2E.Tests.Support;
+using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.E2E.Tests.Budget;
 
@@ -94,8 +95,11 @@ public class BudgetTests
         const string Body = """{"model":"sample-model-1"}""";
         await using var upstream = await SystemOne.StartAsync();
 
-        // Long enough that all requests are there before the first answer says what one of them cost.
-        upstream.Respond = _ => SystemOne.Noul() with { Delay = TimeSpan.FromSeconds(3) };
+        // As many tokens as were booked, so that it does not matter how late a request arrives.
+        upstream.Respond = _ => new FakeResponse(200, $$$"""{"usage":{"input_tokens":{{{Body.Length}}}}}""")
+        {
+            Delay = TimeSpan.FromMilliseconds(500),
+        };
         await using var user = new BrokerSandbox();
         await user.SetUpWithEndpointAsync(upstream.Origin);
         await user.RunVaultCommandAsync([.. SetBudget, "--input-tokens-per-day", $"{2 * Body.Length}"]);
@@ -108,7 +112,8 @@ public class BudgetTests
         Assert.Equal(38, answers.Count(answer => answer.Error == BrokerErrorCodes.BudgetExhausted));
         Assert.Equal(2, upstream.Requests.Count);
         Assert.Contains(
-            $"used today: 2 requests, {2 * SystemOne.InputTokens} of", (await user.RunClientAsync("status")).StandardOutput);
+            $"used today: 2 requests, {2 * Body.Length} of {2 * Body.Length} input tokens",
+            (await user.RunClientAsync("status")).StandardOutput);
     }
 
     [Fact]
