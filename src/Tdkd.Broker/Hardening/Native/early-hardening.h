@@ -1,22 +1,15 @@
-// Linked into the static Linux broker. Its constructor runs before the .NET runtime and before any OpenSSL code, in the
-// only thread of the process. It
-//   1. makes the process non-dumpable and turns core dumps off, so no other process of the same user can read its memory;
-//   2. moves the values of the variables named with --key-env out of the environment, and overwrites them there, so the
-//      runtime never sees a key and no process inherits one;
-//   3. removes every other environment variable that is not on the allowlist, before the runtime or OpenSSL can act on one;
-//   4. for "unlock", splits off the process that becomes the daemon, so the daemon is never a process that was exec'ed
-//      with keys on its command line or handed keys over a socket.
+// What the brokers of Linux and macOS do before the .NET runtime starts, apart from the calls that only one of the two
+// systems has. Each of them includes this file once, after it defined
 //
-// The program is fully static: there is no dynamic loader, so nothing can replace the libc functions called here.
-#define _GNU_SOURCE
+//   static void wipe(void *memory, size_t size);           overwrites memory in a way the compiler does not leave out
+//   static const char *next_argument(size_t *position);    steps through the command line; NULL at the end
+//
+// It moves the values of the variables named with --key-env out of the environment and overwrites them there, so the runtime
+// never sees a key and no process inherits one, and it removes every other variable that is not on the allowlist.
 #include <errno.h>
-#include <fcntl.h>
 #include <signal.h>
-#include <stddef.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/prctl.h>
-#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -52,12 +45,10 @@ static const char *const allowed_names[] = {
 // A key may come from a variable named with --key-env, but never from one of these: each changes what code the process
 // loads or where its traffic goes. The allowlist is refused as well, because those variables stay in the environment. Keep
 // both lists equal to EnvironmentPolicy.
-static const char *const refused_prefixes[] = {"LD_", "DOTNET_", "COMPlus_", "OPENSSL_", "SSL_", NULL};
+static const char *const refused_prefixes[] = {"LD_", "DYLD_", "DOTNET_", "COMPlus_", "OPENSSL_", "SSL_", NULL};
 static const char *const refused_names[] = {"SSLKEYLOGFILE", NULL};
 static const char refused_suffix[] = "_PROXY";
 
-static char command_line[65536];
-static size_t command_line_length;
 static const char *key_variables[MAX_KEY_VARIABLES];
 static int key_variable_count;
 // The value of each key variable, or NULL when it is not set. They point into key_values.
@@ -65,40 +56,21 @@ static const char *key_variable_values[MAX_KEY_VARIABLES];
 static char key_values[MAX_KEY_VALUES_SIZE];
 static size_t key_values_size;
 static int early_status;
-static int launcher_descriptor = -1;
 
-static void refuse(const char *message) {
+static _Noreturn void stop(int exit_code, const char *message) {
   ssize_t ignored = write(STDERR_FILENO, message, strlen(message));
   (void)ignored;
-  _exit(EXIT_UNSAFE_ENVIRONMENT);
+  _exit(exit_code);
 }
 
-// A constructor gets no arguments from musl, so the command line comes from the kernel. The file stays readable after the
-// process became non-dumpable. When it cannot be read in full, the broker behaves as if no option was given.
-static void read_command_line(void) {
-  int file = open("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
-  if (file < 0) return;
+static _Noreturn void refuse(const char *message) { stop(EXIT_UNSAFE_ENVIRONMENT, message); }
 
-  size_t length = 0;
-  for (;;) {
-    ssize_t count = read(file, command_line + length, sizeof(command_line) - length);
-    if (count < 0 && errno == EINTR) continue;
-    if (count <= 0) break;
-    length += (size_t)count;
-    if (length == sizeof(command_line)) {
-      length = 0;
-      break;
-    }
-  }
-  close(file);
-
-  if (length > 0 && command_line[length - 1] == '\0') command_line_length = length;
-}
-
-// Returns the argument after "argument", or the first one when it is NULL; NULL at the end.
-static const char *next_argument(const char *argument) {
-  const char *next = argument == NULL ? command_line : argument + strlen(argument) + 1;
-  return next < command_line + command_line_length ? next : NULL;
+// True when the first argument after the name of the program is this command.
+static int command_is(const char *name) {
+  size_t position = 0;
+  next_argument(&position);
+  const char *command = next_argument(&position);
+  return command != NULL && strcmp(command, name) == 0;
 }
 
 static int name_is_refused(const char *name) {
@@ -131,13 +103,15 @@ static void add_key_variable(const char *name) {
 // Accepts the three spellings the command line parser accepts: "--key-env NAME", "--key-env=NAME" and "--key-env:NAME".
 static void collect_key_variables(void) {
   size_t option = sizeof(key_variable_option) - 1;
-  for (const char *argument = next_argument(next_argument(NULL)); argument; argument = next_argument(argument)) {
+  size_t position = 0;
+  next_argument(&position);
+  for (const char *argument; (argument = next_argument(&position)) != NULL;) {
     if (strcmp(argument, "--") == 0) return;
     if (strncmp(argument, key_variable_option, option) != 0) continue;
     if (argument[option] == '=' || argument[option] == ':') {
       add_key_variable(argument + option + 1);
     } else if (argument[option] == '\0') {
-      argument = next_argument(argument);
+      argument = next_argument(&position);
       if (argument == NULL) return;
       add_key_variable(argument);
     }
@@ -161,9 +135,19 @@ static int key_variable_index_of_entry(const char *entry) {
   return -1;
 }
 
+// Keeps a copy of the value, whose size includes the zero at its end. When a variable is there twice, the first one counts,
+// as for getenv.
+static void store_key_value(int index, const char *value, size_t size) {
+  if (key_variable_values[index] != NULL) return;
+  if (size > sizeof(key_values) - key_values_size)
+    refuse("tdkd-broker: the values of the variables named with --key-env are too long\n");
+  key_variable_values[index] = memcpy(key_values + key_values_size, value, size);
+  key_values_size += size;
+}
+
 // Copies the value of every key variable into memory of this file, overwrites it where the kernel put it, and takes the
-// variable out of the environment. From here on /proc/PID/environ holds no key, and neither does a copy that the runtime
-// makes of the environment. When a variable is there twice, the first one counts, as for getenv.
+// variable out of the environment. From here on, what the kernel shows to other processes as the environment of this one
+// holds no key, and neither does a copy that the runtime makes of it.
 static void take_key_variables(void) {
   if (environ == NULL) return;
   char **kept = environ;
@@ -176,20 +160,15 @@ static void take_key_variables(void) {
 
     char *value = *entry + strlen(key_variables[index]) + 1;
     size_t size = strlen(value) + 1;
-    if (key_variable_values[index] == NULL) {
-      if (size > sizeof(key_values) - key_values_size)
-        refuse("tdkd-broker: the values of the variables named with --key-env are too long\n");
-      key_variable_values[index] = memcpy(key_values + key_values_size, value, size);
-      key_values_size += size;
-    }
-    explicit_bzero(value, size);
+    store_key_value(index, value, size);
+    wipe(value, size);
   }
   *kept = NULL;
 }
 
 static void discard_key_values(void) {
   memset(key_variable_values, 0, sizeof(key_variable_values));
-  explicit_bzero(key_values, key_values_size);
+  wipe(key_values, key_values_size);
   key_values_size = 0;
 }
 
@@ -207,36 +186,16 @@ static void sanitize_environment(void) {
   *kept = NULL;
 }
 
-// The process that the user started stays in front of the shell until the daemon is ready, then ends with the daemon's
-// verdict. It never opens the vault, and it wipes the key values it shares with the daemon right after the split, because
-// it stays for as long as the user takes to type the passphrase. The daemon is the child: it still has the terminal for the
-// passphrase prompt, and it can leave the terminal's session later because it does not lead a process group.
-static void start_launcher(void) {
-  int ends[2];
-  if (pipe2(ends, O_CLOEXEC) != 0) return;
-
-  pid_t daemon = fork();
-  if (daemon < 0) {
-    close(ends[0]);
-    close(ends[1]);
-    return;
-  }
-
-  if (daemon == 0) {
-    close(ends[0]);
-    launcher_descriptor = ends[1];
-    return;
-  }
-
-  discard_key_values();
-  close(ends[1]);
+// Runs in the process that the user started. It stays in front of the shell until the daemon writes one byte, which says that
+// it serves requests, and otherwise ends the way the daemon ended.
+static _Noreturn void wait_for_daemon(pid_t daemon, int readiness) {
   // Suspending only this process would hand the terminal back to the shell while the daemon still asks for the passphrase.
   signal(SIGTSTP, SIG_IGN);
 
   unsigned char ready;
   ssize_t count;
   do {
-    count = read(ends[0], &ready, 1);
+    count = read(readiness, &ready, 1);
   } while (count < 0 && errno == EINTR);
   if (count == 1) _exit(0);
 
@@ -251,37 +210,6 @@ static void start_launcher(void) {
   _exit(EXIT_INTERNAL_ERROR);
 }
 
-// Priority 101 is the earliest a program may use, so this runs before the constructors of the runtime and of OpenSSL.
-__attribute__((constructor(101))) static void tdkd_early(void) {
-  if (protections_enabled) {
-    // First, because until this call another process of the same user can read the environment and the memory.
-    struct rlimit no_core = {0, 0};
-    if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0 && setrlimit(RLIMIT_CORE, &no_core) == 0)
-      early_status |= STATUS_PROCESS_PROTECTED;
-  }
-
-  read_command_line();
-
-  // Also in the negative control: there, anyone can read the environment, which shows that no key is left in it.
-  collect_key_variables();
-  take_key_variables();
-
-  if (protections_enabled) {
-    sanitize_environment();
-    early_status |= STATUS_ENVIRONMENT_SANITIZED;
-  }
-
-  const char *command = next_argument(next_argument(NULL));
-  if (command != NULL && strcmp(command, "unlock") == 0) {
-    // The daemon must not keep a directory busy, and nothing it reads may depend on where the user happened to be.
-    if (chdir("/") != 0) _exit(EXIT_INTERNAL_ERROR);
-    start_launcher();
-  } else {
-    // No other command loads a key.
-    discard_key_values();
-  }
-}
-
 int tdkd_early_status(void) { return early_status; }
 
 // The value of a variable named with --key-env, or NULL when it is not set. The caller copies it. It can be asked for more
@@ -293,6 +221,3 @@ const char *tdkd_key_variable(const char *name) {
 
 // Wipes the values. Called when every binding has its key, so that "lock" leaves no copy behind.
 void tdkd_discard_key_variables(void) { discard_key_values(); }
-
-// The descriptor the daemon writes one byte to when it serves requests, or -1 when nobody waits for it.
-int tdkd_launcher_descriptor(void) { return launcher_descriptor; }

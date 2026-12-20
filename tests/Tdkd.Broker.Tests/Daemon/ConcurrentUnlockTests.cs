@@ -12,8 +12,6 @@ public sealed class ConcurrentUnlockTests
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
-    public ConcurrentUnlockTests() => BrokerWorld.RequireSystem();
-
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     /// <summary>The slow one stands for an unlock that waits for a helper program or for its user.</summary>

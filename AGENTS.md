@@ -45,12 +45,13 @@ Releases ship through GitHub Releases with an install script and a signed `SHA25
 
 ## CI and releases
 
-- `ci.yml` runs on every pull request and on `main`. It calls `ci-platform.yml` once for each of the five released
-  platforms, on a native runner, so a missing runner holds back only its own platform. The jobs only call
-  scripts in `eng/ci/`. No job of it may read a secret, because the code of a pull request runs there.
+- `ci.yml` runs on every pull request and on `main`. It calls `ci-platform.yml` once for each Linux and Windows platform
+  and `ci-macos.yml` once for each macOS architecture, on a native runner, so a missing runner holds back only its own
+  platform. macOS does everything in one job, because its runners are scarce. The jobs only call scripts in `eng/ci/`. No
+  job of it may read a secret, because the code of a pull request runs there.
 - `live-providers.yml` and `release.yml` read secrets. They never get a pull request trigger.
-- Pin every action to a commit SHA. A test that has to be left out on one system is named in `eng/ci/unit-test.sh` with its
-  reason.
+- Pin every action to a commit SHA. A test that means nothing on one system skips itself there and says why. In the security
+  jobs a skipped test is a failure; a test for Linux alone also has the trait `OnlyOn=Linux`, which leaves it out on macOS.
 - `gh workflow run release.yml -f dry_run=true` builds a whole release that is signed with a throwaway key and published
   nowhere. Only a `v*` tag makes a release.
 

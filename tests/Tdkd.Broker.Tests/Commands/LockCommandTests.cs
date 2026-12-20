@@ -23,7 +23,7 @@ public sealed class LockCommandTests : IAsyncDisposable
 
     public LockCommandTests()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "These are the answers that Linux gives for a socket");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The pipe of Windows has tests of its own");
         Directory.CreateDirectory(Path.GetDirectoryName(_world.Address)!);
     }
 
@@ -78,6 +78,7 @@ public sealed class LockCommandTests : IAsyncDisposable
     [Fact]
     public async Task A_broker_that_hangs_with_a_full_queue_may_still_hold_keys()
     {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "macOS gives the same answer as when nobody listens, so nothing can tell the two apart");
         using var hanging = BrokerSocket.Bind(_world.Address);
         hanging.Listen(0);
         var waiting = new List<Socket>();

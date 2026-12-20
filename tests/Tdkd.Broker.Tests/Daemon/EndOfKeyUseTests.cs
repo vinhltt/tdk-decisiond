@@ -11,8 +11,6 @@ public sealed class EndOfKeyUseTests
     /// <summary>A broker that does not notice would serve for hours, and the test would wait with it.</summary>
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
-    public EndOfKeyUseTests() => BrokerWorld.RequireSystem();
-
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]

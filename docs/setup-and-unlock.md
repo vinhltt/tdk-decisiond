@@ -65,7 +65,7 @@ What the command says is what it knows:
 | `No broker answers at <address>, so nothing was locked.` | 0 | No program listens at this address. A broker that you unlocked with another `XDG_RUNTIME_DIR` has another address, and this command does not see it. |
 | `Nothing was locked: …` or `The broker did not stop when asked.` | 70 | Something is at the address, but it does not behave like a working broker. It may be a broker of yours that hangs and still holds its keys. |
 
-In the last case, end the broker yourself. Its keys go with its memory. On Linux, run `pkill -KILL -u "$USER" -x tdkd-broker`, and on Windows, run `Stop-Process -Force -Name tdkd-broker` in PowerShell.
+In the last case, end the broker yourself. Its keys go with its memory. On Linux and macOS, run `pkill -KILL -u "$USER" -x tdkd-broker`, and on Windows, run `Stop-Process -Force -Name tdkd-broker` in PowerShell.
 
 The broker also locks on its own 12 hours after the unlock. That time is fixed and cannot be changed. `tdkd status` shows when it will happen. The time goes on while the computer sleeps: when it wakes up after that moment, the broker answers no question any more and stops within seconds. Setting the clock back does not give the keys more time, and setting it forward can end them early.
 
@@ -107,9 +107,13 @@ On Linux, the variables `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` 
 
 If `tdkd status` says that the broker is locked right after you unlocked it, `XDG_RUNTIME_DIR` probably has one value for the broker and another one for `tdkd`. Give both the same value, or remove the variable. `tdkd-broker lock` looks in the same folder as `tdkd`, so it does not reach that broker either.
 
-On Windows the broker listens on a named pipe, which is not a file.
+On macOS the broker listens on a socket in `~/Library/Application Support/tdkd/run`, and the `XDG` variables have no effect. On Windows it listens on a named pipe, which is not a file.
 
 To back up the vault, copy `vault.age` and `identity.age` together. [Key rotation and recovery](key-rotation-and-recovery.md) explains how to restore them.
+
+## On macOS
+
+The commands are the same. One thing differs: no helper program can supply a key, so `key add` refuses the source `exec`. [Key sources](key-sources.md) says why. The protection is weaker than on Linux, as [the threat model](threat-model.md#macos) explains.
 
 ## On Windows
 
@@ -125,8 +129,3 @@ The commands are the same. Three things differ:
 
   What the server answers does not matter. Windows gets the authority while it connects. An administrator starts the [broker service](provision-l2.md#windows) again with `Restart-Service tdkd-broker` instead.
 - **Another program can hold the name of the pipe.** `unlock` then stops and says so. It cannot take the name away as it can on Linux, so end the other program first.
-
-## macOS today
-
-<!-- pending: macos -->
-`setup` and the commands that edit the vault work. The broker cannot tell yet which program calls it, so it refuses every connection, and `tdkd` cannot use it.

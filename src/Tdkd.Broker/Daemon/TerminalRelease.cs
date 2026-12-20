@@ -9,10 +9,10 @@ using Tdkd.Broker.Hardening.Windows;
 namespace Tdkd.Broker.Daemon;
 
 /// <summary>
-/// Lets go of the terminal once the daemon serves requests. In the static Linux program, a small launcher process stands
-/// between the shell and the daemon (see <c>Hardening/Native/early-hardening.c</c>); it ends as soon as it is told that
-/// the daemon is ready, and the shell prompt comes back. On Windows, <see cref="WindowsLauncher"/> has that place. A program
-/// without a launcher stays in the foreground.
+/// Lets go of the terminal once the daemon serves requests. In the released programs for Linux and macOS, a small launcher
+/// process stands between the shell and the daemon (see <c>Hardening/Native/early-hardening.h</c>); it ends as soon as it is
+/// told that the daemon is ready, and the shell prompt comes back. On Windows, <see cref="WindowsLauncher"/> has that place.
+/// A program without a launcher stays in the foreground.
 /// </summary>
 internal static partial class TerminalRelease
 {
@@ -27,6 +27,13 @@ internal static partial class TerminalRelease
     /// </summary>
     public static void Detach()
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            // The same steps in C, because what they need from that system is a set of C structures.
+            tdkd_release_terminal();
+            return;
+        }
+
         var launcher = tdkd_launcher_descriptor();
         if (launcher < 0)
         {
@@ -83,8 +90,13 @@ internal static partial class TerminalRelease
     private static string? TargetOf(int descriptor) =>
         new FileInfo(Path.Combine(DescriptorDirectory, descriptor.ToString(CultureInfo.InvariantCulture))).LinkTarget;
 
+    // Each of these two exists in the program for one system only. The compiler knows the system, so the call to the other one
+    // is not in the program.
     [DllImport("tdkd-early")]
     private static extern int tdkd_launcher_descriptor();
+
+    [DllImport("tdkd-early")]
+    private static extern void tdkd_release_terminal();
 
     [LibraryImport("libc")]
     private static partial int setsid();

@@ -64,7 +64,7 @@ public class EnvironmentPolicyTests
     [Fact]
     public void The_constructor_applies_the_same_lists()
     {
-        var source = File.ReadAllText(RepositoryRoot.PathOf("src", "Tdkd.Broker", "Hardening", "Native", "early-hardening.c"));
+        var source = File.ReadAllText(RepositoryRoot.PathOf("src", "Tdkd.Broker", "Hardening", "Native", "early-hardening.h"));
 
         Assert.Equal(EnvironmentPolicy.AllowedNames, NativeList(source, "allowed_names"));
         Assert.Equal(EnvironmentPolicy.RefusedPrefixes, NativeList(source, "refused_prefixes"));
@@ -76,7 +76,7 @@ public class EnvironmentPolicyTests
     [Fact]
     public void The_constructor_gives_the_same_advice_about_a_pasted_key()
     {
-        var source = File.ReadAllText(RepositoryRoot.PathOf("src", "Tdkd.Broker", "Hardening", "Native", "early-hardening.c"));
+        var source = File.ReadAllText(RepositoryRoot.PathOf("src", "Tdkd.Broker", "Hardening", "Native", "early-hardening.h"));
 
         Assert.Contains($"\"tdkd-broker: {EnvironmentPolicy.PastedKeyAdvice}\\n\"", Regex.Replace(source, "\"\\s*\"", ""));
     }

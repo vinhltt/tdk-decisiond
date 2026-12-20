@@ -7,7 +7,7 @@ using Tdkd.Vault.Payload;
 
 namespace Tdkd.E2E.Tests.KeySources;
 
-[SupportedOSPlatform("linux")]
+[UnsupportedOSPlatform("windows")]
 public sealed class EnvironmentKeyTests
 {
     private const string Variable = "SAMPLE_PROVIDER_KEY";
@@ -23,7 +23,7 @@ public sealed class EnvironmentKeyTests
 
         Assert.Equal((ExitCodes.Success, ""), (unlocked.ExitCode, unlocked.StandardError));
         Assert.Contains("key from an environment variable", unlocked.Screen);
-        Assert.Null(ProcessProbe.ReadEnvironment(await world.FindDaemonAsync()));
+        AssertShowsNoKey(ProcessProbe.ReadEnvironment(await world.FindDaemonAsync()), key);
         Assert.Equal($"Bearer {key.Value}", await world.ForwardAsync("sample-1"));
 
         var status = await world.StatusAsync();
@@ -60,8 +60,8 @@ public sealed class EnvironmentKeyTests
         var unlocking = world.StartUnlockAsync(Set(key), "--key-env", Variable);
         var (launcher, daemon) = await world.FindUnlockingAsync();
         await Task.Delay(500, TestContext.Current.CancellationToken); // the runtime of the daemon has started by then
-        var inLauncher = ProcessProbe.CountInMemory(launcher, key);
-        var inDaemon = ProcessProbe.CountInMemory(daemon, key);
+        var inLauncher = await ProcessProbe.CountInMemoryAsync(launcher, key);
+        var inDaemon = await ProcessProbe.CountInMemoryAsync(daemon, key);
         ProcessProbe.Interrupt(ProcessProbe.GroupOf(launcher));
         var ended = await unlocking;
 
@@ -81,7 +81,7 @@ public sealed class EnvironmentKeyTests
         Assert.Equal(ExitCodes.Success, (await world.UnlockAsync(Set(key), "--key-env", Variable)).ExitCode);
 
         // The header is a text of the runtime. Lock overwrites it; a copy anywhere else would outlive the lock.
-        Assert.Equal((0, 1), ProcessProbe.CountInMemory(await world.FindDaemonAsync(), key));
+        Assert.Equal((0, 1), await ProcessProbe.CountInMemoryAsync(await world.FindDaemonAsync(), key));
     }
 
     [Fact]
@@ -126,9 +126,10 @@ public sealed class EnvironmentKeyTests
     [Theory]
     [InlineData("HOME")]
     [InlineData("LD_PRELOAD")]
+    [InlineData("DYLD_INSERT_LIBRARIES")]
     public async Task No_key_comes_from_a_variable_with_another_purpose(string variable)
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "The constructor exists in the Linux program");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "On Windows, keys come only from the vault, which has its own test");
 
         var result = await ProcessRunner.RunAsync(PublishedBinaries.Broker, ["unlock", "--key-env", variable]);
 
@@ -156,6 +157,13 @@ public sealed class EnvironmentKeyTests
         }
 
         Assert.Empty(world.FindBrokers());
+    }
+
+    /// <summary>Linux refuses to show the environment. macOS shows it to every program of the user, so it has to be clean.</summary>
+    private static void AssertShowsNoKey(byte[]? environment, SentinelKey key)
+    {
+        Assert.Equal(OperatingSystem.IsLinux(), environment is null);
+        Assert.False(key.IsIn(environment ?? []), "The key is still in the environment");
     }
 
     private static Dictionary<string, string?> Set(SentinelKey key, params (string Name, string Value)[] more) =>

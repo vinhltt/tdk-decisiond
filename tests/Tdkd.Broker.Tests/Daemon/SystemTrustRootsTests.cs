@@ -50,8 +50,9 @@ public class SystemTrustRootsTests
     [Fact]
     public void This_machine_has_a_bundle_at_one_of_the_paths()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "The paths are those of Linux distributions");
-        Assert.SkipUnless(SystemTrustRoots.BundlePaths.Any(File.Exists), "No certificate bundle is installed");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows keeps its authorities in a store");
+        Assert.SkipWhen(
+            OperatingSystem.IsLinux() && !SystemTrustRoots.BundlePaths.Any(File.Exists), "No certificate bundle is installed");
 
         Assert.NotEmpty(SystemTrustRoots.Load());
     }

@@ -1,5 +1,7 @@
+using System.Runtime.Versioning;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Protocol;
+using Tdkd.E2E.Tests.MacOS;
 using Tdkd.E2E.Tests.Support;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Pty;
@@ -23,7 +25,7 @@ public class UnlockTests
         Assert.Contains("Unlocked 1 profile(s)", unlocked.Screen);
         var status = (await user.RunClientAsync("status")).StandardOutput;
         Assert.Contains("L1", status);
-        Assert.Equal(OperatingSystem.IsWindows(), status.Contains("L1 is no boundary", StringComparison.Ordinal));
+        Assert.Equal(!OperatingSystem.IsLinux(), status.Contains("L1 is no boundary", StringComparison.Ordinal));
         Assert.Equal(ExitCodes.Success, (await user.AskAsync()).ExitCode);
         Assert.Equal($"Bearer {key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
     }
@@ -144,9 +146,10 @@ public class UnlockTests
     /// seconds, so this asks before that.
     /// </summary>
     [Fact]
+    [UnsupportedOSPlatform("windows")]
     public async Task Unlocks_at_the_same_moment_leave_one_daemon()
     {
-        Requirements.Linux("Only one program can create the pipe on Windows");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Only one program can create the pipe on Windows");
         var profile = $"sample-{Guid.NewGuid():N}";
         await using var user = new BrokerSandbox();
         await user.SetUpAsync();
@@ -180,13 +183,7 @@ public class UnlockTests
         }
 
         // Found by their command line, which has the name of the profile. That also finds a broker that lost the address.
-        int[] Brokers() =>
-        [
-            .. Directory.EnumerateDirectories("/proc")
-                .Where(process => CommandLineOf(process).Contains(profile, StringComparison.Ordinal))
-                .Select(process => int.Parse(Path.GetFileName(process), System.Globalization.CultureInfo.InvariantCulture))
-                .Where(BrokerSandbox.IsRunning),
-        ];
+        int[] Brokers() => [.. KeySources.ProcessProbe.FindByArgument(user.Broker, profile).Where(BrokerSandbox.IsRunning)];
     }
 
     /// <summary>The key is in the headers of such a request, so the broker has not stopped using it before the request ends.</summary>
@@ -250,7 +247,7 @@ public class UnlockTests
         status.Profiles.Single(candidate => candidate.Name == profile).Bindings.Single().Budget;
 
     /// <summary>
-    /// The command line of a process stays readable on Linux when its memory is not. On Windows it does not, but no other
+    /// The command line of a process stays readable on Unix when its memory is not. On Windows it does not, but no other
     /// test runs the program at the same time there.
     /// </summary>
     private static async Task WaitUntilNoProcessIsLeftAsync(string broker, string profile)
@@ -259,6 +256,7 @@ public class UnlockTests
         {
             var isAnyLeft = OperatingSystem.IsWindows()
                 ? ProcessProbe.RunningFrom(broker).Count > 0
+                : OperatingSystem.IsMacOS() ? MacProcesses.FindByArgument(broker, profile).Count > 0
                 : Directory.EnumerateDirectories("/proc")
                     .Any(process => CommandLineOf(process).Contains(profile, StringComparison.Ordinal));
             if (!isAnyLeft)

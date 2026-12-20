@@ -5,11 +5,12 @@ using Tdkd.Broker.KeySources;
 using Tdkd.Broker.KeySources.Helper;
 using Tdkd.TestSupport;
 using Tdkd.Vault.Payload;
+using Tdkd.Vault.Storage;
 
 namespace Tdkd.Broker.Tests.KeySources;
 
 [SupportedOSPlatform("linux")]
-[Collection(LinuxProgram.EnvironmentCollection)]
+[Collection(NativeEnvironment.Collection)]
 public sealed class ExecKeySourceTests : IDisposable
 {
     private const string PrintFile = "read -r key <\"$0\"; printf '%s\\n' \"$key\"";
@@ -22,7 +23,7 @@ public sealed class ExecKeySourceTests : IDisposable
 
     public ExecKeySourceTests()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "Keys from helper programs are implemented for Linux");
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux takes keys from helpers");
         _directory = new TemporaryDirectory();
     }
 
@@ -176,8 +177,8 @@ public sealed class ExecKeySourceTests : IDisposable
     [Fact]
     public void The_helper_gets_the_declared_variables_and_nothing_else()
     {
-        LinuxProgram.SetVariable("SAMPLE_EXEC_TOKEN", "sample token=1");
-        LinuxProgram.SetVariable("SAMPLE_EXEC_KEY", "sample-other");
+        NativeEnvironment.SetVariable("SAMPLE_EXEC_TOKEN", "sample token=1");
+        NativeEnvironment.SetVariable("SAMPLE_EXEC_KEY", "sample-other");
         var options = new KeySourceOptions(["SAMPLE_EXEC_KEY", "SAMPLE_EXEC_TOKEN"]);
 
         var none = Refusal(LinuxProgram.Helper("/usr/bin/env", []), options);
@@ -192,7 +193,7 @@ public sealed class ExecKeySourceTests : IDisposable
     [Fact]
     public void A_declared_variable_that_is_not_available_is_refused_by_its_name()
     {
-        LinuxProgram.SetVariable("SAMPLE_EXEC_UNNAMED", "sample");
+        NativeEnvironment.SetVariable("SAMPLE_EXEC_UNNAMED", "sample");
 
         var unnamed = Refusal(LinuxProgram.Helper("/usr/bin/env", [], "SAMPLE_EXEC_UNNAMED"));
         var path = Refusal(LinuxProgram.Helper("/usr/bin/env", [], "PATH"));
@@ -241,6 +242,38 @@ public sealed class ExecKeySourceTests : IDisposable
         finally
         {
             LinuxProgram.CloseDescriptor(inherited);
+        }
+    }
+
+    /// <summary>
+    /// The broker marks what is open right before it starts a helper. What another thread opens after that has to keep itself out.
+    /// </summary>
+    [Fact]
+    public void A_vault_that_is_saved_at_the_same_time_leaves_nothing_open_in_the_helper()
+    {
+        using var stop = new CancellationTokenSource();
+        var saver = new Thread(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                PrivateFile.Replace(_directory.PathOf("sample"), "sample"u8);
+            }
+        });
+        saver.Start();
+        try
+        {
+            for (var start = 0; start < 100; start++)
+            {
+                var descriptors = Resolve(LinuxProgram.ShellHelper(
+                    "for entry in /proc/$$/fd/*; do [ -e \"$entry\" ] && printf '%s ' \"${entry##*/}\"; done; :"));
+
+                Assert.Equal("0 1 2 ", Encoding.ASCII.GetString(descriptors));
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            saver.Join();
         }
     }
 

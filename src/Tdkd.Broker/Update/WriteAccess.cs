@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Tdkd.Broker.Commands;
+using Tdkd.Broker.Platform.MacOS;
 using Tdkd.Contracts;
 
 namespace Tdkd.Broker.Update;
@@ -68,7 +69,7 @@ internal static class WriteAccess
         + (OperatingSystem.IsWindows()
             ? "Remove the write access of other users and try again."
             : "The folder and the programs must belong to you; 'chmod go-w' takes the write access of others away, and "
-            + "'setfacl -b' takes away the extra access rules of an ACL."),
+            + (OperatingSystem.IsMacOS() ? "'chmod -N'" : "'setfacl -b'") + " takes away the extra access rules of an ACL."),
         ExitCodes.UnsafeEnvironment);
 
     [UnsupportedOSPlatform("windows")]
@@ -80,14 +81,7 @@ internal static class WriteAccess
             ReadLines("/etc/group"),
             PosixAcl.Read(path),
             ancestor)
-        || MacOsAclAllowsOthers(path);
-
-    /// <summary>
-    /// The place for the check of the access control lists of macOS, whose mode bits do not show them. Until it exists, a
-    /// folder with such a list is judged by its mode alone.
-    /// </summary>
-    [UnsupportedOSPlatform("windows")]
-    private static bool MacOsAclAllowsOthers(string path) => false;
+        || (OperatingSystem.IsMacOS() && MacAccessList.OthersCanChange(path, UnixFile.CurrentUser));
 
     /// <summary>The path without links in any of its parts, so that the folders above are those of the real place.</summary>
     [UnsupportedOSPlatform("windows")]

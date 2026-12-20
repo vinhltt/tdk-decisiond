@@ -12,10 +12,13 @@ internal sealed class UnixTerminal : IUserTerminal
 {
     private const string ControllingTerminal = "/dev/tty";
 
-    // The kernel keeps only the start of a longer line, at most 4096 bytes on Linux and 1024 on macOS, and says nothing. A
-    // line that reaches the limit may therefore be cut off, so it is refused instead of storing half a key.
-    private static readonly int MaxSecretBytes = OperatingSystem.IsMacOS() ? 1000 : 4000;
-    private static readonly int BufferSize = MaxSecretBytes + 256;
+    private const int MaxLineBytes = 4000;
+
+    // The terminal of Linux keeps only the first 4096 bytes of a line that it shows, and says nothing. With room to spare,
+    // such a line is still too long, and it is refused.
+    private const int LineBufferSize = MaxLineBytes + 256;
+
+    private const int InputBufferSize = 512;
 
     private readonly SafeFileHandle _device;
 
@@ -36,10 +39,41 @@ internal sealed class UnixTerminal : IUserTerminal
     public byte[] ReadSecret(string prompt)
     {
         // Echo is off before the prompt appears, so nothing typed after the prompt can show up.
-        using (new EchoOff(_device))
+        using var editing = new OwnLineEditing(_device);
+        using var line = new SecretLine(editing.Keys, MaxLineBytes);
+        Write(Encoding.UTF8.GetBytes(prompt));
+
+        // Pinned, so that the garbage collector cannot leave a copy behind when it compacts the heap.
+        var input = GC.AllocateArray<byte>(InputBufferSize, pinned: true);
+        try
         {
-            Write(Encoding.UTF8.GetBytes(prompt));
-            return ReadLineBytes();
+            while (true)
+            {
+                // Nothing comes only from a terminal that is gone.
+                var count = LibC.Read(_device, input);
+                if (count == 0)
+                {
+                    throw InputEnded();
+                }
+
+                // What follows the line end, as in a pasted text of several lines, is dropped with the buffer.
+                foreach (var typed in input.AsSpan(0, count))
+                {
+                    switch (line.Type(typed))
+                    {
+                        case LineProgress.Cancelled:
+                            throw InputEnded();
+
+                        case LineProgress.Finished:
+                            Write("\n"u8);
+                            return line.ToSecret();
+                    }
+                }
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(input);
         }
     }
 
@@ -62,7 +96,7 @@ internal sealed class UnixTerminal : IUserTerminal
     private byte[] ReadLineBytes()
     {
         // Pinned, so that the garbage collector cannot leave a copy behind when it compacts the heap.
-        var buffer = GC.AllocateArray<byte>(BufferSize, pinned: true);
+        var buffer = GC.AllocateArray<byte>(LineBufferSize, pinned: true);
         try
         {
             var length = 0;
@@ -71,7 +105,7 @@ internal sealed class UnixTerminal : IUserTerminal
                 var count = LibC.Read(_device, buffer.AsSpan(length));
                 if (count == 0 && length == 0)
                 {
-                    throw new OperationCanceledException("The input ended before a line was typed");
+                    throw InputEnded();
                 }
 
                 var line = buffer.AsSpan(0, length + count);
@@ -84,7 +118,7 @@ internal sealed class UnixTerminal : IUserTerminal
                 length += count;
             }
 
-            throw new SecretTooLongException(MaxSecretBytes);
+            throw new SecretTooLongException(MaxLineBytes);
         }
         finally
         {
@@ -95,15 +129,17 @@ internal sealed class UnixTerminal : IUserTerminal
     private static byte[] CopyWithoutLineEnd(ReadOnlySpan<byte> line)
     {
         line = line.TrimEnd((byte)'\r');
-        if (line.Length > MaxSecretBytes)
+        if (line.Length > MaxLineBytes)
         {
-            throw new SecretTooLongException(MaxSecretBytes);
+            throw new SecretTooLongException(MaxLineBytes);
         }
 
         var copy = GC.AllocateArray<byte>(line.Length, pinned: true);
         line.CopyTo(copy);
         return copy;
     }
+
+    private static OperationCanceledException InputEnded() => new("The input ended before a line was typed");
 
     private void Write(ReadOnlySpan<byte> bytes)
     {
@@ -114,33 +150,36 @@ internal sealed class UnixTerminal : IUserTerminal
     }
 
     /// <summary>
-    /// Turns echo off and back on. It also restores echo when a signal ends the process in between, because otherwise the
-    /// user's shell would stay silent.
+    /// Takes the line editing over from the terminal and gives it back. It also gives it back when a signal ends the process
+    /// in between, because otherwise the user's shell would stay silent.
     /// </summary>
-    private sealed class EchoOff : IDisposable
+    private sealed class OwnLineEditing : IDisposable
     {
         private static readonly PosixSignal[] EndingSignals =
             [PosixSignal.SIGINT, PosixSignal.SIGTERM, PosixSignal.SIGHUP, PosixSignal.SIGQUIT];
 
         private readonly SafeFileHandle _device;
-        private readonly byte[] _original;
+        private readonly TerminalSettings _original;
         private readonly List<PosixSignalRegistration> _registrations = [];
 
-        public EchoOff(SafeFileHandle device)
+        public OwnLineEditing(SafeFileHandle device)
         {
             _device = device;
-            _original = LibC.GetAttributes(device);
+            _original = new TerminalSettings(LibC.GetAttributes(device));
             foreach (var signal in EndingSignals)
             {
                 // The handler leaves the default action in place, so the process still ends.
                 _registrations.Add(PosixSignalRegistration.Create(signal, _ => Restore()));
             }
 
-            // Suspending here would hand a terminal without echo to the shell.
+            // Suspending here would hand a terminal without echo to the shell. The key for it is off, but another program can
+            // still send the signal.
             _registrations.Add(PosixSignalRegistration.Create(PosixSignal.SIGTSTP, context => context.Cancel = true));
 
-            LibC.SetAttributes(device, LibC.WithoutEcho(_original));
+            LibC.SetAttributes(device, _original.ForOwnLineEditing().Attributes);
         }
+
+        public LineKeys Keys => _original.Keys;
 
         public void Dispose()
         {
@@ -149,6 +188,6 @@ internal sealed class UnixTerminal : IUserTerminal
         }
 
         /// <summary>Also drops unread input, so the rest of a pasted text never reaches the shell.</summary>
-        private void Restore() => LibC.SetAttributes(_device, _original);
+        private void Restore() => LibC.SetAttributes(_device, _original.Attributes);
     }
 }
