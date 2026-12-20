@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Tdkd.Client.Decisions;
 
 namespace Tdkd.Client.Providers;
@@ -15,6 +16,8 @@ internal sealed class OpenAiAdapter(string question = ProviderCatalog.QuestionNa
 
     public DecisionAnswer ParseResponse(DecisionRequest request, AnswerSource source, ReadOnlySpan<byte> body) =>
         _wire.ReadResponse(request, source, ModelOf(request), WireJson.ParseObject(body));
+
+    public UpstreamError ReadError(JsonElement response) => OpenAiDecisionsWire.ReadError(response);
 
     private static string ModelOf(DecisionRequest request) => request.Model ?? DefaultModel;
 }

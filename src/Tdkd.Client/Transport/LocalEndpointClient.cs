@@ -1,4 +1,6 @@
+using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using Tdkd.Client.Providers;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Upstream;
@@ -19,15 +21,23 @@ internal sealed class LocalEndpointClient : IDisposable
     private readonly HttpClient _http;
 
     /// <param name="origin">A loopback origin.</param>
+    /// <exception cref="ArgumentException">The origin is another machine, or a name that could be one.</exception>
     public LocalEndpointClient(UpstreamOrigin origin)
     {
-        if (!origin.IsLoopback)
+        var addresses = LoopbackAddressesOf(origin.Uri.Host);
+        if (addresses.Length == 0)
         {
             throw new ArgumentException("Only a loopback endpoint may be called without the broker", nameof(origin));
         }
 
-        // Neither a proxy from the environment nor a redirect may carry the content to another machine.
-        _http = new HttpClient(new SocketsHttpHandler { UseProxy = false, UseCookies = false, AllowAutoRedirect = false })
+        // Neither a proxy from the environment, nor a redirect, nor a DNS server may carry the content to another machine.
+        _http = new HttpClient(new SocketsHttpHandler
+        {
+            UseProxy = false,
+            UseCookies = false,
+            AllowAutoRedirect = false,
+            ConnectCallback = (_, cancellationToken) => ConnectAsync(addresses, origin.Uri.Port, cancellationToken),
+        })
         {
             BaseAddress = origin.Uri,
             Timeout = ResponseTimeout,
@@ -62,6 +72,38 @@ internal sealed class LocalEndpointClient : IDisposable
         catch (HttpRequestException exception)
         {
             throw Failed("cannot be reached or broke off the connection", exception);
+        }
+    }
+
+    /// <summary>
+    /// Returns the addresses of this machine that the host stands for, and none for any other host. The name localhost is not
+    /// looked up: where the hosts file has no entry for it, the system asks a DNS server, which can answer with any machine.
+    /// </summary>
+    private static IPAddress[] LoopbackAddressesOf(string host) =>
+        host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ? [IPAddress.Loopback, IPAddress.IPv6Loopback]
+        : IPAddress.TryParse(host, out var address) && IPAddress.IsLoopback(address) ? [address]
+        : [];
+
+    /// <summary>Connects to the first address where a program listens.</summary>
+    private static async ValueTask<Stream> ConnectAsync(IPAddress[] addresses, int port, CancellationToken cancellationToken)
+    {
+        for (var index = 0; ; index++)
+        {
+            var socket = new Socket(addresses[index].AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(addresses[index], port, cancellationToken);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch (SocketException) when (index < addresses.Length - 1)
+            {
+                socket.Dispose();
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
         }
     }
 

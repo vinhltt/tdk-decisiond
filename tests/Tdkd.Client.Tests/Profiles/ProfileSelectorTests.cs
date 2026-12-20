@@ -144,6 +144,34 @@ public sealed class ProfileSelectorTests : IDisposable
     }
 
     [Theory]
+    [InlineData(".agents")]
+    [InlineData(".tdkd.json")]
+    public void A_project_file_of_another_account_is_passed_over(string foreign)
+    {
+        var project = CreateFolder("project");
+        CreateFolder("project/.git");
+        WriteProjectFile(project, """{"profile":"outer"}""");
+        WriteProjectFile(CreateFolder("project/src"), """{"profile":"inner"}""");
+        var inner = _folder.PathOf("project", "src", ".agents", ".tdkd.json");
+        var outer = _folder.PathOf("project", ".agents", ".tdkd.json");
+
+        Assert.Equal(inner, ProjectProfileFile.Find(_folder.PathOf("project", "src"), _ => true));
+        Assert.Equal(outer, ProjectProfileFile.Find(
+            _folder.PathOf("project", "src"), path => Path.GetFileName(path) != foreign || !inner.StartsWith(path, StringComparison.Ordinal)));
+        Assert.Null(ProjectProfileFile.Find(_folder.PathOf("project", "src"), path => Path.GetFileName(path) != foreign));
+    }
+
+    /// <summary>Anyone can put a file into a shared folder such as /tmp, which is above many working folders.</summary>
+    [Fact]
+    public void Outside_a_repository_only_the_current_folder_is_searched()
+    {
+        WriteProjectFile(_folder.Root, """{"profile":"outside"}""");
+
+        Assert.Null(Select(new UserConfig(), CreateFolder("work/deep")));
+        Assert.Equal("outside", Select(new UserConfig(), _folder.Root)?.Name);
+    }
+
+    [Theory]
     [InlineData("""{"profile":"sample-dev","endpoint":"x"}""")]
     [InlineData("""{"profile":"sample-dev","profile":"other"}""")]
     [InlineData("""{"Profile":"sample-dev"}""")]

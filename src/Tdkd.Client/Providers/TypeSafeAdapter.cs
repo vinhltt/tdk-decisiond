@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Tdkd.Client.Decisions;
 
 namespace Tdkd.Client.Providers;
@@ -15,6 +16,9 @@ internal sealed class TypeSafeAdapter(string question = ProviderCatalog.Question
 
     public DecisionAnswer ParseResponse(DecisionRequest request, AnswerSource source, ReadOnlySpan<byte> body) =>
         _wire.ReadResponse(request, source, ModelOf(request), WireJson.ParseObject(body));
+
+    // The provider documents what each status means and no code for a refusal or for an account without credit.
+    public UpstreamError ReadError(JsonElement response) => UpstreamError.Unknown;
 
     private static string ModelOf(DecisionRequest request) => request.Model ?? DefaultModel;
 }
