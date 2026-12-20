@@ -17,7 +17,7 @@ public sealed class BrokerChannelTests : IAsyncDisposable
     private readonly BrokerWorld _world = new();
     private readonly TemporaryDirectory _directory = new();
 
-    public BrokerChannelTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "These tests replace a socket; the pipe of Windows has its own");
+    public BrokerChannelTests() => Assert.SkipWhen(OperatingSystem.IsWindows(), "These tests replace a socket; the pipe of Windows has its own");
 
     public async ValueTask DisposeAsync()
     {
@@ -79,9 +79,7 @@ public sealed class BrokerChannelTests : IAsyncDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(_world.Address)!);
         using var old = new Responder(_world.Address, AnswerStatusOnly);
 
-        var broker = await _world.UnlockAsync(
-            _world.Vault(_world.ProfileFor("http://127.0.0.1:9")),
-            adjust: environment => environment with { HandoverTimeout = TimeSpan.FromMilliseconds(500) });
+        var broker = await _world.UnlockAsync(_world.Vault(_world.ProfileFor("http://127.0.0.1:9")));
 
         Assert.Contains(broker.Terminal.Shown, line => line.Contains("did not stop when asked. Its socket is replaced"));
         Assert.Equal(BrokerWorld.Profile, Assert.Single((await broker.StatusAsync()).Profiles).Name);
@@ -102,12 +100,12 @@ public sealed class BrokerChannelTests : IAsyncDisposable
         Assert.Single((await second.StatusAsync()).Profiles);
     }
 
+    /// <remarks>
+    /// Everything that listens in these tests answers at once, so the usual time to wait costs nothing. A short one would make
+    /// a broker on a busy machine look like a program that does not answer.
+    /// </remarks>
     private Task<RunningTestBroker> UnlockAsync(IBrokerChannel channel) => _world.UnlockAsync(
-        _world.Vault(_world.ProfileFor("http://127.0.0.1:9")),
-        adjust: environment => environment with
-        {
-            OpenChannel = _ => channel, HandoverTimeout = TimeSpan.FromMilliseconds(500),
-        });
+        _world.Vault(_world.ProfileFor("http://127.0.0.1:9")), adjust: environment => environment with { OpenChannel = _ => channel });
 
     private static string AnswerStatusOnly(string request)
     {

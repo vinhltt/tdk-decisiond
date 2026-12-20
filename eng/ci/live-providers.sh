@@ -56,7 +56,8 @@ has_key() {
 }
 
 # scan_for_keys FOLDER... looks for every stored key in all files below the folders and prints only exit codes: 1 means that
-# the key is not there. Any other code is a failure, because a scan that could not read everything proves nothing.
+# the key is not there. Any other code is a failure, because a scan that could not read everything proves nothing. On macOS
+# the tests write to /private/tmp, where the path of a socket stays short enough, so what a stopped test left there counts too.
 scan_for_keys() {
   local key name folder code result=0
   for key in "$keys"/*; do
@@ -67,7 +68,8 @@ scan_for_keys() {
       result=1
       continue
     fi
-    for folder in "$@"; do
+    for folder in "$@" /private/tmp/tdkd-test-*; do
+      [ "$folder" != '/private/tmp/tdkd-test-*' ] || continue # no such folder
       code=0
       command grep -raqF -f "$key" --exclude-dir="$(basename "$keys")" "$folder" || code=$?
       echo "$name in $folder: exit code $code"

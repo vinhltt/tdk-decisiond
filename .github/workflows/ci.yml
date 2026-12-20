@@ -27,24 +27,35 @@ jobs:
     name: ${{ matrix.platform }}
     strategy:
       fail-fast: false
-      matrix: &platforms
+      matrix:
         include:
-          - { platform: linux-x64, runner: ubuntu-24.04 }
-          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
-          - { platform: osx-arm64, runner: macos-26 }
-          - { platform: osx-x64, runner: macos-26-intel }
-          - { platform: win-x64, runner: windows-2025 }
+          - &linux-x64 { platform: linux-x64, runner: ubuntu-24.04 }
+          - &linux-arm64 { platform: linux-arm64, runner: ubuntu-24.04-arm }
+          - &win-x64 { platform: win-x64, runner: windows-2025 }
     uses: ./.github/workflows/ci-platform.yml
-    with:
+    with: &platform
       platform: ${{ matrix.platform }}
       runner: ${{ matrix.runner }}
+
+  macos:
+    if: inputs.job != 'post-release-smoke'
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - &osx-arm64 { platform: osx-arm64, runner: macos-26 }
+          - &osx-x64 { platform: osx-x64, runner: macos-26-intel }
+    uses: ./.github/workflows/ci-macos.yml
+    with: *platform
 
   post-release-smoke:
     if: github.event_name == 'workflow_dispatch' && inputs.job == 'post-release-smoke'
     name: post-release-smoke (${{ matrix.platform }})
     strategy:
       fail-fast: false
-      matrix: *platforms
+      matrix:
+        include: [*linux-x64, *linux-arm64, *osx-arm64, *osx-x64, *win-x64]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     defaults:

@@ -8,9 +8,10 @@ namespace Tdkd.E2E.Tests.Leak;
 /// Programs that write the whole memory of a process to a file. Each of them first dumps a broker without protection, and
 /// the key has to be in that file.
 /// </summary>
+[Trait("OnlyOn", "Linux")]
 public class MemoryDumpTests
 {
-    public MemoryDumpTests() => Requirements.Linux("These are the tools of Linux. Windows writes dumps itself, which has its own test");
+    public MemoryDumpTests() => Requirements.Linux("These are the tools of Linux. Those of Windows and macOS have their own tests");
 
     [Fact]
     [Trait("Category", "NeedsGcore")]

@@ -1,5 +1,6 @@
 using Tdkd.Contracts;
 using Tdkd.Contracts.Protocol;
+using Tdkd.E2E.Tests.MacOS;
 using Tdkd.E2E.Tests.Support;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Pty;
@@ -23,7 +24,7 @@ public class UnlockTests
         Assert.Contains("Unlocked 1 profile(s)", unlocked.Screen);
         var status = (await user.RunClientAsync("status")).StandardOutput;
         Assert.Contains("L1", status);
-        Assert.Equal(OperatingSystem.IsWindows(), status.Contains("L1 is no boundary", StringComparison.Ordinal));
+        Assert.Equal(!OperatingSystem.IsLinux(), status.Contains("L1 is no boundary", StringComparison.Ordinal));
         Assert.Equal(ExitCodes.Success, (await user.AskAsync()).ExitCode);
         Assert.Equal($"Bearer {key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
     }
@@ -143,7 +144,7 @@ public class UnlockTests
         status.Profiles.Single(candidate => candidate.Name == profile).Bindings.Single().Budget;
 
     /// <summary>
-    /// The command line of a process stays readable on Linux when its memory is not. On Windows it does not, but no other
+    /// The command line of a process stays readable on Unix when its memory is not. On Windows it does not, but no other
     /// test runs the program at the same time there.
     /// </summary>
     private static async Task WaitUntilNoProcessIsLeftAsync(string broker, string profile)
@@ -152,6 +153,7 @@ public class UnlockTests
         {
             var isAnyLeft = OperatingSystem.IsWindows()
                 ? ProcessProbe.RunningFrom(broker).Count > 0
+                : OperatingSystem.IsMacOS() ? MacProcesses.FindByArgument(broker, profile).Count > 0
                 : Directory.EnumerateDirectories("/proc")
                     .Any(process => CommandLineOf(process).Contains(profile, StringComparison.Ordinal));
             if (!isAnyLeft)

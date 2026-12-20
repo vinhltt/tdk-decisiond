@@ -1,4 +1,6 @@
 using Tdkd.Contracts;
+using Tdkd.Contracts.Configuration;
+using Tdkd.Contracts.Protocol;
 using Tdkd.E2E.Tests.Support;
 using Tdkd.TestSupport;
 
@@ -7,7 +9,8 @@ namespace Tdkd.E2E.Tests.FakeBroker;
 [Trait("Category", "NeedsAdministrator")]
 public class OtherUserListenerTests
 {
-    public OtherUserListenerTests() => Requirements.Linux(
+    public OtherUserListenerTests() => Assert.SkipWhen(
+        OperatingSystem.IsWindows(),
         "The other user gets a folder for a socket here. On Windows, the owner of a pipe has its own tests");
 
     [Fact]
@@ -42,14 +45,18 @@ public class OtherUserListenerTests
         Assert.Contains("GET /status", (await listener.StopAsync()).Received);
     }
 
-    /// <summary>A runtime directory in which another user may create the socket.</summary>
+    /// <summary>A home directory whose folder for the socket is open to another user.</summary>
     private sealed class SharedDirectory : IDisposable
     {
         private readonly TemporaryDirectory _root = new();
 
         public SharedDirectory()
         {
-            var folder = Directory.CreateDirectory(_root.PathOf("tdkd")).FullName;
+            // Linux looks at the second variable, macOS at the first.
+            Environment = new Dictionary<string, string?> { ["HOME"] = _root.Root, ["XDG_RUNTIME_DIR"] = _root.Root };
+            SocketPath = BrokerAddress.ForUser(new UserEnvironment(
+                UserEnvironment.Current.Os, _root.Root, "sample", name => Environment.GetValueOrDefault(name))).Location;
+            var folder = Directory.CreateDirectory(Path.GetDirectoryName(SocketPath)!).FullName;
             if (!OperatingSystem.IsWindows())
             {
                 File.SetUnixFileMode(_root.Root, (UnixFileMode)0b111_101_101);
@@ -57,12 +64,11 @@ public class OtherUserListenerTests
             }
         }
 
-        public string SocketPath => _root.PathOf("tdkd", "broker.sock");
+        public IReadOnlyDictionary<string, string?> Environment { get; }
 
-        public string RecordFile => _root.PathOf("tdkd", "record");
+        public string SocketPath { get; }
 
-        public IReadOnlyDictionary<string, string?> Environment =>
-            new Dictionary<string, string?> { ["XDG_RUNTIME_DIR"] = _root.Root };
+        public string RecordFile => Path.Combine(Path.GetDirectoryName(SocketPath)!, "record");
 
         public void Dispose() => _root.Dispose();
     }

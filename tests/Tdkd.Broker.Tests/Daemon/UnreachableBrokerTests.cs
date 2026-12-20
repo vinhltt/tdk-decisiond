@@ -18,11 +18,8 @@ public sealed class UnreachableBrokerTests
 
     private static readonly TimeSpan Check = DaemonPolicy.UserReachabilityCheck;
 
-    public UnreachableBrokerTests()
-    {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "A pipe stays with the program that created it, so it cannot get lost");
-        BrokerWorld.RequireSystem();
-    }
+    public UnreachableBrokerTests() => Assert.SkipWhen(
+        OperatingSystem.IsWindows(), "A pipe stays with the program that created it, so it cannot get lost");
 
     public enum Loss
     {

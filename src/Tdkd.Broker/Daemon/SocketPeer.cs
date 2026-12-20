@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
+using Tdkd.Broker.Platform.MacOS;
 using Tdkd.Broker.Update;
 
 namespace Tdkd.Broker.Daemon;
@@ -29,14 +30,14 @@ internal readonly record struct SocketPeer(int ProcessId, uint UserId)
     /// <summary>Returns null where the kernel cannot be asked; callers treat that as a stranger.</summary>
     public static SocketPeer? Of(Socket socket)
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            return null;
-        }
-
         Span<byte> peer = stackalloc byte[PeerSize];
         try
         {
+            if (OperatingSystem.IsMacOS())
+            {
+                return MacSocketPeer.Of(socket);
+            }
+
             if (socket.GetRawSocketOption(SocketLevel, PeerOption, peer) != PeerSize)
             {
                 return null;
@@ -56,6 +57,11 @@ internal readonly record struct SocketPeer(int ProcessId, uint UserId)
     /// <summary>Null when it cannot be read, for example after the peer ended.</summary>
     private string? WorkingDirectory()
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            return MacSocketPeer.WorkingDirectoryOf(ProcessId);
+        }
+
         try
         {
             return new FileInfo($"/proc/{ProcessId}/cwd").LinkTarget;
