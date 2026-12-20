@@ -39,7 +39,8 @@ internal static class LockCommand
         switch (listener.Kind)
         {
             case ListenerKind.None:
-                return (ExitCodes.Success, $"No broker answers at {address}, so nothing was locked.");
+                return (ExitCodes.Success,
+                    $"No broker answers at {address}, so nothing was locked.{RunningBroker.DoubtAbout(channel)}");
 
             case ListenerKind.Silent:
                 var reason = listener.Problem is null ? "" : $" ({listener.Problem})";

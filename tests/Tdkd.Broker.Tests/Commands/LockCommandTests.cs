@@ -7,6 +7,7 @@ using Tdkd.Broker.Tests.Daemon;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
+using Tdkd.TestSupport.Sockets;
 
 namespace Tdkd.Broker.Tests.Commands;
 
@@ -17,6 +18,8 @@ namespace Tdkd.Broker.Tests.Commands;
 [UnsupportedOSPlatform("windows")]
 public sealed class LockCommandTests : IAsyncDisposable
 {
+    private const string HowToEnd = "To end it and wipe its keys, run: pkill -KILL -u \"$USER\" -x tdkd-broker";
+
     private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(500);
 
     private readonly BrokerWorld _world = new();
@@ -29,6 +32,7 @@ public sealed class LockCommandTests : IAsyncDisposable
 
     public ValueTask DisposeAsync() => _world.DisposeAsync();
 
+    /// <summary>On macOS, the system gives the same answer for a broker that hangs; see the test of a full queue.</summary>
     [Fact]
     public async Task A_socket_that_a_killed_broker_left_behind_is_no_failure()
     {
@@ -42,7 +46,7 @@ public sealed class LockCommandTests : IAsyncDisposable
         }
 
         File.Move(aside, _world.Address);
-        await AssertNobodyAnswersAsync();
+        await AssertNobodyAnswersAsync(withDoubt: OperatingSystem.IsMacOS());
     }
 
     [Fact]
@@ -74,30 +78,18 @@ public sealed class LockCommandTests : IAsyncDisposable
         await AssertFailsAsync("does not answer.");
     }
 
-    /// <summary>The system refuses callers at once when too many wait already, which is not the same as nobody listening.</summary>
+    /// <summary>
+    /// The system refuses callers at once when too many wait already. Linux has an answer of its own for that. On macOS it is the
+    /// same as when nobody listens, so the command can only tell the user that it does not know.
+    /// </summary>
     [Fact]
     public async Task A_broker_that_hangs_with_a_full_queue_may_still_hold_keys()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "macOS gives the same answer as when nobody listens, so nothing can tell the two apart");
         using var hanging = BrokerSocket.Bind(_world.Address);
         hanging.Listen(0);
-        var waiting = new List<Socket>();
-        try
-        {
-            while (true)
-            {
-                waiting.Add(new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified) { Blocking = false });
-                await waiting[^1].ConnectAsync(new UnixDomainSocketEndPoint(_world.Address), TestContext.Current.CancellationToken);
-            }
-        }
-        catch (SocketException exception) when (exception.SocketErrorCode == SocketError.WouldBlock)
-        {
-            await AssertFailsAsync("does not answer.");
-        }
-        finally
-        {
-            waiting.ForEach(caller => caller.Dispose());
-        }
+        using var waiting = await WaitingCallers.FillQueueAsync(_world.Address, TestContext.Current.CancellationToken);
+
+        await (OperatingSystem.IsMacOS() ? AssertNobodyAnswersAsync(withDoubt: true) : AssertFailsAsync("does not answer."));
     }
 
     [Fact]
@@ -121,12 +113,13 @@ public sealed class LockCommandTests : IAsyncDisposable
         await AssertFailsAsync("does not answer (The path cannot be followed).");
     }
 
-    private async Task AssertNobodyAnswersAsync()
+    private async Task AssertNobodyAnswersAsync(bool withDoubt = false)
     {
         var (exitCode, output, error) = await RunAsync();
 
         Assert.Equal((ExitCodes.Success, ""), (exitCode, error));
-        Assert.Equal($"No broker answers at {_world.Address}, so nothing was locked.", output);
+        var doubt = withDoubt ? $" On macOS, a broker of yours that hangs can look the same, and it still holds its keys. {HowToEnd}" : "";
+        Assert.Equal($"No broker answers at {_world.Address}, so nothing was locked.{doubt}", output);
     }
 
     private async Task AssertFailsAsync(string reason)
@@ -136,7 +129,7 @@ public sealed class LockCommandTests : IAsyncDisposable
         Assert.Equal((ExitCodes.InternalError, ""), (exitCode, output));
         Assert.StartsWith($"tdkd-broker: Nothing was locked: what is at {_world.Address} {reason}", error);
         Assert.Contains("It is not tdkd-broker, or it is a broker of yours that hangs and still holds its keys.", error);
-        Assert.EndsWith("pkill -KILL -u \"$USER\" -x tdkd-broker", error);
+        Assert.EndsWith(HowToEnd, error);
     }
 
     private async Task<(int ExitCode, string Output, string Error)> RunAsync(UserEnvironment? user = null)

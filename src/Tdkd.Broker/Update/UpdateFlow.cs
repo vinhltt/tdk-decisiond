@@ -369,7 +369,9 @@ internal static class UpdateFlow
         switch ((await RunningBroker.FindAsync(channel, environment.StopTimeout)).Kind)
         {
             case ListenerKind.None:
-                terminal.WriteLine("No broker of yours was running. Run 'tdkd-broker unlock' when you need it.");
+                terminal.WriteLine(
+                    "No broker of yours answers, so none was stopped. Run 'tdkd-broker unlock' when you need it."
+                    + RunningBroker.DoubtAbout(channel));
                 return ExitCodes.Success;
 
             case ListenerKind.Broker

@@ -62,7 +62,7 @@ What the command says is what it knows:
 | It says | Exit code | What it means |
 |---|---|---|
 | `Locked: the keys are wiped and the broker has stopped.` | 0 | No request uses a key any more. |
-| `No broker answers at <address>, so nothing was locked.` | 0 | No program listens at this address. A broker that you unlocked with another `XDG_RUNTIME_DIR` has another address, and this command does not see it. |
+| `No broker answers at <address>, so nothing was locked.` | 0 | The system says that no program listens at this address. A broker that you unlocked with another `XDG_RUNTIME_DIR` has another address, and this command does not see it. On macOS, a broker that hangs can look the same. When that is possible, the command says so and shows how to end it. |
 | `Nothing was locked: …` or `The broker did not stop when asked.` | 70 | Something is at the address, but it does not behave like a working broker. It may be a broker of yours that hangs and still holds its keys. |
 
 In the last case, end the broker yourself. Its keys go with its memory. On Linux and macOS, run `pkill -KILL -u "$USER" -x tdkd-broker`, and on Windows, run `Stop-Process -Force -Name tdkd-broker` in PowerShell.
@@ -91,6 +91,7 @@ The new broker replaces the old one:
 - If other profiles are unlocked at that moment, you are asked whether to unlock them again too. The answer is yours because another program could pretend to be the old broker and name a profile you did not want to open.
 - The requests and tokens counted today are carried over.
 - The 12 hours start again.
+- If the old broker hangs, it gets no new questions, but it keeps its keys in memory until it goes on. Then it wipes them and stops within seconds. To be sure, end it before you unlock, with the command [above](#lock).
 - There is a short gap while the old broker stops. `tdkd` waits for the new one, so agents rarely notice. A question that still waits for a provider at that moment is ended at once, and `tdkd` sends it again through the new broker. The provider may have counted the first one already, so you can pay for such a question twice. Both count against the daily budget.
 
 If two `unlock` commands run at the same time, the second one waits until the first one is done, and then replaces its broker. One broker is left, with the profiles of the second command, which tells you when that locks others again.

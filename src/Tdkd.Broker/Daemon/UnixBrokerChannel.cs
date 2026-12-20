@@ -13,6 +13,13 @@ internal sealed class UnixBrokerChannel(string socketPath) : IBrokerChannel
 
     public string? Problem { get; } = BrokerSocket.ProblemWith(socketPath);
 
+    /// <remarks>
+    /// macOS refuses a connection in the same way when nobody listens any more and when a program that hangs has a full queue of
+    /// callers. A broker that was killed leaves the file of its socket behind as well, so the file proves nothing. Without it,
+    /// nobody is there.
+    /// </remarks>
+    public bool MayHideBroker => OperatingSystem.IsMacOS() && File.Exists(socketPath);
+
     public async ValueTask<Stream?> ConnectAsync(CancellationToken cancellationToken)
     {
         if (Problem is not null)
@@ -85,12 +92,12 @@ internal sealed class UnixBrokerChannel(string socketPath) : IBrokerChannel
         new UnixSocketListener(BrokerSocket.Bind(socketPath), socketPath, account => account == SocketPeer.OwnAccount);
 
     /// <summary>
-    /// True for the two answers of the system that leave no doubt: there is no such file (ENOENT), or no program listens on it
-    /// (ECONNREFUSED). After any other one, a broker may well be there.
+    /// True for the two answers by which the system says that nobody is there: there is no such file (ENOENT), or no program
+    /// listens on it (ECONNREFUSED). After any other one, a broker may well be there.
     /// </summary>
     /// <remarks>
-    /// macOS refuses in the same way when a program that hangs has a full queue of callers, and nothing tells the two apart.
-    /// A broker that was replaced for that reason wipes its keys as soon as it runs again; see <see cref="KeyUse"/>.
+    /// On macOS the second one leaves a doubt; see <see cref="MayHideBroker"/>. A broker that was replaced for that reason wipes
+    /// its keys as soon as it runs again; see <see cref="KeyUse"/>.
     /// </remarks>
     private static bool MeansNobodyListens(SocketException exception) =>
         exception.SocketErrorCode is SocketError.AddressNotAvailable or SocketError.ConnectionRefused;
