@@ -1,4 +1,5 @@
 using Tdkd.Contracts;
+using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Upstream;
@@ -167,6 +168,28 @@ public sealed class UpstreamOutcomeTests : IDisposable
         Assert.Contains(mentioned, result.Error);
         Assert.Single(broker.Forwarded);
         Assert.Empty(_client.Pauses);
+    }
+
+    [Fact]
+    public async Task A_used_up_budget_names_the_command_that_raises_it_in_the_broker_that_answered()
+    {
+        await using var user = await FakeBroker.StartAsync(_client.UserSocket);
+        user.Forward = _ => FakeBroker.Error(BrokerErrorCodes.BudgetExhausted);
+        var ofUser = _client.Run(Ask);
+        await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
+        service.Forward = user.Forward;
+        _client.UseService();
+        var ofService = _client.Run(Ask);
+
+        const string Command = "budget set --profile sample-dev --provider openrouter";
+        Assert.Equal((ExitCodes.BudgetExhausted, ExitCodes.BudgetExhausted), (ofUser.ExitCode, ofService.ExitCode));
+        Assert.Contains($"'tdkd-broker {Command}' in their own terminal", ofUser.Error);
+        Assert.Contains("and then 'tdkd-broker unlock'", ofUser.Error);
+        Assert.Contains(
+            $"'{ServicePaths.AdministratorCommandFor(_client.User.Os, $"{Command} --service")}' in "
+            + Guidance.AdministratorTerminal(_client.User.Os),
+            ofService.Error);
+        Assert.DoesNotContain("unlock", ofService.Error);
     }
 
     [Fact]

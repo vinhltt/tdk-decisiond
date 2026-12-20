@@ -26,6 +26,24 @@ public class ServicePathsTests
     public void The_command_that_starts_the_service_again_fits_the_system(OsFamily os, string command) =>
         Assert.Equal(command, ServicePaths.RestartCommandFor(os));
 
+    [Theory]
+    [InlineData(OsFamily.Linux, "sudo tdkd-broker key list")]
+    [InlineData(OsFamily.MacOS, "sudo /opt/tdkd/bin/tdkd-broker key list")]
+    public void A_command_for_an_administrator_names_the_program_of_the_service(OsFamily os, string command) =>
+        Assert.Equal(command, ServicePaths.AdministratorCommandFor(os, "key list"));
+
+    /// <summary>Only Windows itself knows its folder for programs, so elsewhere the beginning of the path is empty.</summary>
+    [Fact]
+    public void A_command_for_an_administrator_of_Windows_is_one_for_PowerShell()
+    {
+        var programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+
+        Assert.Equal(!OperatingSystem.IsWindows(), programs.Length == 0);
+        Assert.Equal(
+            $"""& "{programs}\tdkd\tdkd-broker.exe" key list""",
+            ServicePaths.AdministratorCommandFor(OsFamily.Windows, "key list"));
+    }
+
     [Fact]
     public void The_data_is_apart_from_what_everyone_may_read() => Assert.All(
         Enum.GetValues<OsFamily>(),

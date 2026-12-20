@@ -73,7 +73,7 @@ public sealed class BrokerConnectionTests : IDisposable
     {
         await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
         await using var user = await FakeBroker.StartAsync(_client.UserSocket);
-        UseBothSockets();
+        _client.UseBothSockets();
         _client.Trust = new BrokerTrust(ClientHarness.CurrentUser, serviceUser: ClientHarness.CurrentUser + 1);
         Assert.SkipWhen(ClientHarness.CurrentUser == 0, "Root may serve the service socket");
 
@@ -89,7 +89,7 @@ public sealed class BrokerConnectionTests : IDisposable
     {
         await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
         await using var user = await FakeBroker.StartAsync(_client.UserSocket);
-        UseBothSockets();
+        _client.UseBothSockets();
         _client.Trust = new BrokerTrust(ClientHarness.CurrentUser, serviceUser: ClientHarness.CurrentUser);
 
         Assert.Equal(ExitCodes.Success, _client.Run(Ask).ExitCode);
@@ -102,7 +102,7 @@ public sealed class BrokerConnectionTests : IDisposable
     public async Task Without_a_service_the_broker_of_the_user_is_used()
     {
         await using var user = await FakeBroker.StartAsync(_client.UserSocket);
-        UseBothSockets();
+        _client.UseBothSockets();
 
         Assert.Equal(ExitCodes.Success, _client.Run(Ask).ExitCode);
 
@@ -138,7 +138,7 @@ public sealed class BrokerConnectionTests : IDisposable
     [Fact]
     public void A_service_that_does_not_run_is_reported_with_the_command_that_starts_it()
     {
-        UseBothSockets();
+        _client.UseBothSockets();
         _client.HasService = true;
         var state = $"not answering, although the broker service is installed. {Guidance.RestartService(_client.User.Os)}";
 
@@ -156,7 +156,7 @@ public sealed class BrokerConnectionTests : IDisposable
     {
         await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
         service.IsFrozen = true;
-        UseBothSockets();
+        _client.UseBothSockets();
         _client.Trust = new BrokerTrust(ClientHarness.CurrentUser, serviceUser: ClientHarness.CurrentUser);
         _client.HasService = true;
         var watch = Stopwatch.StartNew();
@@ -175,7 +175,7 @@ public sealed class BrokerConnectionTests : IDisposable
     {
         await using var user = await FakeBroker.StartAsync(_client.UserSocket);
         user.Forward = _ => null;
-        UseBothSockets();
+        _client.UseBothSockets();
         _client.HasService = true;
 
         var result = _client.Run(Ask);
@@ -191,7 +191,7 @@ public sealed class BrokerConnectionTests : IDisposable
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix sockets only");
         Assert.SkipWhen(ClientHarness.CurrentUser == 0, "Root may open every socket");
         await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
-        UseBothSockets();
+        _client.UseBothSockets();
         MakeUnreachable(_client.ServiceSocket);
         _client.HasService = true;
 
@@ -210,7 +210,7 @@ public sealed class BrokerConnectionTests : IDisposable
         Assert.SkipWhen(ClientHarness.CurrentUser == 0, "Root may open every socket");
         await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
         await using var user = await FakeBroker.StartAsync(_client.UserSocket);
-        UseBothSockets();
+        _client.UseBothSockets();
         MakeUnreachable(_client.ServiceSocket);
 
         Assert.Equal(ExitCodes.Success, _client.Run(Ask).ExitCode);
@@ -302,12 +302,6 @@ public sealed class BrokerConnectionTests : IDisposable
         Assert.Equal(ExitCodes.ProtocolMismatch, _client.Run(Ask).ExitCode);
         await answer;
     }
-
-    private void UseBothSockets() => _client.Addresses =
-    [
-        new BrokerAddress(ProtectionLevel.L2, BrokerTransport.UnixSocket, _client.ServiceSocket),
-        .. _client.Addresses,
-    ];
 
     private static void MakeUnreachable(string socketPath)
     {

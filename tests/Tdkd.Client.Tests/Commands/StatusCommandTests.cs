@@ -2,6 +2,7 @@ using Tdkd.Client.Protection;
 using Tdkd.Client.Tests.Transport;
 using Tdkd.Client.Transport;
 using Tdkd.Contracts;
+using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
 using Tdkd.Contracts.Upstream;
 using Tdkd.TestSupport;
@@ -86,6 +87,22 @@ public sealed class StatusCommandTests : IDisposable
 
         Assert.Equal(ExitCodes.Success, result.ExitCode);
         Assert.Contains("selected profile: sample-other, from --profile; not unlocked. Ask the user to run", result.Output);
+    }
+
+    [Fact]
+    public async Task A_selected_profile_that_the_service_does_not_have_is_not_to_be_unlocked()
+    {
+        await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
+        _client.UseService();
+
+        var result = _client.Run("status", "--profile", "sample-other");
+
+        Assert.Equal(ExitCodes.Success, result.ExitCode);
+        var line = result.Output.Split('\n').Single(line => line.StartsWith("selected profile: ", StringComparison.Ordinal));
+        Assert.StartsWith("selected profile: sample-other, from --profile; not in the vault of the broker service. ", line);
+        Assert.Contains(
+            ServicePaths.AdministratorCommandFor(_client.User.Os, "provision --profile sample-other --provider"), line);
+        Assert.DoesNotContain("unlock", line);
     }
 
     [Fact]

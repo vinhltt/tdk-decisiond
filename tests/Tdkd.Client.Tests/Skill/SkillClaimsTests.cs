@@ -2,6 +2,8 @@ using System.Text.Json;
 using Tdkd.Client.Commands;
 using Tdkd.Client.Decisions;
 using Tdkd.Client.Providers;
+using Tdkd.Client.Tests.Transport;
+using Tdkd.Contracts.Upstream;
 using Tdkd.TestSupport;
 
 namespace Tdkd.Client.Tests.Skill;
@@ -67,6 +69,27 @@ public class SkillClaimsTests
 
         Assert.False(any.TryGetProperty("allowed_models", out _));
         Assert.Equal(0, none.GetProperty("allowed_models").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task The_usage_that_the_skill_explains_is_what_the_status_prints()
+    {
+        using var harness = new ClientHarness();
+        await using var broker = await FakeBroker.StartAsync(harness.UserSocket);
+        var binding = FakeBroker.Binding(ProviderNames.OpenRouter);
+        broker.Status = FakeBroker.StatusWith(FakeBroker.ProfileWith("sample-dev", binding with
+        {
+            Budget = binding.Budget with
+            {
+                RequestsUsed = 12, RequestsLimit = 200, InputTokensUsed = 3000, InputTokensLimit = 500000,
+            },
+        }));
+
+        const string Usage = "used today: 12 of 200 requests, 3000 of 500000 input tokens";
+        Assert.Contains(Usage, harness.Run("status").Output);
+        Assert.All(
+            ["SKILL.md", "references/request-design.md"],
+            file => Assert.Contains(Usage, File.ReadAllText(RepositoryRoot.PathOf("skills", "tdkd", file))));
     }
 
     [Fact]
