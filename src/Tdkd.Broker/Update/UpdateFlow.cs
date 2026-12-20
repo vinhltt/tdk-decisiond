@@ -372,9 +372,7 @@ internal static class UpdateFlow
                 terminal.WriteLine("No broker of yours was running. Run 'tdkd-broker unlock' when you need it.");
                 return ExitCodes.Success;
 
-            case ListenerKind.Broker
-                when await RunningBroker.LockAsync(channel, environment.StopTimeout)
-                    && await RunningBroker.WaitUntilFreeAsync(channel, environment.StopTimeout):
+            case ListenerKind.Broker when await RunningBroker.StopAsync(channel, environment.StopTimeout):
                 terminal.WriteLine(
                     "The running broker was stopped and its keys are wiped. Run 'tdkd-broker unlock' to start the new version.");
                 return ExitCodes.Success;

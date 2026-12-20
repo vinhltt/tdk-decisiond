@@ -340,7 +340,21 @@ internal sealed class RunningTestBroker(BrokerDaemon daemon, Task<int> run, Scri
         return JsonSerializer.Deserialize(answer.Body, ContractsJsonContext.Default.BrokerStatus)!;
     }
 
-    public Task<BrokerAnswer> LockAsync() => SendAsync(new HttpRequestMessage(HttpMethod.Post, BrokerProtocol.LockPath));
+    /// <returns>
+    /// Null when the broker ended before its answer was read, because a pipe of Windows drops the answer then. Elsewhere the
+    /// answer always arrives.
+    /// </returns>
+    public async Task<BrokerAnswer?> LockAsync()
+    {
+        try
+        {
+            return await SendAsync(new HttpRequestMessage(HttpMethod.Post, BrokerProtocol.LockPath));
+        }
+        catch (HttpRequestException) when (OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+    }
 
     /// <param name="version">Protocol version to claim; null sends none.</param>
     public async Task<BrokerAnswer> SendAsync(HttpRequestMessage request, string? version = BrokerProtocol.Version)
