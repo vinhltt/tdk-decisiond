@@ -81,6 +81,36 @@ public sealed class UserTerminalTests : IDisposable
         Assert.Contains(DigestOf(System.Text.Encoding.UTF8.GetBytes(secret)), result.Screen);
     }
 
+    /// <summary>
+    /// The console of Windows can miss a key that arrives while a read starts, and then sleeps although the key is there. The long
+    /// text makes that moment long enough to be hit.
+    /// </summary>
+    [Fact]
+    public async Task Enter_is_not_missed_while_the_prompt_starts_to_read()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Other terminals keep a line until it is read");
+        const int count = 100;
+        var secret = new string('a', 3900);
+
+        var result = await PtyHarness.RunAsync(
+            new PtyCommand(DotnetHost.FileName, [Helper, "read-secrets-typed-ahead", $"{count}"])
+            {
+                Steps =
+                [
+                    .. Enumerable.Range(1, count).SelectMany(number => new[]
+                    {
+                        PtyStep.TypeText($"Type {number}.", secret), PtyStep.TypeText($"Secret {number}: ", "\n"),
+                    }),
+                ],
+                RedirectStandardStreams = true,
+            });
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(
+            Enumerable.Repeat(DigestOf(System.Text.Encoding.UTF8.GetBytes(secret)), count),
+            result.StandardOutput.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+    }
+
     [Theory]
     [InlineData(4500)] // fits into the kernel's buffer only in part
     [InlineData(9000)]

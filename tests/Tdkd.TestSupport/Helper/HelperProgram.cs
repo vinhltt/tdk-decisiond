@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
@@ -17,6 +18,7 @@ internal static class HelperProgram
     public const string WithoutTerminal = "without-terminal";
     public const string WithoutConsole = "without-console";
     public const string ReadSecret = "read-secret";
+    public const string ReadSecretsTypedAhead = "read-secrets-typed-ahead";
     public const string CompareConsoleMode = "compare-console-mode";
     public const string AskOpenly = "ask-openly";
     public const string ShowArguments = "show-arguments";
@@ -34,6 +36,7 @@ internal static class HelperProgram
         [WithoutConsole, var fileName, .. var arguments] when OperatingSystem.IsWindows() =>
             SessionLauncher.RunOnWindows(fileName, arguments, ConsoleKind.None),
         [ReadSecret] => RunReadSecret(),
+        [ReadSecretsTypedAhead, var count] => RunReadSecretsTypedAhead(int.Parse(count, CultureInfo.InvariantCulture)),
         [CompareConsoleMode] when OperatingSystem.IsWindows() => RunCompareConsoleMode(),
         [AskOpenly] => RunAskOpenly(),
         [ShowArguments, .. var arguments] when OperatingSystem.IsWindows() => RunShowArguments(arguments),
@@ -59,6 +62,23 @@ internal static class HelperProgram
             Console.WriteLine(exception.GetType().Name);
             return 1;
         }
+    }
+
+    /// <summary>
+    /// Reads secrets whose text is typed before the prompt, so that only Enter arrives while the prompt starts to read. Prints the
+    /// SHA-256 of each.
+    /// </summary>
+    private static int RunReadSecretsTypedAhead(int count)
+    {
+        using var terminal = UserTerminal.Open();
+        for (var number = 1; number <= count; number++)
+        {
+            terminal.WriteLine($"Type {number}.");
+            Thread.Sleep(20);
+            Console.WriteLine($"sha256:{Convert.ToHexStringLower(SHA256.HashData(terminal.ReadSecret($"Secret {number}: ")))}");
+        }
+
+        return 0;
     }
 
     /// <summary>
