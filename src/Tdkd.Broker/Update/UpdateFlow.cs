@@ -45,6 +45,11 @@ internal sealed record UpdateEnvironment
     /// <summary>Returns null on a system where the broker cannot run as a service.</summary>
     public Func<IServiceManager?> FindService { get; init; } = ServicePlatform.FindManager;
 
+    /// <summary>
+    /// Whether root runs the update, mostly through sudo. The broker that the user has unlocked then belongs to another account.
+    /// </summary>
+    public bool IsRoot { get; init; } = !OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess;
+
     /// <summary>How long the running broker gets to wipe its keys and end.</summary>
     public TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
@@ -93,10 +98,20 @@ internal static class UpdateFlow
             return ExitCodes.Success;
         }
 
-        var targets = await FindTargetsAsync(folder, version, options.Force, environment, platform, cancellationToken);
+        var (targets, kept) = await FindTargetsAsync(folder, version, options, environment, platform, cancellationToken);
+        foreach (var (name, newer) in kept)
+        {
+            terminal.WriteLine(
+                $"{name} keeps version {newer}, because the newest release is {version} and an older version is installed only "
+                + "when you name it with --version.");
+        }
+
         if (targets.Count == 0)
         {
-            terminal.WriteLine($"Version {version} is already installed. Use --force to install it again.");
+            terminal.WriteLine(
+                kept.ContainsKey(folder)
+                    ? "Nothing was changed."
+                    : $"Version {version} is already installed. Use --force to install it again.");
             return ExitCodes.Success;
         }
 
@@ -136,7 +151,9 @@ internal static class UpdateFlow
         terminal.WriteLine($"Installed version {version} in {string.Join(" and ", targets.Select(target => target.Folder))}.");
 
         // On Windows only the service's own program replaces the service, so any other update leaves it as it was.
-        var concernsService = !OperatingSystem.IsWindows() || targets.Any(target => IsSameFolder(target.Folder, environment.ServiceFolder));
+        var concernsService = OperatingSystem.IsWindows()
+            ? targets.Any(target => IsSameFolder(target.Folder, environment.ServiceFolder))
+            : !kept.ContainsKey(environment.ServiceFolder);
         return await StopBrokerAsync(environment, terminal, concernsService);
     }
 
@@ -160,10 +177,14 @@ internal static class UpdateFlow
     /// The folders whose programs are not the wanted version yet. Besides the folder of this program that can be the one the
     /// broker service runs from, because a service that keeps an old broker would leave the update half done.
     /// </summary>
-    private static async Task<IReadOnlyList<Target>> FindTargetsAsync(
+    /// <returns>
+    /// The folders to update, and those to leave alone with the newer version they have. Only a version that the user named may
+    /// replace a newer one.
+    /// </returns>
+    private static async Task<(IReadOnlyList<Target> Targets, IReadOnlyDictionary<string, string> Kept)> FindTargetsAsync(
         string folder,
         Version version,
-        bool force,
+        UpdateOptions options,
         UpdateEnvironment environment,
         string platform,
         CancellationToken cancellationToken)
@@ -179,33 +200,41 @@ internal static class UpdateFlow
         }
 
         var targets = new List<Target>();
+        var kept = new Dictionary<string, string>();
         foreach (var candidate in candidates)
         {
-            CheckWriteAccess(candidate);
-            if ((force && candidate.Folder == folder) || !await HasVersionAsync(candidate, version, cancellationToken))
+            CheckWriteAccess(candidate, isServiceFolder: IsSameFolder(candidate.Folder, service));
+            var installed = await ReadVersionsAsync(candidate, cancellationToken);
+            if (options.Version is null && installed.Find(one => one is not null && ReleaseVersion.IsNewer(one, version)) is { } newer)
+            {
+                kept.Add(candidate.Folder, newer);
+            }
+            else if ((options.Force && candidate.Folder == folder) || installed.Exists(one => one != version.ToString()))
             {
                 targets.Add(
                     candidate.Folder == folder || !OperatingSystem.IsWindows()
                         ? candidate
                         : throw new CommandException(
-                            "The broker service has an older version, and only its own program can replace it. "
+                            "The broker service has another version, and only its own program can replace it. "
                             + $"{AsAdministrator(candidate.Folder, broker, version)} After that, update this one."));
             }
         }
 
-        return targets;
+        return (targets, kept);
     }
 
-    private static void CheckWriteAccess(Target target)
+    private static void CheckWriteAccess(Target target, bool isServiceFolder)
     {
+        Action<string> requireFolder = isServiceFolder ? WriteAccess.RequireExclusiveForService : WriteAccess.RequireExclusiveChain;
+        Action<string> requireProgram = isServiceFolder ? WriteAccess.RequireExclusiveForService : WriteAccess.RequireExclusive;
         try
         {
-            WriteAccess.RequireExclusiveChain(target.Folder);
+            requireFolder(target.Folder);
             foreach (var program in target.Programs.Select(program => Path.Combine(target.Folder, program.FileName)))
             {
                 if (File.Exists(program))
                 {
-                    WriteAccess.RequireExclusive(program);
+                    requireProgram(program);
                 }
             }
         }
@@ -216,19 +245,16 @@ internal static class UpdateFlow
         }
     }
 
-    private static async Task<bool> HasVersionAsync(Target target, Version version, CancellationToken cancellationToken)
+    /// <returns>For each program what it prints, or null when it is missing or does not run.</returns>
+    private static async Task<List<string?>> ReadVersionsAsync(Target target, CancellationToken cancellationToken)
     {
+        var versions = new List<string?>();
         foreach (var program in target.Programs)
         {
-            var installed = await ProgramFiles.ReadVersionAsync(
-                Path.Combine(target.Folder, program.FileName), cancellationToken);
-            if (installed != version.ToString())
-            {
-                return false;
-            }
+            versions.Add(await ProgramFiles.ReadVersionAsync(Path.Combine(target.Folder, program.FileName), cancellationToken));
         }
 
-        return true;
+        return versions;
     }
 
     private static StagingFolder OpenStaging(string folder, Version version, string platform)
@@ -367,6 +393,16 @@ internal static class UpdateFlow
     {
         var channel = BrokerChannel.ForUser(environment.User);
         var listener = await RunningBroker.FindAsync(channel, environment.StopTimeout);
+        if (environment.IsRoot && listener.Kind != ListenerKind.Broker)
+        {
+            // Whether root even looks at the address of the user depends on sudo. A broker there runs under another account, so it
+            // is asked nothing, and only its user can unlock the next one.
+            terminal.WriteLine(
+                "If you unlocked a broker under your own account, it was not stopped and still runs the old version. To start the "
+                + "new one, run 'tdkd-broker lock' and then 'tdkd-broker unlock', without sudo.");
+            return ExitCodes.Success;
+        }
+
         if (listener.Kind == ListenerKind.None)
         {
             terminal.WriteLine(

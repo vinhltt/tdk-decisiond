@@ -34,6 +34,12 @@ internal sealed class FakeBroker : IAsyncDisposable
     /// <summary>Accepts every connection and answers none, like a broker that was stopped in the middle of its work.</summary>
     public bool IsFrozen { get; set; }
 
+    /// <summary>
+    /// Ends every connection without an answer, also one that asks for the status, like a broker whose keys are wiped and that
+    /// is about to end.
+    /// </summary>
+    public bool IsStopping { get; set; }
+
     public IReadOnlyList<RecordedRequest> Requests => [.. _requests];
 
     public IReadOnlyList<RecordedRequest> Forwarded =>
@@ -137,6 +143,7 @@ internal sealed class FakeBroker : IAsyncDisposable
 
         var response = request.Target switch
         {
+            _ when IsStopping => null,
             BrokerProtocol.StatusPath => new FakeResponse(
                 200, JsonSerializer.Serialize(Status, ContractsJsonContext.Default.BrokerStatus)),
             BrokerProtocol.ForwardPath => Forward(request),

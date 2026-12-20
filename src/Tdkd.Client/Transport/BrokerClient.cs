@@ -17,9 +17,6 @@ internal sealed class BrokerClient : IDisposable
 
     private static readonly TimeSpan StatusTimeout = TimeSpan.FromSeconds(5);
 
-    // Longer than a broker waits for an upstream, so that the broker's own answer normally arrives first.
-    private static readonly TimeSpan ForwardTimeout = TimeSpan.FromMinutes(3);
-
     // When the user unlocks another profile, a new broker replaces the running one and the socket is gone for a moment. A
     // client that was talking to a broker waits for the new one; a client that found none only looks twice.
     private static readonly TimeSpan[] WaitsForFirstContact = [TimeSpan.FromMilliseconds(250)];
@@ -35,6 +32,11 @@ internal sealed class BrokerClient : IDisposable
     private readonly HttpClient _http;
     private BrokerAddress? _connected;
 
+    /// <summary>Whether the last attempt ended before it had a connection, so that nothing of it was sent.</summary>
+    private bool _foundNoBroker;
+
+    private bool _hasForwardedAgain;
+
     public BrokerClient(ClientContext context)
     {
         _candidates = context.BrokerAddresses;
@@ -47,7 +49,13 @@ internal sealed class BrokerClient : IDisposable
             UseProxy = false,
             UseCookies = false,
             AllowAutoRedirect = false,
-            ConnectCallback = (_, cancellationToken) => ConnectAsync(cancellationToken),
+            ConnectCallback = async (_, cancellationToken) =>
+            {
+                _foundNoBroker = true;
+                var stream = await ConnectAsync(cancellationToken);
+                _foundNoBroker = false;
+                return stream;
+            },
         })
         {
             // HTTP needs a host name, but the connection always goes to the broker's address.
@@ -57,6 +65,9 @@ internal sealed class BrokerClient : IDisposable
         };
     }
 
+    /// <summary>Longer than a broker waits for an upstream, so that the broker's own answer normally arrives first.</summary>
+    public TimeSpan ForwardTimeout { get; init; } = TimeSpan.FromMinutes(3);
+
     /// <summary>What to tell the user about the broker that answered.</summary>
     public BrokerGuidance Guidance => new(_connected?.Level ?? ProtectionLevel.L1, _os);
 
@@ -64,13 +75,17 @@ internal sealed class BrokerClient : IDisposable
 
     /// <exception cref="BrokerNotRunningException">No broker listens.</exception>
     /// <exception cref="ClientException">The listener is not a broker this client can use.</exception>
-    public async Task<ConnectedBroker> GetStatusAsync(CancellationToken cancellationToken)
+    public Task<ConnectedBroker> GetStatusAsync(CancellationToken cancellationToken) => GetStatusAsync(0, cancellationToken);
+
+    /// <param name="failures">See <see cref="SendAsync"/>.</param>
+    private async Task<ConnectedBroker> GetStatusAsync(int failures, CancellationToken cancellationToken)
     {
         var response = await SendAsync(
             () => new HttpRequestMessage(HttpMethod.Get, BrokerProtocol.StatusPath),
             StatusTimeout,
             () => NotRunning(": something listens on its socket but does not answer", IsConnectedToService),
-            cancellationToken);
+            cancellationToken,
+            failures: failures);
         if (response.Status != 200)
         {
             throw Mismatch();
@@ -88,8 +103,31 @@ internal sealed class BrokerClient : IDisposable
     }
 
     /// <summary>Sends one upstream call through the broker, which adds the key.</summary>
+    /// <remarks>
+    /// When a broker ends without an answer, the provider may already work on the call and charge it. So this client sends a
+    /// call a second time only once, however many brokers come and go meanwhile.
+    /// </remarks>
     /// <exception cref="ClientException">The broker refused or could not complete the call.</exception>
-    public Task<UpstreamResponse> ForwardAsync(
+    public async Task<UpstreamResponse> ForwardAsync(
+        string profile, string binding, UpstreamRequest upstream, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await ForwardOnceAsync(profile, binding, upstream, cancellationToken);
+        }
+        catch (BrokerNotRunningException) when (!_foundNoBroker && !_hasForwardedAgain)
+        {
+            _hasForwardedAgain = true;
+        }
+
+        // A broker that is stopping still takes connections and closes them, and the only other attempt would be lost on it. It
+        // reports no status any more, so whoever does is the next broker.
+        await _delay(WaitsForNewBroker[0], cancellationToken);
+        await GetStatusAsync(failures: 1, cancellationToken);
+        return await ForwardOnceAsync(profile, binding, upstream, cancellationToken);
+    }
+
+    private Task<UpstreamResponse> ForwardOnceAsync(
         string profile, string binding, UpstreamRequest upstream, CancellationToken cancellationToken) =>
         SendAsync(
             () => new HttpRequestMessage(HttpMethod.Post, BrokerProtocol.ForwardPath)
@@ -107,7 +145,10 @@ internal sealed class BrokerClient : IDisposable
                 },
             },
             ForwardTimeout,
-            () => new ClientException(ExitCodes.UpstreamFailed, "the broker got no answer from the upstream in time"),
+            () => new ClientException(
+                ExitCodes.UpstreamFailed,
+                "the broker did not answer in time: either the broker hangs or the upstream is slow. The question may still cost "
+                + "money. Try again later"),
             cancellationToken,
             (profile, binding));
 
@@ -140,16 +181,22 @@ internal sealed class BrokerClient : IDisposable
             ? BrokerNotRunningException.ForService(detail, _os)
             : new BrokerNotRunningException(detail);
 
+    /// <param name="target">
+    /// Set for a call that a provider may charge. Such a call is repeated here only as long as no broker was found for it.
+    /// </param>
+    /// <param name="failures">How many attempts have failed before, which shortens the time to wait for a new broker.</param>
     private async Task<UpstreamResponse> SendAsync(
         Func<HttpRequestMessage> createRequest,
         TimeSpan timeout,
         Func<ClientException> onTimeout,
         CancellationToken cancellationToken,
-        (string Profile, string Binding)? target = null)
+        (string Profile, string Binding)? target = null,
+        int failures = 0)
     {
-        for (var failures = 0; ; failures++)
+        for (; ; failures++)
         {
             BrokerNotRunningException lost;
+            _foundNoBroker = false;
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(timeout);
             try
@@ -169,7 +216,7 @@ internal sealed class BrokerClient : IDisposable
             }
 
             var waits = _connected is null ? WaitsForFirstContact : WaitsForNewBroker;
-            if (failures >= waits.Length)
+            if (failures >= waits.Length || (target is not null && !_foundNoBroker))
             {
                 throw lost;
             }

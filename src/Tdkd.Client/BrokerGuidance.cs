@@ -39,6 +39,9 @@ internal sealed record BrokerGuidance(ProtectionLevel Level, OsFamily Os)
     public string InstallSameVersion() => "Ask the user to install tdkd and tdkd-broker in the same version"
         + (IsService ? $" with {ForAdministrator("update")}" : " and to run 'tdkd-broker unlock' again in their own terminal");
 
+    public string Update() => "ask the user to run "
+        + (IsService ? ForAdministrator("update") : "'tdkd-broker update' in their own terminal");
+
     private string Provision(string profile) =>
         ForAdministrator($"provision --profile {SafeText.OneLine(profile)} --provider <provider>");
 

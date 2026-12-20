@@ -105,6 +105,29 @@ public sealed class StatusCommandTests : IDisposable
         Assert.DoesNotContain("unlock", line);
     }
 
+    /// <summary>Only an administrator can replace the programs of the service.</summary>
+    [Fact]
+    public async Task A_newer_version_is_installed_with_the_command_for_the_broker_that_answers()
+    {
+        _client.NewerVersion = "9.9.9";
+        await using var user = await FakeBroker.StartAsync(_client.UserSocket);
+        var ofUser = UpdateLine();
+        await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
+        _client.UseService();
+        var ofService = UpdateLine();
+
+        Assert.Equal(
+            "update: version 9.9.9 is available; ask the user to run 'tdkd-broker update' in their own terminal", ofUser);
+        Assert.Equal(
+            $"update: version 9.9.9 is available; ask the user to run "
+            + $"'{ServicePaths.AdministratorCommandFor(_client.User.Os, "update")}' in "
+            + Guidance.AdministratorTerminal(_client.User.Os),
+            ofService);
+
+        string UpdateLine() => _client.Run("status").Output.ReplaceLineEndings("\n").Split('\n')
+            .Single(line => line.StartsWith("update: ", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task The_level_comes_from_the_listener_and_not_from_what_it_claims()
     {

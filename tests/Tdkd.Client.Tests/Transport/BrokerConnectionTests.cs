@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Net.Sockets;
+using Tdkd.Client.Providers;
 using Tdkd.Client.Transport;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Protocol;
 using Tdkd.Contracts.Upstream;
+using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.Client.Tests.Transport;
 
@@ -267,7 +269,139 @@ public sealed class BrokerConnectionTests : IDisposable
         var result = _client.Run(Ask);
 
         Assert.Equal(ExitCodes.BrokerLocked, result.ExitCode);
-        Assert.Equal(5, _client.Pauses.Count);
+        Assert.Equal(2, broker.Forwarded.Count);
+    }
+
+    /// <summary>Each broker may have passed the question on before it ended, and then the provider charges it.</summary>
+    [Fact]
+    public async Task However_often_the_broker_starts_again_a_question_is_sent_twice_at_most()
+    {
+        var brokers = new List<FakeBroker>();
+        await StartNextAsync();
+        _client.OnPause = StartNextAsync;
+
+        var result = _client.Run(Ask);
+
+        Assert.Equal(ExitCodes.BrokerLocked, result.ExitCode);
+        Assert.Equal(2, brokers.Sum(broker => broker.Forwarded.Count));
+        await brokers[^1].DisposeAsync();
+
+        async Task StartNextAsync()
+        {
+            if (brokers.Count > 0)
+            {
+                await brokers[^1].DisposeAsync();
+            }
+
+            brokers.Add(await FakeBroker.StartAsync(_client.UserSocket));
+            brokers[^1].Forward = _ => null;
+        }
+    }
+
+    /// <summary>The old broker still takes connections while it stops, so the second attempt could be lost on it as well.</summary>
+    [Fact]
+    public async Task The_second_attempt_waits_until_the_next_broker_answers()
+    {
+        await using var first = await FakeBroker.StartAsync(_client.UserSocket);
+        FakeBroker? second = null;
+        first.Forward = _ =>
+        {
+            first.IsStopping = true;
+            return null;
+        };
+        _client.OnPause = async () =>
+        {
+            if (_client.Pauses.Count == 4)
+            {
+                await first.DisposeAsync();
+                second = await FakeBroker.StartAsync(_client.UserSocket);
+            }
+        };
+
+        var result = _client.Run(Ask);
+
+        Assert.Equal((ExitCodes.Success, ""), (result.ExitCode, result.Error));
+        Assert.NotNull(second);
+        Assert.Equal((1, 1), (first.Forwarded.Count, second.Forwarded.Count));
+        await second.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task The_next_broker_may_not_offer_the_profile_any_more()
+    {
+        await using var first = await FakeBroker.StartAsync(_client.UserSocket);
+        FakeBroker? second = null;
+        first.Forward = _ => null;
+        _client.OnPause = async () =>
+        {
+            await first.DisposeAsync();
+            second ??= await FakeBroker.StartAsync(_client.UserSocket);
+            second.Forward = _ => FakeBroker.Error(BrokerErrorCodes.ProfileNotUnlocked);
+        };
+
+        var result = _client.Run(Ask);
+
+        Assert.Equal(ExitCodes.ProfileNotUnlocked, result.ExitCode);
+        Assert.Contains("'tdkd-broker unlock --profile sample-dev'", result.Error);
+        Assert.NotNull(second);
+        Assert.Single(second.Forwarded);
+        await second.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task An_attempt_that_found_no_broker_does_not_count_as_sent()
+    {
+        var first = await FakeBroker.StartAsync(_client.UserSocket);
+        FakeBroker? second = null;
+        _client.OnPause = async () =>
+        {
+            if (_client.Pauses.Count == 3)
+            {
+                second = await FakeBroker.StartAsync(_client.UserSocket);
+                second.Forward = _ => second.Forwarded.Count == 1 ? null : FakeBroker.Noul(0.9);
+            }
+        };
+        using var broker = CreateBrokerClient();
+        await broker.GetStatusAsync(TestContext.Current.CancellationToken);
+        await first.DisposeAsync();
+
+        var response = await broker.ForwardAsync("sample-dev", "openrouter", Question, TestContext.Current.CancellationToken);
+
+        Assert.Equal(200, response.Status);
+        Assert.NotNull(second);
+        Assert.Equal((0, 2), (first.Forwarded.Count, second.Forwarded.Count));
+        await second.DisposeAsync();
+    }
+
+    /// <summary>A provider that limits the rate is asked again, but that gives a question no further attempt after a loss.</summary>
+    [Fact]
+    public async Task A_question_is_not_sent_again_after_every_pause_that_the_provider_asks_for()
+    {
+        await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
+        broker.Forward = _ => broker.Forwarded.Count % 2 == 1 ? null : new FakeResponse(429, "{}");
+
+        var result = _client.Run(Ask);
+
+        Assert.Equal(ExitCodes.BrokerLocked, result.ExitCode);
+        Assert.Equal(3, broker.Forwarded.Count);
+    }
+
+    /// <summary>The client cannot see whether the broker hangs or waits for a provider, so it must not blame one of them.</summary>
+    [Fact]
+    public async Task A_question_without_an_answer_is_given_up_on_and_not_sent_again()
+    {
+        await using var silent = await FakeBroker.StartAsync(_client.UserSocket);
+        silent.IsFrozen = true;
+        using var broker = CreateBrokerClient(TimeSpan.FromMilliseconds(500));
+
+        var failure = await Assert.ThrowsAsync<ClientException>(
+            () => broker.ForwardAsync("sample-dev", "openrouter", Question, TestContext.Current.CancellationToken));
+
+        Assert.Equal(ExitCodes.UpstreamFailed, failure.ExitCode);
+        Assert.Contains("either the broker hangs or the upstream is slow", failure.Message);
+        Assert.Contains("may still cost money", failure.Message);
+        Assert.Single(silent.Forwarded);
+        Assert.Empty(_client.Pauses);
     }
 
     [Theory]
@@ -301,6 +435,23 @@ public sealed class BrokerConnectionTests : IDisposable
 
         Assert.Equal(ExitCodes.ProtocolMismatch, _client.Run(Ask).ExitCode);
         await answer;
+    }
+
+    private static UpstreamRequest Question => new("POST", "/api/v1/decisions", "{}"u8.ToArray());
+
+    private BrokerClient CreateBrokerClient(TimeSpan? forwardTimeout = null)
+    {
+        var context = ClientContext.ForThisProcess() with
+        {
+            User = _client.User,
+            BrokerAddresses = _client.Addresses,
+            Delay = async (pause, _) =>
+            {
+                _client.Pauses.Add(pause);
+                await _client.OnPause();
+            },
+        };
+        return forwardTimeout is { } limit ? new BrokerClient(context) { ForwardTimeout = limit } : new BrokerClient(context);
     }
 
     private static void MakeUnreachable(string socketPath)

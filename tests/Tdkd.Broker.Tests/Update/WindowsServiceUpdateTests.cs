@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using Tdkd.Broker.Commands;
 using Tdkd.Broker.Daemon;
@@ -107,6 +108,25 @@ public sealed class WindowsServiceUpdateTests : IDisposable
 
         Assert.Contains("only its own program can replace it", refused.Message);
         Assert.Contains($"'& \"{Broker}\" update --version 99.0.0'", refused.Message);
+        Assert.Empty(_source.Asked);
+    }
+
+    /// <summary>The owner may give every right to anyone, and the other programs of that user could then change the service.</summary>
+    [Fact]
+    public async Task A_program_of_the_service_that_belongs_to_the_user_is_not_updated()
+    {
+        File.WriteAllBytes(Broker, Published("tdkd-broker.exe"));
+        File.WriteAllBytes(Client, Published("tdkd.exe"));
+        using var identity = WindowsIdentity.GetCurrent();
+        var security = new FileSecurity();
+        security.SetOwner(identity.User!);
+        new FileInfo(Client).SetAccessControl(security);
+
+        var refused = await Assert.ThrowsAsync<CommandException>(
+            () => UpdateFlow.RunAsync(new UpdateOptions("99.0.0", Force: false), EnvironmentOf(Broker), Cancellation));
+
+        Assert.Equal(ExitCodes.UnsafeEnvironment, refused.ExitCode);
+        Assert.Contains(Client, refused.Message);
         Assert.Empty(_source.Asked);
     }
 

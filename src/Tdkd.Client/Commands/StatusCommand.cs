@@ -33,13 +33,14 @@ internal static class StatusCommand
         ClientContext context, TextWriter output, string? profileOption, CancellationToken cancellationToken)
     {
         output.WriteLine($"tdkd {ClientVersion.Current}");
-        if (await context.Updates.FindNewerVersionAsync(ClientVersion.Current, cancellationToken) is { } newer)
+        var newer = await context.Updates.FindNewerVersionAsync(ClientVersion.Current, cancellationToken);
+        var (broker, brokerFailure) = await FindBrokerAsync(context, cancellationToken);
+        if (newer is not null)
         {
-            output.WriteLine(
-                $"update: version {SafeText.OneLine(newer)} is available; ask the user to run 'tdkd-broker update' in their own terminal");
+            var guidance = new BrokerGuidance(broker?.Address.Level ?? ProtectionLevel.L1, context.User.Os);
+            output.WriteLine($"update: version {SafeText.OneLine(newer)} is available; {guidance.Update()}");
         }
 
-        var (broker, brokerFailure) = await FindBrokerAsync(context, cancellationToken);
         WriteBroker(output, broker, brokerFailure);
         WriteProtection(output, context, broker?.Address.Level);
 
