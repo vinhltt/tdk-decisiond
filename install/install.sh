@@ -136,6 +136,7 @@ private_group() {
 
 # Succeeds when the folder has an access control list beyond its mode; "ls -l" marks it with a plus sign.
 has_acl() {
+  # shellcheck disable=SC2012 # only ls prints the ACL marker, the owner and the group in one place
   ls -ld "$1" | awk '{ exit !($1 ~ /[+]$/) }'
 }
 
@@ -143,6 +144,7 @@ has_acl() {
 # systems with getfacl list the entries; the group part of the mode is only the mask there, so the entries decide.
 acl_verdict() {
   if [ "$(uname -s)" = Darwin ]; then
+    # shellcheck disable=SC2012 # only ls prints the ACL marker, the owner and the group in one place
     ls -led "$1" | awk -v me="$(id -un)" '
       /^ *[0-9]+: / {
         for (i = 2; i < NF; i++) if ($i == "allow") {
@@ -182,6 +184,7 @@ check_folder() {
   if [ -n "$(find -H "$1" -prune -perm -0002)" ]; then
     fail "$1 can be changed by users other than $trusted_writer, who could replace the programs. Nothing was installed. Run: chmod go-w $1"
   fi
+  # shellcheck disable=SC2012 # only ls prints the ACL marker, the owner and the group in one place
   group="$(ls -ldn "$1" | awk '{ print $4 }')"
   if has_acl "$1"; then
     [ -z "$(acl_verdict "$1" "$group")" ] ||

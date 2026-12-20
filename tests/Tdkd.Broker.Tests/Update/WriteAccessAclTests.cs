@@ -31,9 +31,15 @@ public sealed class WriteAccessAclTests : IDisposable
 
     private static readonly string[] Groups = ["root:x:0:", "sample:x:1000:", "shared:x:1001:sample,other"];
 
-    private readonly TemporaryDirectory _directory = new();
+    private readonly TemporaryDirectory _directory;
 
-    public void Dispose() => _directory.Dispose();
+    public WriteAccessAclTests()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix modes and access lists do not exist on Windows");
+        _directory = new TemporaryDirectory();
+    }
+
+    public void Dispose() => _directory?.Dispose();
 
     // A folder that root owns, with a group that root is in: the mode of /usr/local/bin.
     private static UnixFile SystemFolder(UnixFileMode mode = Private | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute) =>
