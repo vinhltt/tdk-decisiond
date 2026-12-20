@@ -110,9 +110,10 @@ internal sealed class WindowsServiceManager : IServiceManager
             throw Refused("to remove the service", exception);
         }
 
+        // Windows keeps the profile it made for the account: its registry part stays loaded after the service is gone, so it cannot
+        // be deleted. The broker stores nothing there.
         ServiceEventLog.Unregister();
         _files.Retire(keepVault);
-        WindowsAccounts.DeleteProfile(ServiceFiles.Service);
     }
 
     public void Restart()

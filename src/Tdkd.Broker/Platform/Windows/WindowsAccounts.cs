@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Principal;
@@ -73,22 +72,6 @@ internal static unsafe partial class WindowsAccounts
         return BrokerPipe.OwnAccount;
     }
 
-    /// <summary>
-    /// Deletes the folder and the settings that Windows made for the account of the service when it first ran. Nothing in them
-    /// comes from the broker.
-    /// </summary>
-    public static void DeleteProfile(SecurityIdentifier account)
-    {
-        // Windows lets go of it only some time after the service has stopped. What stays is an empty profile.
-        var waiting = Stopwatch.StartNew();
-        while (DeleteProfileW(account.Value, null, null) == 0
-            && Marshal.GetLastPInvokeError() != 2 // ERROR_FILE_NOT_FOUND
-            && waiting.Elapsed < TimeSpan.FromSeconds(10))
-        {
-            Thread.Sleep(TimeSpan.FromMilliseconds(250));
-        }
-    }
-
     private static string? AskSession(int question)
     {
         const uint ownSession = uint.MaxValue; // WTS_CURRENT_SESSION
@@ -117,7 +100,4 @@ internal static unsafe partial class WindowsAccounts
 
     [LibraryImport("wtsapi32")]
     private static partial void WTSFreeMemory(void* memory);
-
-    [LibraryImport("userenv", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
-    private static partial int DeleteProfileW(string account, string? path, string? machine);
 }

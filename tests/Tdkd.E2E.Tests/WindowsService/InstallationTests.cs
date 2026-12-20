@@ -43,15 +43,14 @@ public sealed class InstallationTests
     }
 
     [Fact]
-    public async Task Removing_the_service_leaves_nothing_behind()
+    public async Task Removing_the_service_leaves_nothing_of_the_broker_behind()
     {
-        const string profiles = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList";
+        var profile = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows), "ServiceProfiles", ServiceMachine.Service);
         await using var upstream = await SystemOne.StartAsync();
         var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
         await using var cleanup = machine;
-        var account = BrokerPipe.AccountOfService(ServiceMachine.Service).Value;
         await machine.RequireAnswerAsync();
-        Assert.True(HasKey($@"{profiles}\{account}"), "Windows made no profile for the account, so this test misses something");
 
         await machine.RequireBrokerAsync(["service", "uninstall"], PtyStep.TypeText(VaultQuestion, "y\r"));
 
@@ -61,7 +60,13 @@ public sealed class InstallationTests
         Assert.False(HasKey($@"SYSTEM\CurrentControlSet\Services\{ServiceMachine.Service}"), "The service is still registered");
         Assert.False(
             HasKey($@"SYSTEM\CurrentControlSet\Services\EventLog\Application\{ServiceMachine.Service}"), "The event log names it");
-        Assert.False(HasKey($@"{profiles}\{account}"), "The profile of the account is still there");
+
+        // Windows keeps the folder that it made for the account.
+        Assert.True(Directory.Exists(profile), profile);
+        Assert.DoesNotContain(
+            Directory.EnumerateFileSystemEntries(
+                profile, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }),
+            entry => Path.GetRelativePath(profile, entry).Contains("tdkd", StringComparison.OrdinalIgnoreCase));
         var status = await machine.RunAsAgentAsync(ServiceMachine.Broker, "service", "status");
         Assert.Contains("not installed", status.StandardOutput);
         Assert.Contains($"& \"{ServiceMachine.Broker}\" service install", status.StandardOutput);

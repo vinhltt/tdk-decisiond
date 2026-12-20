@@ -179,11 +179,13 @@ Start-Service tdkd-broker
 wevtutil qe Application "/q:*[System[Provider[@Name='tdkd-broker']]]" /c:5 /rd:true /f:text
 ```
 
-To remove the service, its settings and what Windows stored for its account. You are asked whether to delete the vault:
+To remove the service and its settings. You are asked whether to delete the vault:
 
 ```powershell
 & "C:\Program Files\tdkd\tdkd-broker.exe" service uninstall
 ```
+
+Windows made a folder for the account of the service, `C:\Windows\ServiceProfiles\tdkd-broker`, and keeps it. The broker stores nothing in it.
 
 | What | Place on Windows |
 |---|---|
