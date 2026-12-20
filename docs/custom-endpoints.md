@@ -39,7 +39,13 @@ tdkd-broker endpoint rm sample-gw --profile sample-dev
 
 ## Plain http works only on this machine
 
-An origin with `http` is accepted only for `127.0.0.1`, `::1` and `localhost`, because the key would otherwise cross the network in plain text. Use `https` for everything else.
+An origin with `http` is accepted only for this machine, because the key would otherwise cross the network in plain text. Use `https` for everything else.
+
+With a key, write the address as a number: `http://127.0.0.1:8080` or `http://[::1]:8080`. `localhost` is a name, and what a name leads to can change, so it is refused together with a key. Without a key, and with `https`, it is fine.
+
+**Over plain http, whatever program answers at the port gets the key.** The broker cannot tell your server from another program. While your server is not running, any program on this machine can take its port, also a program of another account, and the next question hands it the key. The [broker service](provision-l2.md) does not prevent this either. So `endpoint add` and `key add` tell you and ask first, and the answer is no unless you type `y`.
+
+To close this gap, let your server speak `https`, even on the same machine, with a certificate of [your own authority](#use-a-private-certificate-authority). Then a program without the private key of that certificate gets nothing.
 
 ## Use a private certificate authority
 
@@ -50,6 +56,12 @@ tdkd-broker endpoint add sample-gw --profile sample-dev --origin https://gateway
 ```
 
 The content is copied into the vault, so you can delete the file. The endpoint is then trusted only through this authority, not through those of the system. When the authority changes, remove the endpoint and add it again.
+
+## The certificate of the server is refused
+
+`upstream_tls_failed` means that the broker could not trust the certificate, and that it did not send the key. Besides a wrong or expired certificate, there is one cause that browsers hide from you: the server sends its own certificate, but not the intermediate ones between it and the authority. Browsers often download or remember those. The broker does not, because the address for the download comes from the server it does not trust yet.
+
+Set up the server to send the whole chain. Many servers take one file for that, with the certificate of the server first and the intermediate ones after it, often called `fullchain.pem`.
 
 ## The host name is not found
 

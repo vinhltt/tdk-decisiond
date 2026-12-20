@@ -42,6 +42,39 @@ public sealed class FileBudgetLedgerTests : IDisposable
         Assert.Contains("\"requests\":1", File.ReadAllText(BudgetFile));
     }
 
+    /// <summary>A service that ends in the middle of a request cannot know what it cost.</summary>
+    [Fact]
+    public void Booked_tokens_are_on_the_disk_until_the_real_number_replaces_them()
+    {
+        var limit = new BudgetLimit(null, 100);
+        var ledger = Open();
+
+        var request = ledger.TryCountRequest(Key, limit, 100)!;
+        var afterCrash = Open();
+        Assert.Equal((1, 100), (afterCrash.GetUsage(Key).Requests, afterCrash.GetUsage(Key).InputTokens));
+        Assert.Null(afterCrash.TryCountRequest(Key, limit, 100));
+
+        ledger.SetInputTokens(request, 7);
+        Assert.Equal((1, 7), (Open().GetUsage(Key).Requests, Open().GetUsage(Key).InputTokens));
+    }
+
+    /// <summary>A negative count would be a damaged file, and the service would not start with it.</summary>
+    [Fact]
+    public void A_number_that_arrives_on_the_next_day_leaves_a_file_that_can_be_read()
+    {
+        var ledger = Open();
+        var yesterday = ledger.TryCountRequest(Key, TwoRequests, 60)!;
+        _clock.Advance(TimeSpan.FromMinutes(1));
+
+        ledger.TryCountRequest(Key, TwoRequests, 20);
+        ledger.SetInputTokens(yesterday, 5);
+        Assert.Equal((1, 20), (Open().GetUsage(Key).Requests, Open().GetUsage(Key).InputTokens));
+
+        _clock.Advance(TimeSpan.FromMinutes(-1));
+        ledger.SetInputTokens(yesterday, 0);
+        Assert.Equal((0, 0), (Open().GetUsage(Key).Requests, Open().GetUsage(Key).InputTokens));
+    }
+
     [Fact]
     public void A_new_day_starts_at_zero_also_when_the_file_is_from_yesterday()
     {

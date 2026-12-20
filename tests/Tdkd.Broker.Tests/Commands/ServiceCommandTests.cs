@@ -10,6 +10,7 @@ namespace Tdkd.Broker.Tests.Commands;
 public sealed class ServiceCommandTests : IDisposable
 {
     private const string OpenRouter = ProviderNames.OpenRouter;
+    private const string HttpQuestion = "Use the key over http all the same? [y/N]";
 
     private readonly CommandWorld _world = new();
 
@@ -198,6 +199,33 @@ public sealed class ServiceCommandTests : IDisposable
             Assert.True(result.ExitCode == ExitCodes.Success, result.Everything);
             Assert.DoesNotContain("tdkd-broker unlock", result.Output);
         }
+    }
+
+    /// <summary>Every user of the machine can take a port, also from a program that the service sends keys to.</summary>
+    [Theory]
+    [InlineData("key add --service")]
+    [InlineData("provision")]
+    public async Task The_service_gets_a_key_for_an_http_endpoint_only_after_a_yes(string command)
+    {
+        _world.Service.Installed();
+        await _world.RunAsync(new UserAtTerminal(), "profile", "add", CommandWorld.Profile, "--service");
+        await _world.RunAsync(
+            new UserAtTerminal().Types("Enter for none", () => ""),
+            "endpoint", "add", "sample-local", "--profile", CommandWorld.Profile, "--origin", "http://127.0.0.1:8080",
+            "--format", "systemone", "--auth-header", "x-api-key", "--service");
+
+        var declined = await AddAsync(new UserAtTerminal().Answers(HttpQuestion, ""));
+        var keptEmpty = HasKey();
+        var added = await AddAsync(
+            new UserAtTerminal().Answers(HttpQuestion, "y").Types("Key for sample-local", _world.NewSecret()));
+
+        Assert.Equal((ExitCodes.InvalidUsage, false), (declined.ExitCode, keptEmpty));
+        Assert.Equal((ExitCodes.Success, true), (added.ExitCode, HasKey()));
+
+        Task<CommandResult> AddAsync(UserAtTerminal user) => _world.RunAsync(
+            user, [.. command.Split(' '), "--profile", CommandWorld.Profile, "--provider", "sample-local"]);
+
+        bool HasKey() => _world.Service.Read(payload => payload.Profiles[0].Bindings[0].Key is not null);
     }
 
     [Fact]
