@@ -73,7 +73,7 @@ You do not have to do anything for these checks. Nothing is installed when one o
 1. The signature of the checksum list, `SHA256SUMS`, against a public key that is part of the script. No option and no variable changes that key.
 2. The SHA-256 checksum of both programs against that list.
 3. The version that both programs print, against the version that was asked for. This catches an old release that is served under a new number.
-4. Who can change the install folder, on Linux, macOS and Windows, for your own folder as well as for `--system`. The script refuses it when another account could replace the programs there, and the message names the folder and the command that takes the access away. On Linux and macOS that covers the folder, every folder above it (the real place, when the folder is a link), and the access control list of each. A folder above that everybody may write to is fine when it has the sticky bit, as `/tmp` has, and a group of your own is fine too. A group counts as your own when it is your primary group in `/etc/passwd` and neither `/etc/passwd` nor `/etc/group` shows anybody else in it, which is what many distributions give every user. The group of root gets no exception: root alone in it, it counts as root's own, and with another member or another account that has it as primary group it does not. So a folder that your group may write to is refused when the group is `root`, `users` or `staff`, or when your account is not in `/etc/passwd`, because the files cannot show who else is in the group. On macOS no group counts as your own, because the members of a group are not kept in those files; the group of a folder there must not be able to write at all, and an access list entry for a group, `wheel` included, is refused as well. An entry for `root` or for you, as a user, is fine. If the folder is not yours, `chmod` and `setfacl` have to be run by its owner or by root, and the message says so. A link on the way counts as well: the link must belong to you or to root, and so must the folder that holds it, and the folders above that, because whoever can change the link can send the script somewhere else. A check that cannot be carried out, such as a tool that fails or a list that cannot be read, refuses as well: nothing is taken for safe because it could not be examined. This is judged before the script starts anything that is already in the folder, so a program that someone else could have replaced is never run, least of all as root, and the files it downloads stay in a staging folder inside the checked install folder, not in `TMPDIR`. The same holds for `tdkd-broker update`. To repair a refusal, take the access away with `chmod go-w <folder>`, or with `setfacl -b <folder>` on Linux or `chmod -N <folder>` on macOS when the folder has an access control list. The script asks `getfacl` whenever it exists. Without it, a list that shows as a plus sign in `ls -l` is refused with the advice to install it or to remove the list; where `ls` is the one of busybox, which shows no plus sign, a folder that its group may write to is refused the same way.
+4. Who can change the install folder, for your own folder as well as for `--system`. The script refuses when another account could replace the programs there. The message names the folder and the command that repairs it. `tdkd-broker update` checks the same. See [Who may change the install folder](#who-may-change-the-install-folder).
 5. Whether the release is older than the programs that are installed. Without `--version` the script then refuses and names the version to ask for. With `--version` it goes back and says so.
 
 If the script is cut off between replacing the two programs, for example by a power failure, run it again: both programs are then replaced as a pair. A staging folder named `.tdkd-install.*` that an earlier run left in the install folder is removed by the next run once it is an hour old.
@@ -86,6 +86,28 @@ Some things remain that the script cannot check:
 - **The script itself** comes from GitHub over HTTPS and is not signed. If you would rather read it first, download it, read it and run the file.
 - **An older release.** Whoever controls the answer to "which release is the newest?" can name an older release that was really signed. When programs are installed, the script compares and refuses to go back on its own. A first installation cannot notice it. Compare the version with [the releases page](https://github.com/vinhltt/tdk-decisiond/releases), or name the version yourself. `tdkd-broker update` does not go back to an older version on its own either.
 - **A mirror.** The variable `TDKD_INSTALL_BASE_URL` makes the script load from another address. A mirror can offer only files that were signed with the same key, but it can offer old ones.
+
+## Who may change the install folder
+
+On Linux and macOS the install script and `tdkd-broker update` judge the folder, every folder above it, and every link on the way. This happens before anything in the folder is started, so a program that somebody else could have replaced never runs, least of all as root. The downloads stay in a staging folder inside the checked folder, not in `TMPDIR`.
+
+| On the way to the programs | Accepted when |
+|---|---|
+| Owner of a folder or link | It is you or root. With `--system`, only root. |
+| A folder that its group may write to | Nobody else is in that group, see below. |
+| A folder that everybody may write to | It is above the install folder and has the sticky bit, as `/tmp` has. |
+| An access control list | It lets nobody but you and root change the folder. |
+
+**When a group counts as yours:** it is your primary group in `/etc/passwd`, and neither `/etc/passwd` nor `/etc/group` shows anybody else in it. Many distributions give every user such a group. Groups such as `users` and `staff` do not count. Neither does the group of root, unless you are root and alone in it: on Fedora and Alpine, some system accounts have it as their primary group. On macOS no group counts, because those files do not show who is in a group.
+
+A check that cannot be carried out refuses as well, for example when a tool fails or a list cannot be read. Without `getfacl`, the script refuses a folder whose access control list shows as a plus sign in `ls -l`. The `ls` of busybox shows no plus sign, so there it refuses every folder that its group may write to.
+
+To repair a refusal, the owner of the folder or root runs one of these commands:
+
+- `chmod go-w <folder>` takes away what the mode allows others.
+- `setfacl -b <folder>` on Linux, or `chmod -N <folder>` on macOS, takes away the access control list.
+
+On Windows the install script judges the install folder itself. It must belong to you, to the administrators or to the system, must not point to another place, and nobody else may have a right to change it. With `-System`, `Program Files` is judged as well, and your own account does not count as trusted either.
 
 ## Check a release by hand
 
