@@ -1,7 +1,7 @@
 name: ci-platform
 
-# Builds one platform and then tests the built programs on it. ci.yml calls it once for each platform, so a platform whose
-# runner is slow or missing holds back nothing but itself. It reads no secret; see ci.yml.
+# Builds one Linux or Windows platform and then tests the built programs on it. ci.yml calls it once for each platform, so a
+# platform whose runner is slow or missing holds back nothing but itself. macOS has ci-macos.yml. It reads no secret; see ci.yml.
 on:
   workflow_call:
     inputs:
@@ -57,7 +57,6 @@ jobs:
 
   security:
     needs: build-test
-    if: ${{ !startsWith(inputs.platform, 'osx') }} # there are no security tests for macOS yet
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     defaults: *bash
@@ -76,7 +75,7 @@ jobs:
         name: Make the programs executable again
         run: chmod +x "$TDKD_BIN_DIR"/*
       - name: Create a user without administrator rights
-        if: runner.os != 'Windows'
+        if: runner.os == 'Linux'
         run: eng/ci/create-standard-user.sh
       - name: Create a user without administrator rights
         if: runner.os == 'Windows'
@@ -89,16 +88,12 @@ jobs:
         if: runner.os == 'Linux'
         run: eng/ci/security-linux-service.sh
       - name: Run the security tests
-        if: runner.os == 'macOS'
-        run: eng/ci/security-macos.sh
-      - name: Run the security tests
         if: runner.os == 'Windows'
         shell: pwsh
         run: eng/ci/security-windows.ps1
 
   age-interop:
     needs: build-test
-    if: ${{ !startsWith(inputs.platform, 'osx') }} # there is no such test for macOS yet
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     defaults: *bash
@@ -111,9 +106,6 @@ jobs:
       - name: Exchange vault files with age
         if: runner.os == 'Linux'
         run: eng/ci/age-interop-linux.sh
-      - name: Exchange vault files with age
-        if: runner.os == 'macOS'
-        run: eng/ci/age-interop-macos.sh
       - name: Exchange vault files with age
         if: runner.os == 'Windows'
         shell: pwsh
@@ -131,7 +123,7 @@ jobs:
       - *download-programs
       - *restore-permissions
       - name: Install from a local server
-        if: runner.os != 'Windows'
+        if: runner.os == 'Linux'
         run: eng/ci/install-smoke.sh
       - name: Install from a local server
         if: runner.os == 'Windows'

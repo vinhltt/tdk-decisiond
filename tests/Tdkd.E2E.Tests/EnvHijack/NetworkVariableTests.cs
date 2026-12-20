@@ -14,12 +14,12 @@ public class NetworkVariableTests
 {
     [Theory]
     [InlineData("http")]
-    [InlineData("https")]
+    [InlineData("https", Traits = ["OnlyOn", "Linux"])]
     public async Task No_proxy_sees_the_key(string scheme)
     {
         Assert.SkipWhen(
-            OperatingSystem.IsWindows() && scheme == "https",
-            "No variable makes an ordinary client on Windows trust the proxy, so nothing would show that the trap works");
+            !OperatingSystem.IsLinux() && scheme == "https",
+            "Only on Linux does a variable make an ordinary client trust the proxy, so nothing would show that the trap works");
         await using var user = new BrokerSandbox();
         using var authority = new TestCertificateAuthority();
         await using var upstream = await StartAsync(scheme == "https" ? authority : null);
@@ -50,9 +50,12 @@ public class NetworkVariableTests
     [Theory]
     [InlineData("SSL_CERT_FILE")]
     [InlineData("SSL_CERT_DIR")]
+    [Trait("OnlyOn", "Linux")]
     public async Task No_variable_adds_an_authority_the_broker_trusts(string variable)
     {
-        Requirements.Linux("These variables belong to OpenSSL. On Windows, an authority that only the user trusts has its own test");
+        Requirements.Linux(
+            "These variables belong to OpenSSL. An authority that only the user trusts has its own test on Windows. macOS asks on "
+            + "the screen before it trusts one, so no test can add it there");
         await using var user = new BrokerSandbox();
         using var authority = new TestCertificateAuthority();
         await using var upstream = await StartAsync(authority);

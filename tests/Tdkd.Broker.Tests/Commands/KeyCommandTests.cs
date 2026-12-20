@@ -13,6 +13,7 @@ public sealed class KeyCommandTests : IDisposable
 {
     private const string OnlyFromTheVault = "On Windows, keys come only from the vault, which has its own test";
     private const string HttpQuestion = "Use the key over http all the same? [y/N]";
+    private const string OnlyLinuxHasHelpers = "Only Linux takes keys from helpers; that the others refuse has its own test";
 
     private readonly CommandWorld _world = new();
 
@@ -191,23 +192,36 @@ public sealed class KeyCommandTests : IDisposable
     [InlineData("openrouter --account-id 0123abcd", ExitCodes.InvalidUsage, "only for a provider whose address contains one")]
     [InlineData("cloudflare --account-id a/b", ExitCodes.InvalidUsage, "not valid")]
     [InlineData("openrouter --key-env SAMPLE_KEY", ExitCodes.InvalidUsage, "only for --source env")]
-    [InlineData("openrouter --pass-env HOME", ExitCodes.InvalidUsage, "only for --source exec")]
     [InlineData("openrouter --source env", ExitCodes.InvalidUsage, "needs --key-env")]
     [InlineData("openrouter --source env --key-env LD_PRELOAD", ExitCodes.UnsafeEnvironment, "refused")]
     [InlineData("openrouter --source env --key-env https_proxy", ExitCodes.UnsafeEnvironment, "refused")]
     [InlineData("openrouter --source env --key-env HOME", ExitCodes.UnsafeEnvironment, "the broker reads that variable itself")]
     [InlineData("openrouter --source env --key-env 1SAMPLE", ExitCodes.InvalidUsage, "letters, digits and underscores")]
     [InlineData("openrouter --source env --key-env SAMPLE-KEY", ExitCodes.InvalidUsage, "letters, digits and underscores")]
+    public async Task What_cannot_work_is_refused_before_the_passphrase(string options, int exitCode, string reason)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), OnlyFromTheVault);
+
+        await AssertRefusedBeforeThePassphraseAsync(options, exitCode, reason);
+    }
+
+    [Theory]
+    [InlineData("openrouter --pass-env HOME", ExitCodes.InvalidUsage, "only for --source exec")]
     [InlineData("openrouter --source env --key-env SAMPLE --pass-env HOME", ExitCodes.InvalidUsage, "only for --source exec")]
     [InlineData("openrouter --source exec", ExitCodes.InvalidUsage, "needs the helper after --")]
     [InlineData("openrouter --source exec --pass-env DOTNET_ROOT -- /bin/sh", ExitCodes.UnsafeEnvironment, "refused")]
     [InlineData("openrouter --source exec -- sh", ExitCodes.InvalidUsage, "absolute path")]
     [InlineData("openrouter --source exec -- /nonexistent/sample", ExitCodes.InvalidUsage, "no program")]
     [InlineData("openrouter --source exec -- /usr", ExitCodes.InvalidUsage, "no program")]
-    public async Task What_cannot_work_is_refused_before_the_passphrase(string options, int exitCode, string reason)
+    public async Task A_helper_that_cannot_work_is_refused_before_the_passphrase(string options, int exitCode, string reason)
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "The paths are those of a Unix system");
+        Assert.SkipUnless(OperatingSystem.IsLinux(), OnlyLinuxHasHelpers);
 
+        await AssertRefusedBeforeThePassphraseAsync(options, exitCode, reason);
+    }
+
+    private async Task AssertRefusedBeforeThePassphraseAsync(string options, int exitCode, string reason)
+    {
         var result = await AddAsync(options.Split(' ')[0], new UserAtTerminal(), options.Split(' ')[1..]);
 
         Assert.Equal((exitCode, ""), (result.ExitCode, result.Output));
@@ -231,6 +245,22 @@ public sealed class KeyCommandTests : IDisposable
         Assert.False(Directory.Exists(_world.Paths.DataDirectory));
     }
 
+    [Theory]
+    [InlineData("--source", "exec", "--pass-env", "SAMPLE_TOKEN", "--", "/bin/sh")]
+    [InlineData("--source", "exec")]
+    [InlineData("--source", "env", "--key-env", "SAMPLE_KEY", "--pass-env", "SAMPLE_TOKEN")]
+    public async Task MacOS_takes_no_key_from_a_helper_and_says_why(params string[] source)
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "macOS only");
+
+        var result = await AddAsync("openrouter", new UserAtTerminal(), source);
+
+        Assert.Equal((ExitCodes.InvalidUsage, ""), (result.ExitCode, result.Output));
+        Assert.Contains("replace the helper between the check and the start", result.Error);
+        Assert.Contains("Use --source env, or paste the key at the prompt", result.Error);
+        Assert.False(Directory.Exists(_world.Paths.DataDirectory));
+    }
+
     [Fact]
     public async Task Help_shows_only_the_sources_that_this_system_has()
     {
@@ -238,8 +268,11 @@ public sealed class KeyCommandTests : IDisposable
 
         Assert.Equal(ExitCodes.Success, result.ExitCode);
         Assert.All(
-            ["--source", "--key-env", "--pass-env", "helper"],
+            ["--source", "--key-env"],
             text => Assert.Equal(!OperatingSystem.IsWindows(), result.Output.Contains(text, StringComparison.Ordinal)));
+        Assert.All(
+            ["--pass-env", "helper", "exec"],
+            text => Assert.Equal(OperatingSystem.IsLinux(), result.Output.Contains(text, StringComparison.Ordinal)));
     }
 
     [Theory]
@@ -248,6 +281,7 @@ public sealed class KeyCommandTests : IDisposable
     public async Task An_empty_variable_name_is_explained(params string[] source)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), OnlyFromTheVault);
+        Assert.SkipWhen(OperatingSystem.IsMacOS() && source.Contains("exec"), OnlyLinuxHasHelpers);
 
         var result = await AddAsync("openrouter", new UserAtTerminal(), source);
 
@@ -277,7 +311,7 @@ public sealed class KeyCommandTests : IDisposable
     [UnsupportedOSPlatform("windows")]
     public async Task A_helper_is_stored_as_the_user_saw_and_confirmed_it()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "The test sets Unix permissions");
+        Assert.SkipUnless(OperatingSystem.IsLinux(), OnlyLinuxHasHelpers);
         _world.WithProfile();
         var helper = CreateHelper("helper");
         var link = _world.PathOf("link");
@@ -319,7 +353,7 @@ public sealed class KeyCommandTests : IDisposable
     [UnsupportedOSPlatform("windows")]
     public async Task A_helper_that_other_users_can_replace_is_refused(UnixFileMode onFile, UnixFileMode onDirectory)
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "The test sets Unix permissions");
+        Assert.SkipUnless(OperatingSystem.IsLinux(), OnlyLinuxHasHelpers);
         var helper = CreateHelper("bin", "helper");
         var directory = Path.GetDirectoryName(helper)!;
         File.SetUnixFileMode(helper, File.GetUnixFileMode(helper) | onFile);
@@ -336,7 +370,7 @@ public sealed class KeyCommandTests : IDisposable
     [UnsupportedOSPlatform("windows")]
     public async Task A_helper_is_refused_when_a_directory_further_up_is_open_or_when_it_cannot_run()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "The test sets Unix permissions");
+        Assert.SkipUnless(OperatingSystem.IsLinux(), OnlyLinuxHasHelpers);
         var deep = CreateHelper("open", "private", "helper");
         var open = _world.PathOf("open");
         File.SetUnixFileMode(open, File.GetUnixFileMode(open) | UnixFileMode.OtherWrite);
@@ -436,8 +470,9 @@ public sealed class KeyCommandTests : IDisposable
                 [_world.TypePassphrase(), PtyStep.TypeText("[y/N] ", "y\n")], "Removed the key of openrouter"),
         ];
 
-        // Keys come only from the vault on Windows.
-        foreach (var (args, steps, expected) in commands.Where(command => !OperatingSystem.IsWindows() || !command.Args.Contains("--source")))
+        // Keys come only from the vault on Windows, and only Linux has helpers.
+        foreach (var (args, steps, expected) in commands.Where(command => OperatingSystem.IsLinux()
+            || !command.Args.Contains(OperatingSystem.IsMacOS() ? "exec" : "--source")))
         {
             var (exitCode, output) = await _world.RunInTerminalAsync(redirect, steps, args);
 

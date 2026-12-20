@@ -12,8 +12,6 @@ namespace Tdkd.Broker.Tests.Daemon;
 /// </summary>
 public sealed class KeyVariableOptionTests
 {
-    public KeyVariableOptionTests() => BrokerWorld.RequireSystem();
-
     [Fact]
     public async Task A_key_pasted_as_the_name_stops_unlock_before_the_prompt()
     {
@@ -36,7 +34,7 @@ public sealed class KeyVariableOptionTests
     [Fact]
     public async Task A_name_that_neither_a_variable_nor_the_vault_has_stops_unlock_without_being_repeated()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux takes keys from outside the vault");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "On Windows, keys come only from the vault");
         await using var world = new BrokerWorld();
 
         var exception = await Assert.ThrowsAsync<KeySourceException>(() => world.UnlockAsync(

@@ -22,7 +22,7 @@ tdkd-broker --version
 
 Then create your vault, as [Setup and unlock](setup-and-unlock.md) describes.
 
-The Linux programs are static, so they also run on distributions without glibc, such as Alpine. <!-- pending: macos --> On macOS you can install the programs and edit a vault, but `tdkd` cannot use the broker yet.
+The Linux programs are static, so they also run on distributions without glibc, such as Alpine.
 
 ## Install on Windows
 
@@ -102,7 +102,7 @@ sha256sum --check --ignore-missing SHA256SUMS
 
 ## Warnings of macOS and Windows
 
-- **macOS:** the programs are signed ad hoc and are not notarized by Apple. A copy you download with a browser is blocked by Gatekeeper. Install with the script, which checks the release signature itself. <!-- pending: macos -->
+- **macOS:** the programs are signed ad hoc and are not notarized by Apple. Gatekeeper rejects a copy that is marked as downloaded with a browser, so macOS can refuse to open it. Install with the script, which checks the release signature itself. We have not tried a download with a real browser.
 - **Windows:** the programs have no Authenticode signature, so SmartScreen can warn about a copy you download with a browser. Install with the script. <!-- pending: windows -->
 
 ## Update

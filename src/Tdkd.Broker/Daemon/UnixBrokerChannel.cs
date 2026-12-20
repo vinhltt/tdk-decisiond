@@ -88,6 +88,10 @@ internal sealed class UnixBrokerChannel(string socketPath) : IBrokerChannel
     /// True for the two answers of the system that leave no doubt: there is no such file (ENOENT), or no program listens on it
     /// (ECONNREFUSED). After any other one, a broker may well be there.
     /// </summary>
+    /// <remarks>
+    /// macOS refuses in the same way when a program that hangs has a full queue of callers, and nothing tells the two apart.
+    /// A broker that was replaced for that reason wipes its keys as soon as it runs again; see <see cref="KeyUse"/>.
+    /// </remarks>
     private static bool MeansNobodyListens(SocketException exception) =>
         exception.SocketErrorCode is SocketError.AddressNotAvailable or SocketError.ConnectionRefused;
 }

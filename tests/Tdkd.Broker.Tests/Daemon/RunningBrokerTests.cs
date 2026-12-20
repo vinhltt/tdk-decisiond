@@ -10,8 +10,6 @@ public sealed class RunningBrokerTests
     private const string Budget = """{"day":"2026-12-17","requests_used":0,"input_tokens_used":0}""";
     private const string Binding = $$"""{"name":"sample-gw","kind":"endpoint","origin":"http://127.0.0.1:9","format":"systemone","budget":{{Budget}}}""";
 
-    public RunningBrokerTests() => BrokerWorld.RequireSystem();
-
     [Theory]
     [InlineData("""[{"name":"sample-dev","bindings":[BINDING]}]""", ListenerKind.Broker)]
     [InlineData("[]", ListenerKind.Broker)]

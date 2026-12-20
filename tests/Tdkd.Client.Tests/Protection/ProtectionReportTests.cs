@@ -53,6 +53,20 @@ public class ProtectionReportTests
         Assert.Contains("administrator", Assert.Single(Warnings(OsFamily.Windows, facts)));
     }
 
+    /// <summary>The client cannot tell whether the system would let a program read that memory, so it always says so.</summary>
+    [Fact]
+    public void MacOS_warns_about_its_user_broker_alone()
+    {
+        var facts = new HostFacts { Groups = ["staff"] };
+
+        var warning = Assert.Single(ProtectionReport.Warnings(ProtectionLevel.L1, OsFamily.MacOS, facts));
+
+        Assert.Contains("L1 is no boundary", warning);
+        Assert.Empty(Warnings(OsFamily.MacOS, facts));
+        Assert.Empty(ProtectionReport.Warnings(null, OsFamily.MacOS, facts));
+        Assert.Empty(ProtectionReport.Warnings(ProtectionLevel.L1, OsFamily.Linux, facts));
+    }
+
     private static IReadOnlyList<string> Warnings(OsFamily os, HostFacts facts) =>
         ProtectionReport.Warnings(ProtectionLevel.L2, os, facts);
 }

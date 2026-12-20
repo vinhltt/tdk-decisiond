@@ -11,8 +11,6 @@ public sealed class ModelListTests
 {
     private const string Cloudflare = "/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/clef-2";
 
-    public ModelListTests() => BrokerWorld.RequireSystem();
-
     [Theory]
     [InlineData("""{"model":"sample-1","state":{"models":["sample-2"]},"questions":{"answer":{"type":"noul"}}}""", true)]
     [InlineData("""{"model":"sample-1","st\u0061te":"x"}""", true)]

@@ -19,8 +19,6 @@ public sealed class TokenLimitTests
 
     private static readonly string Body = CreateBody();
 
-    public TokenLimitTests() => BrokerWorld.RequireSystem();
-
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]

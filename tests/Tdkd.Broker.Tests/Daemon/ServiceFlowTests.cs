@@ -24,8 +24,6 @@ public sealed class ServiceFlowTests : IAsyncDisposable
 {
     private readonly ServiceWorld _world = new();
 
-    public ServiceFlowTests() => Assert.SkipWhen(OperatingSystem.IsMacOS(), "There is no service on macOS yet");
-
     public ValueTask DisposeAsync() => _world.DisposeAsync();
 
     [Fact]

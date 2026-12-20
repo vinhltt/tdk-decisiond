@@ -8,10 +8,10 @@ using Tdkd.Vault.Payload;
 
 namespace Tdkd.Broker.Tests.KeySources;
 
-[SupportedOSPlatform("linux")]
+[UnsupportedOSPlatform("windows")]
 public sealed class UnlockTests
 {
-    public UnlockTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux takes keys from outside the vault");
+    public UnlockTests() => Assert.SkipWhen(OperatingSystem.IsWindows(), "On Windows, keys come only from the vault");
 
     [Fact]
     public async Task A_profile_the_user_agreed_to_keep_is_never_left_out_because_its_variable_is_missing()

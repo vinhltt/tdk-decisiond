@@ -6,8 +6,6 @@ namespace Tdkd.Broker.Tests.Daemon;
 /// <summary>An answer repeats the key with escapes, inside something that is not one valid JSON value.</summary>
 public sealed class RepeatedKeyTests
 {
-    public RepeatedKeyTests() => BrokerWorld.RequireSystem();
-
     /// <summary>KEY stands for the key with one escaped character, and NESTED for the same inside a text inside a text.</summary>
     public static TheoryData<string, string> Answers => new()
     {

@@ -4,6 +4,7 @@ using System.Text;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
+using Tdkd.E2E.Tests.MacOS;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Memory;
 using Tdkd.TestSupport.Pty;
@@ -39,12 +40,13 @@ internal sealed class BrokerSandbox : IAsyncDisposable
     private readonly TemporaryDirectory _user = new();
     private readonly ConcurrentQueue<string> _printed = new();
     private readonly HashSet<int> _daemons = [];
+    private readonly UserEnvironment _environmentOfUser;
+    private readonly TdkdPaths _paths;
 
     /// <param name="broker">The released broker when null.</param>
     /// <param name="neverUnlocks">The test only creates and edits the vault, so it needs no free address.</param>
     public BrokerSandbox(string? broker = null, bool neverUnlocks = false)
     {
-        Requirements.BrokerForThisSystem();
         if (OperatingSystem.IsWindows() && !neverUnlocks)
         {
             Assert.False(LocalAddress.IsTaken(Address), "Something already serves the pipe of this user's broker");
@@ -65,6 +67,9 @@ internal sealed class BrokerSandbox : IAsyncDisposable
         }
 
         Environment = environment;
+        _environmentOfUser = new UserEnvironment(
+            UserEnvironment.Current.Os, environment["HOME"]!, "sample", name => environment.GetValueOrDefault(name));
+        _paths = TdkdPaths.For(_environmentOfUser);
     }
 
     public string Broker { get; }
@@ -80,20 +85,17 @@ internal sealed class BrokerSandbox : IAsyncDisposable
     /// <summary>Everything the programs stored for this user.</summary>
     public string UserDirectory => _user.Root;
 
-    public string ConfigFile => FileOf("config", "config.json");
+    public string ConfigFile => _paths.ConfigFile;
 
-    public string VaultFile => FileOf("data", "vault.age");
+    public string VaultFile => Path.Combine(_paths.DataDirectory, "vault.age");
 
-    public string IdentityFile => FileOf("data", "identity.age");
+    public string IdentityFile => Path.Combine(_paths.DataDirectory, "identity.age");
 
-    public string AuditLog => OperatingSystem.IsWindows()
-        ? _user.PathOf("local", "tdkd", "state", "audit.log")
-        : _user.PathOf("state", "tdkd", "audit.log");
+    public string AuditLog => Path.Combine(_paths.StateDirectory, "audit.log");
 
-    /// <summary>The path of the socket, or the name of the pipe on Windows.</summary>
-    public string Address => OperatingSystem.IsWindows()
-        ? BrokerAddress.ForUser(UserEnvironment.Current).Location
-        : _user.PathOf("run", "tdkd", "broker.sock");
+    /// <summary>The path of the socket, or the name of the pipe on Windows, which only the real user decides.</summary>
+    public string Address =>
+        BrokerAddress.ForUser(OperatingSystem.IsWindows() ? UserEnvironment.Current : _environmentOfUser).Location;
 
     public bool IsAddressTaken => LocalAddress.IsTaken(Address);
 
@@ -331,6 +333,11 @@ internal sealed class BrokerSandbox : IAsyncDisposable
             return found is { HasExited: false };
         }
 
+        if (OperatingSystem.IsMacOS())
+        {
+            return MacProcesses.IsRunning(process);
+        }
+
         try
         {
             // A process that ended stays in the list until its parent asks for the exit code.
@@ -403,10 +410,6 @@ internal sealed class BrokerSandbox : IAsyncDisposable
             return null; // It has ended.
         }
     }
-
-    /// <summary>Windows keeps everything of the broker in one folder.</summary>
-    private string FileOf(string folder, string name) =>
-        OperatingSystem.IsWindows() ? _user.PathOf("local", "tdkd", name) : _user.PathOf(folder, "tdkd", name);
 
     private static IReadOnlyDictionary<string, string?> Merge(
         IReadOnlyDictionary<string, string?> variables, IReadOnlyDictionary<string, string?>? more)

@@ -6,6 +6,7 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Tdkd.Broker.Daemon;
+using Tdkd.Broker.Update;
 using Tdkd.Contracts.Protocol;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Upstream;
@@ -15,8 +16,6 @@ namespace Tdkd.Broker.Tests.Daemon;
 
 public sealed class ForwardingTests
 {
-    public ForwardingTests() => BrokerWorld.RequireSystem();
-
     [Fact]
     public async Task The_upstream_request_carries_the_body_and_the_real_key_and_nothing_else_of_the_client()
     {
@@ -544,11 +543,11 @@ public sealed class ForwardingTests
     }
 
     [Fact]
-    [SupportedOSPlatform("linux")]
+    [UnsupportedOSPlatform("windows")]
     public void Only_the_user_who_runs_the_broker_is_admitted()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "Windows names the account of a caller, which has its own test");
-        var own = Tdkd.Broker.Hardening.LinuxProcess.EffectiveUserId;
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows names the account of a caller, which has its own test");
+        var own = UnixFile.CurrentUser;
 
         Assert.True(new SocketPeer(Environment.ProcessId, own).IsThisUser);
         Assert.False(new SocketPeer(Environment.ProcessId, own + 1).IsThisUser);

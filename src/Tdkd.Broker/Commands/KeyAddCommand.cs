@@ -12,6 +12,12 @@ namespace Tdkd.Broker.Commands;
 
 internal static class KeyAddCommand
 {
+    /// <summary>
+    /// Only Linux can start exactly the file that the broker checked. On macOS another program of the user could replace the
+    /// helper between the check and the start, and on Windows it could read what the helper hands over.
+    /// </summary>
+    private static readonly bool HasHelpers = OperatingSystem.IsLinux();
+
     /// <summary>Makes the key once the vault is open, with whatever it still has to ask the user.</summary>
     private delegate VaultKey KeyMaker(IUserTerminal terminal, string provider);
 
@@ -32,6 +38,7 @@ internal static class KeyAddCommand
         var source = new Option<string>("--source")
         {
             Description = "Where the key comes from at unlock",
+            HelpName = HasHelpers ? null : $"{KeyText.LocalVaultSource}|{KeyText.EnvironmentSource}",
             Hidden = OperatingSystem.IsWindows(),
             DefaultValueFactory = _ => KeyText.LocalVaultSource,
         };
@@ -46,7 +53,7 @@ internal static class KeyAddCommand
         {
             Description = "With --source exec: environment variable the helper may see; repeat for several",
             HelpName = "variable",
-            Hidden = OperatingSystem.IsWindows(),
+            Hidden = !HasHelpers,
         };
         var accountId = new Option<string>("--account-id")
         {
@@ -57,7 +64,7 @@ internal static class KeyAddCommand
         {
             Description = "With --source exec: absolute path of the helper and its arguments, after --",
             Arity = ArgumentArity.ZeroOrMore,
-            Hidden = OperatingSystem.IsWindows(),
+            Hidden = !HasHelpers,
         };
 
         var command = new DocumentedCommand(
@@ -118,18 +125,26 @@ internal static class KeyAddCommand
           local-vault  You paste the key now, and the encrypted vault keeps it.
           env          The vault keeps only the name of a variable. Set it when you
                        unlock, and name it there:
-                       tdkd-broker unlock --key-env SAMPLE_KEY
-          exec         The vault keeps the path, checksum and arguments of a
-                       program. Every unlock runs it and takes the key from its
-                       output. You see all of it and confirm it here. It gets
-                       only the variables you name with --pass-env.
+                       tdkd-broker unlock --key-env SAMPLE_KEY{(HasHelpers ? AboutHelpers : "")}
 
         If the provider already has a key in this profile, you are asked before it is replaced. Its models and
         limits stay.
 
           tdkd-broker key add --profile sample-dev --provider openrouter
           tdkd-broker key add --profile sample-dev --provider openai \
-            --source env --key-env SAMPLE_KEY
+            --source env --key-env SAMPLE_KEY{(HasHelpers ? HelperExample : "")}
+        """;
+
+    private const string AboutHelpers = """
+
+          exec         The vault keeps the path, checksum and arguments of a
+                       program. Every unlock runs it and takes the key from its
+                       output. You see all of it and confirm it here. It gets
+                       only the variables you name with --pass-env.
+        """;
+
+    private const string HelperExample = """
+
           tdkd-broker key add --profile sample-dev --provider gemini \
             --source exec --pass-env HOME -- /usr/local/bin/sample-vault read gemini
         """;
@@ -159,6 +174,13 @@ internal static class KeyAddCommand
                 "On Windows, the broker takes keys only from its encrypted vault, because every program of this user can read "
                 + "what a variable or a helper program hands over. Leave out the options for them, and paste the key at the "
                 + "prompt.");
+        }
+
+        if (OperatingSystem.IsMacOS() && (source == KeyText.HelperSource || passedVariables.Length + helper.Length > 0))
+        {
+            throw new CommandException(
+                "On macOS, the broker runs no helper program for a key, because another program of this user could replace the "
+                + "helper between the check and the start. Use --source env, or paste the key at the prompt.");
         }
 
         if (source != KeyText.EnvironmentSource && keyVariable is not null)

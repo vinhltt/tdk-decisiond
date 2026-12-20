@@ -1,6 +1,5 @@
 using System.Security.Cryptography.X509Certificates;
 using Tdkd.Broker.Hardening;
-using Tdkd.Broker.Hardening.Linux;
 using Tdkd.Broker.KeySources;
 using Tdkd.Broker.Terminal;
 using Tdkd.Contracts;
@@ -104,10 +103,10 @@ internal static class UnlockFlow
         }
 
         var paths = TdkdPaths.For(environment.User);
-        if (environment.OwnsProcess && OperatingSystem.IsLinux())
+        if (environment.OwnsProcess && !OperatingSystem.IsWindows())
         {
             // Before any file or socket exists, so none of them is ever open to another user.
-            LinuxProcess.CreateFilesForOwnerOnly();
+            UnixProcess.CreateFilesForOwnerOnly();
         }
 
         var (daemon, audit) = await StartAsync(options, environment, paths);
@@ -159,7 +158,7 @@ internal static class UnlockFlow
 
             RequireVariables(session.Payload, profiles, options.KeyVariables, environment.VariableNames());
             (routes, keys) = LoadKeys(session.Payload, profiles, options, terminal);
-            if (OperatingSystem.IsLinux())
+            if (!OperatingSystem.IsWindows())
             {
                 // When loading fails instead, the process ends.
                 EnvironBlock.DiscardKeyVariables();

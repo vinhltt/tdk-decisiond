@@ -12,8 +12,6 @@ namespace Tdkd.Broker.Tests.Daemon;
 /// </summary>
 public sealed class IntermediateCertificateTests
 {
-    public IntermediateCertificateTests() => BrokerWorld.RequireSystem();
-
     [Fact]
     public async Task A_missing_one_is_not_downloaded_and_the_error_says_who_has_to_send_it()
     {
