@@ -156,8 +156,9 @@ internal sealed class GitHubReleases : IReleaseSource, IDisposable
         {
             throw Failed($"cannot be reached ({exception.HttpRequestError})");
         }
-        catch (HttpIOException)
+        catch (IOException)
         {
+            // Includes HttpIOException, and a connection that the other side reset while the body was read.
             throw Failed("broke off the download");
         }
     }
