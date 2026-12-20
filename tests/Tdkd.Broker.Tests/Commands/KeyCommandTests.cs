@@ -343,6 +343,28 @@ public sealed class KeyCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task A_pasted_key_among_the_variables_of_a_helper_is_not_shown_either()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), OnlyLinuxHasHelpers);
+        var key = "sample" + Guid.NewGuid().ToString("N");
+        _world.WithProfile(new VaultBinding
+        {
+            Name = "openrouter",
+            Key = new HelperKey { FileName = "/bin/sh", Sha256 = new string('0', 64), Arguments = [], PassedVariables = [key] },
+        });
+        string[] binding = ["openrouter", "--profile", "sample-dev"];
+
+        var list = await _world.RunAsync(_world.UserWithPassphrase, "key", "list");
+        var compare = await _world.RunAsync(_world.UserWithPassphrase, ["key", "compare", .. binding]);
+        var replace = await AddAsync("openrouter", _world.UserWithPassphrase.Answers("already has a key", "n"));
+        var remove = await _world.RunAsync(_world.UserWithPassphrase.Answers("", "y"), ["key", "rm", .. binding]);
+
+        Assert.All([list, compare, replace, remove], result => Assert.DoesNotContain(key, result.Everything));
+        Assert.Contains("exec /bin/sh", list.Output);
+        Assert.Equal(ExitCodes.Success, remove.ExitCode);
+    }
+
+    [Fact]
     public async Task A_key_from_a_variable_stores_only_the_name()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), OnlyFromTheVault);

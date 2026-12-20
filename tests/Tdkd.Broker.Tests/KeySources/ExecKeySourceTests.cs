@@ -203,6 +203,18 @@ public sealed class ExecKeySourceTests : IDisposable
     }
 
     [Fact]
+    public void A_key_that_was_stored_as_the_name_of_a_variable_is_not_repeated()
+    {
+        var key = "sample" + Guid.NewGuid().ToString("N");
+
+        var refusal = Refusal(LinuxProgram.Helper("/usr/bin/env", [], key));
+
+        Assert.DoesNotContain(key, refusal);
+        Assert.Contains("replace it at its provider", refusal);
+        Assert.DoesNotContain("Set the variable", refusal);
+    }
+
+    [Fact]
     public void Arguments_arrive_as_they_are_because_no_shell_reads_them()
     {
         string[] arguments = ["$HOME", "a b", "*", "; echo sample", "", "ä"];
