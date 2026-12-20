@@ -160,6 +160,38 @@ public sealed class CleanMachineTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_system_install_replaces_a_program_that_belongs_to_another_user_without_starting_it()
+    {
+        var result = await RunAsync(
+            Debian,
+            $"{AptInstall} && mkdir -p /usr/local/bin && printf '#!/bin/sh\\ntouch /tmp/started\\n' >/usr/local/bin/tdkd-broker && "
+            + "chmod 755 /usr/local/bin/tdkd-broker && chown nobody /usr/local/bin/tdkd-broker && "
+            + "{ sh /script/install.sh --system; echo status=$?; ls -ln /usr/local/bin; ls /tmp; }");
+
+        Assert.Contains("status=0", result.StandardOutput);
+        Assert.DoesNotContain("started", result.StandardOutput.Split('\n'));
+        Assert.Matches(@"-rwxr-xr-x\s+1\s+0\s+\d+\s+\d+\s+\S+\s+\S+\s+\S+\s+tdkd-broker", result.StandardOutput);
+        Assert.Contains("tdkd-broker is not started and is replaced", result.StandardError);
+    }
+
+    [Fact]
+    public async Task A_user_install_replaces_programs_that_belong_to_another_user_without_starting_them()
+    {
+        var result = await RunAsync(
+            Debian,
+            $"{AptInstall} && cp /script/install.sh /tmp/install.sh && chmod 644 /tmp/install.sh && mkdir -p /tmp/sample-home/.local/bin && "
+            + "for p in tdkd tdkd-broker; do printf '#!/bin/sh\\ntouch /tmp/started\\n' >/tmp/sample-home/.local/bin/$p; "
+            + "chmod 755 /tmp/sample-home/.local/bin/$p; chown 4243 /tmp/sample-home/.local/bin/$p; done && "
+            + "chown 4242:4242 /tmp/sample-home /tmp/sample-home/.local /tmp/sample-home/.local/bin && chmod 755 /tmp/sample-home /tmp/sample-home/.local && "
+            + "{ setpriv --reuid 4242 --regid 4242 --clear-groups env HOME=/tmp/sample-home "
+            + $"TDKD_INSTALL_BASE_URL={_server.BaseUrl} sh /tmp/install.sh; echo status=$?; ls -ln /tmp/sample-home/.local/bin; ls /tmp; }}");
+
+        Assert.True(result.StandardOutput.Contains("status=0"), result.StandardOutput + result.StandardError);
+        Assert.DoesNotContain("started", result.StandardOutput.Split('\n'));
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(result.StandardOutput, @"-rwxr-xr-x\s+1\s+4242\s+4242").Count);
+    }
+
+    [Fact]
     public async Task A_link_in_a_sticky_folder_that_belongs_to_another_user_is_refused()
     {
         var result = await RunAsync(

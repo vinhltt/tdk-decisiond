@@ -215,7 +215,7 @@ public sealed class ShellInstallScriptTests : IDisposable
     }
 
     [Fact]
-    public async Task A_program_that_others_may_change_is_not_started_before_the_folder_is_judged()
+    public async Task A_program_that_others_may_change_is_replaced_and_not_started()
     {
         var marker = _user.PathOf("started");
         Directory.CreateDirectory(_user.InstallFolder);
@@ -224,9 +224,10 @@ public sealed class ShellInstallScriptTests : IDisposable
 
         var result = await InstallFromAsync([]);
 
-        Assert.NotEqual(0, result.ExitCode);
+        Assert.Equal(0, result.ExitCode);
         Assert.False(File.Exists(marker), "The program of the folder was started");
-        Assert.Contains("Nothing was installed", result.StandardError);
+        Assert.Contains("tdkd is not started and is replaced", result.StandardError);
+        Assert.DoesNotContain("echo ran", await File.ReadAllTextAsync(_user.Client, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -276,7 +277,7 @@ public sealed class ShellInstallScriptTests : IDisposable
     }
 
     [Fact]
-    public async Task Without_getfacl_an_access_list_on_an_installed_program_stops_it_before_it_is_started()
+    public async Task Without_getfacl_an_access_list_on_an_installed_program_keeps_it_from_being_started_and_it_is_replaced()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux() && InstallScript.FindProgram("setfacl") is not null, "This machine has no setfacl");
         var marker = _user.PathOf("started");
@@ -287,9 +288,9 @@ public sealed class ShellInstallScriptTests : IDisposable
 
         var result = await InstallFromAsync([], path: CreateToolsWithout(""));
 
-        Assert.NotEqual(0, result.ExitCode);
+        Assert.Equal(0, result.ExitCode);
         Assert.False(File.Exists(marker), "The program of the folder was started");
-        Assert.Contains("Nothing was installed", result.StandardError);
+        Assert.Contains("is not started and is replaced", result.StandardError);
     }
 
     [Theory]

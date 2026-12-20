@@ -396,11 +396,20 @@ version_order() {
   }' || fail "could not compare the versions. Nothing was installed."
 }
 
+# Succeeds when check_file accepts a file, and says nothing either way.
+program_is_safe() {
+  ( check_file "$1" ) >/dev/null 2>&1
+}
+
 # Prints the version of an installed program, or nothing when it is missing or does not print a version.
 installed_version() {
   [ -x "$install_folder/$1" ] || return 0
-  # A program that someone else may change is not started: this runs as root with --system.
-  check_file "$install_folder/$1"
+  # A program that someone else may change is not started: this runs as root with --system. It is replaced below all the
+  # same, and that is the way back after the folder was open to others, so it does not stop the installation.
+  if ! program_is_safe "$install_folder/$1"; then
+    echo "tdkd: $install_folder/$1 is not started and is replaced, because another account could have changed it, or it could not be examined." >&2
+    return 0
+  fi
   shown="$("$install_folder/$1" --version 2>/dev/null)" || return 0
   if check_version "$shown"; then echo "$shown"; fi
 }
@@ -451,7 +460,8 @@ install_programs() {
   done
 
   # A copy to go back to when the second program cannot be put in place.
-  if [ -f "$install_folder/tdkd" ]; then
+  # Only a client that was judged is kept for that: the copy would come back as it was, whoever made it.
+  if [ -f "$install_folder/tdkd" ] && program_is_safe "$install_folder/tdkd"; then
     cp -p "$install_folder/tdkd" "$staging_folder/tdkd.old" || fail "could not write to $install_folder"
   fi
   if [ -f "$install_folder/tdkd-broker" ]; then replaces_broker=yes; fi
