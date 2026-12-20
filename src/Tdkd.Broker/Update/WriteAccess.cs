@@ -248,6 +248,23 @@ internal static class WriteAccess
     }
 
     [SupportedOSPlatform("windows")]
+    public static bool IsOfAdministrators(string folder) =>
+        new DirectoryInfo(folder).GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) is
+            SecurityIdentifier owner && owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid);
+
+    /// <summary>
+    /// Makes the group of administrators the owner of a file that this process created. Windows takes the person instead, who
+    /// keeps the rights of an owner in programs without administrator rights as well.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    public static void GiveToAdministrators(string file)
+    {
+        var security = new FileSecurity();
+        security.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
+        new FileInfo(file).SetAccessControl(security);
+    }
+
+    [SupportedOSPlatform("windows")]
     private static SecurityIdentifier[] Administrators() =>
     [
         new(WellKnownSidType.LocalSystemSid, null),

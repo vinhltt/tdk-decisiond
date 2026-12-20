@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.Versioning;
+using Tdkd.Broker.Platform.Windows;
 using Tdkd.Contracts;
 
 namespace Tdkd.Broker.Hardening.Windows;
@@ -19,6 +20,13 @@ internal static class WindowsStartup
             WindowsLibraries.LoadOnlyFromSystemFolder();
             DisableCrashDumps();
 #endif
+            // The service manager of Windows talks to the process that it started, so there can be no launcher in between. The
+            // account of the service keeps other programs out instead; see ProtectServiceProcess.
+            if (WindowsServiceHost.IsStartedBy(arguments))
+            {
+                return null;
+            }
+
             if (!LaunchedProcess.TryJoin())
             {
                 return WindowsLauncher.Run(startsPrograms);
@@ -37,6 +45,39 @@ internal static class WindowsStartup
                     : $"tdkd-broker: {exception.Message}");
             return ExitCodes.UnsafeEnvironment;
         }
+    }
+
+    /// <summary>
+    /// What the process of the service can still do for itself. Its account already keeps every user out who is no
+    /// administrator. This adds an obstacle for administrators, who then have to ask Windows for the right to debug others.
+    /// </summary>
+    /// <remarks>
+    /// The environment stays as it is. Only an administrator can set the variables that a service gets, and whoever is one can
+    /// replace the program as well.
+    /// </remarks>
+    /// <exception cref="UnsafeEnvironmentException">A protection did not take effect.</exception>
+    public static void ProtectServiceProcess()
+    {
+#if !SECURITY_CONTROL
+        const int extensionPointPolicy = 6; // ProcessExtensionPointDisablePolicy
+        const uint noExtensionPoints = 1;
+        try
+        {
+            AccessList.Apply(SystemCalls.GetCurrentProcess(), AccessList.ForProcess);
+            SystemCalls.Require(SystemCalls.SetProcessMitigationPolicy(
+                WindowsProcessState.ImageLoadPolicy, WindowsProcessState.LocalAndSystemFirst, sizeof(uint)));
+            SystemCalls.Require(SystemCalls.SetProcessMitigationPolicy(extensionPointPolicy, noExtensionPoints, sizeof(uint)));
+            if (WindowsProcessState.Read() is not { IsClosed: true, PrefersSystemLibraries: true })
+            {
+                throw new UnsafeEnvironmentException("The process of the service is not protected, so it will not hold keys.");
+            }
+        }
+        catch (Win32Exception exception)
+        {
+            throw new UnsafeEnvironmentException(
+                $"The process of the service could not be protected, so it will not hold keys: {exception.Message}");
+        }
+#endif
     }
 
 #if !SECURITY_CONTROL

@@ -49,7 +49,8 @@ internal sealed class Forwarder(
     IAuditLog audit,
     ForwardLimits limits,
     TimeProvider clock,
-    string version)
+    string version,
+    DaemonPolicy policy)
 {
     private const string ClientGoneError = "client_gone";
 
@@ -207,16 +208,24 @@ internal sealed class Forwarder(
     private static ForwardOutcome Refused(string error) => new() { Error = error };
 
     /// <summary>
-    /// A new Windows does not have every public authority yet. It downloads one when a program checks a certificate in the
-    /// usual way. The broker does not do that itself, because it would be a connection that nobody asked for, made by the
-    /// process that holds the keys. It reads the authorities when it starts.
+    /// A new Windows does not have every public authority yet. It downloads one when a program first needs it, and the attempt
+    /// that failed here is such a need. The broker reads the authorities only when it starts, so it finds this one after the
+    /// next start. A request in PowerShell makes Windows download it as well.
     /// </summary>
-    private static string? AdviceOnAuthority(UnlockedBinding binding) =>
-        OperatingSystem.IsWindows() && binding.CaCertificatePem is null
-            ? "Windows may not have downloaded the certificate authority of this server yet. The user can run "
-                + $"'Invoke-WebRequest -UseBasicParsing {binding.Origin}' in PowerShell, whatever it answers, and then "
-                + "'tdkd-broker unlock' again"
-            : null;
+    private string? AdviceOnAuthority(UnlockedBinding binding)
+    {
+        if (!OperatingSystem.IsWindows() || binding.CaCertificatePem is not null)
+        {
+            return null;
+        }
+
+        var restart = policy.Protection == ProtectionLevel.L2
+            ? $"An administrator can run 'Restart-Service {BrokerAddress.WindowsServiceName}'"
+            : "The user can run 'tdkd-broker unlock' again";
+        return "Windows downloads a certificate authority when it is first needed, and the broker knows only those that were there "
+            + $"when it started. {restart}. If that does not help, 'Invoke-WebRequest -UseBasicParsing {binding.Origin}' in "
+            + "PowerShell downloads it too, whatever it answers, and the broker has to be started again after it";
+    }
 
     /// <summary>
     /// True when the search for the key can see everything the answer says. It cannot in a compressed body, and neither in

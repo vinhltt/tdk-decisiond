@@ -48,7 +48,7 @@ curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/ins
 
 ## Install for the broker service
 
-The [broker service](provision-l2.md) on Linux needs the programs in a folder that only the administrator can change. Install them into `/usr/local/bin`:
+The [broker service](provision-l2.md) needs the programs in a folder that only an administrator can change. On Linux, install them into `/usr/local/bin`:
 
 ```sh
 curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | sudo sh -s -- --system
@@ -56,8 +56,7 @@ curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/ins
 
 The script refuses a folder that another account could change, because whoever can replace the broker can take its keys. [What the install script checks](#what-the-install-script-checks) says which folders count.
 
-<!-- pending: windows -->
-On Windows, `-System` installs into `%ProgramFiles%\tdkd`, where only administrators can change the programs. Run it in a PowerShell that you started with "Run as administrator". The service itself does not exist on Windows yet, so there is no reason to do this today.
+On Windows, `-System` installs into `C:\Program Files\tdkd`, where only administrators can change the programs. Run it in a PowerShell that you started with "Run as administrator":
 
 ```powershell
 & ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps1))) -System
@@ -120,7 +119,13 @@ The command checks the signature, the checksums and the version, replaces both p
 sudo tdkd-broker update
 ```
 
-The automatic restart of a real service by `update` has only been tested with a stand-in for the service so far. Check with `tdkd-broker service status` afterwards.
+On Linux, the automatic restart of a real service by `update` has only been tested with a stand-in for the service so far. Check with `tdkd-broker service status` afterwards.
+
+On Windows, only the programs in `C:\Program Files\tdkd` update the service. Run this in a PowerShell that you started with "Run as administrator". If you also have the programs in your own folder, update those afterwards, as yourself.
+
+```powershell
+& "C:\Program Files\tdkd\tdkd-broker.exe" update
+```
 
 To install a certain version, name it. Without a version, neither `update` nor the install script goes back to an older release, so naming it is how you go back on purpose (the install script accepts `--version` for the same reason):
 
@@ -162,6 +167,13 @@ Run the commands that fit your installation. The second step deletes your vault 
    ```sh
    sudo tdkd-broker service uninstall
    sudo rm /usr/local/bin/tdkd /usr/local/bin/tdkd-broker
+   ```
+
+   On Windows, in a PowerShell that you started with "Run as administrator":
+
+   ```powershell
+   & "C:\Program Files\tdkd\tdkd-broker.exe" service uninstall
+   Remove-Item -Recurse "C:\Program Files\tdkd"
    ```
 
 4. Delete the skill folders that `tdkd skill install` wrote: `.claude/skills/tdkd` or `.agents/skills/tdkd`, in a project or in your home folder.

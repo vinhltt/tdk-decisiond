@@ -120,6 +120,17 @@ internal static unsafe partial class WindowsCalls
     [LibraryImport("advapi32", SetLastError = true)]
     public static partial int OpenProcessToken(SafeProcessHandle process, uint access, out SafeAccessTokenHandle token);
 
+    [LibraryImport("advapi32", SetLastError = true)]
+    public static partial int GetTokenInformation(
+        SafeAccessTokenHandle token, int kind, byte* information, uint length, out uint needed);
+
+    [LibraryImport("advapi32", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int LookupPrivilegeNameW(string? machine, in long privilege, char* name, ref uint length);
+
+    /// <summary>Returns at once when no pipe has the name.</summary>
+    [LibraryImport("kernel32", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int WaitNamedPipeW(string path, uint milliseconds);
+
     [LibraryImport("kernel32", SetLastError = true)]
     public static partial nuint VirtualQueryEx(SafeProcessHandle process, nuint address, out MemoryRegion region, nuint length);
 
