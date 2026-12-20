@@ -51,6 +51,16 @@ internal static class ServiceStatusCommand
             output.WriteLine($"  {exposure.Remedy}");
         }
 
+        if (state.NotExamined is { } reason)
+        {
+            output.WriteLine($"It could not be examined whether other accounts can read what opens the vault: {reason}");
+            if (!service.IsAdministrator)
+            {
+                output.WriteLine("To find out:");
+                output.WriteLine($"  {ServicePlatform.AdministratorCommand("service status")}");
+            }
+        }
+
         if (state.Identity == IdentityProtection.None)
         {
             output.WriteLine("To store the first key:");
@@ -68,6 +78,7 @@ internal static class ServiceStatusCommand
     {
         IdentityProtection.Encrypted => "an identity that is encrypted with a key of this machine",
         IdentityProtection.FilePermissions when state.Exposure is not null => "an identity in a file that others can read",
+        IdentityProtection.FilePermissions when state.NotExamined is not null => "an identity in a file of the service",
         IdentityProtection.FilePermissions => "an identity in a file that only the service can read",
         _ => "nothing yet, because no key was stored",
     };

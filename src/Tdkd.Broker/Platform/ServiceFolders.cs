@@ -128,11 +128,31 @@ internal sealed class ServiceFolders(ServicePaths paths, uint administrator = Un
         }
     }
 
-    /// <summary>Says whether others can read what opens the vault. This takes no rights, so anybody can find it out.</summary>
+    /// <summary>
+    /// Adds to the state of the service whether others can read what opens the vault. An administrator may have closed the folders in
+    /// a way that this account cannot tell, and the rest of the state holds all the same.
+    /// </summary>
+    public ServiceState Examine(ServiceState state, uint? service)
+    {
+        try
+        {
+            return state with { Exposure = FindExposure(service) };
+        }
+        catch (IOException exception)
+        {
+            return state with { NotExamined = exception.Message };
+        }
+    }
+
+    /// <summary>
+    /// Says whether others can read what opens the vault. This takes no rights as long as the folders are as the installation made
+    /// them: one that is closed to everybody else tells enough.
+    /// </summary>
+    /// <exception cref="IOException">This account may not look, or something else is in the way.</exception>
     public IdentityExposure? FindExposure(uint? service)
     {
         var folder = paths.DataDirectory;
-        if (!Directory.Exists(folder))
+        if (UnixFile.FindEntry(folder) is null)
         {
             return null;
         }

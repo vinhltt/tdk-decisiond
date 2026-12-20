@@ -378,6 +378,29 @@ public sealed class ServiceCommandTests : IDisposable
         Assert.Contains("  sample-remedy", open.Output);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_status_says_when_it_cannot_tell_who_can_read_what_opens_the_vault(bool isAdministrator)
+    {
+        _world.Service.Installed();
+        _world.Service.IsAdministrator = isAdministrator;
+        _world.Service.State = _world.Service.State with
+        {
+            IsRunning = true, Identity = IdentityProtection.FilePermissions, NotExamined = "sample reason",
+        };
+
+        var shown = await _world.RunAsync(new UserAtTerminal(), "service", "status");
+
+        Assert.Equal(ExitCodes.Success, shown.ExitCode);
+        Assert.Matches(@"Running:\s+yes", shown.Output);
+        Assert.Contains("could not be examined", shown.Output);
+        Assert.Contains("sample reason", shown.Output);
+        Assert.DoesNotContain("only the service can read", shown.Output);
+        Assert.DoesNotContain("warning", shown.Output);
+        Assert.Equal(!isAdministrator, shown.Output.Contains(Administrator("service status"), StringComparison.Ordinal));
+    }
+
     /// <summary>With sudo in front where there is one.</summary>
     private static string Administrator(string command) => ServicePlatform.AdministratorCommand(command);
 

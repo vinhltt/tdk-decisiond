@@ -170,8 +170,8 @@ internal abstract class UnixServiceManager(ServicePaths paths) : IServiceManager
     protected IReadOnlyList<string> AllowedNames() =>
         [.. ReadAllowedUsers().Select(account => FindByAccount(account)?.Name ?? account)];
 
-    /// <inheritdoc cref="ServiceFolders.FindExposure"/>
-    protected IdentityExposure? FindExposure() => _folders.FindExposure(FindServiceAccount()?.UserId);
+    /// <inheritdoc cref="ServiceFolders.Examine"/>
+    protected ServiceState Examine(ServiceState state) => _folders.Examine(state, FindServiceAccount()?.UserId);
 
     protected static CommandException IdentityIsMissing() => new(
         $"The identity that opens the vault of the service is missing. {StartOver}", ExitCodes.InternalError);
