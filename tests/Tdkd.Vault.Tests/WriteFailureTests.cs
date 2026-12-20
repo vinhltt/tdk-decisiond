@@ -164,6 +164,18 @@ public sealed class WriteFailureTests : IDisposable
         Store.Open(OtherPassphrase).Dispose();
     }
 
+    /// <summary>What is wrong with the disk is the first failure, not that cleaning up after it failed as well.</summary>
+    [Fact]
+    public void A_setup_that_cannot_clean_up_still_reports_why_it_failed()
+    {
+        var failing = new VaultStore(new BlockedFiles(_sandbox.DataDirectory, _sandbox.StateDirectory), LowWorkFactor);
+
+        var failure = Assert.ThrowsAny<Exception>(() => failing.Create(Passphrase, withRecovery: true));
+
+        Assert.Equal(FailingFiles.Reason, failure.Message);
+        Assert.False(File.Exists(_sandbox.Files.IdentityFile));
+    }
+
     [Fact]
     public void A_rollback_is_accepted_although_the_system_does_not_confirm_it()
     {
@@ -179,6 +191,21 @@ public sealed class WriteFailureTests : IDisposable
 
         using var reopened = Store.Open(Passphrase);
         Assert.False(reopened.CheckRollback().IsRollback);
+    }
+
+    /// <summary>The vault cannot be written, and what is in its place cannot be deleted.</summary>
+    private sealed class BlockedFiles(string dataDirectory, string stateDirectory) : VaultFiles(dataDirectory, stateDirectory)
+    {
+        public override void Replace(string path, ReadOnlySpan<byte> content)
+        {
+            if (path == VaultFile)
+            {
+                Directory.CreateDirectory(path);
+                throw new IOException(FailingFiles.Reason);
+            }
+
+            base.Replace(path, content);
+        }
     }
 
     private VaultStore FailingStore(int failingWrite, bool isReplaced) => new(
