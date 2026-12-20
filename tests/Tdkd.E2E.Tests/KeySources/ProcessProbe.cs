@@ -75,18 +75,10 @@ internal static class ProcessProbe
     }
 
     /// <summary>
-    /// Counts the copies of a secret in everything the process can write to, as bytes and as the text of the runtime.
+    /// Counts the copies of a secret on Linux. Tests use <see cref="MemoryCounter"/>, which does it on every system.
     /// </summary>
-    public static async Task<(int Bytes, int Text)> CountInMemoryAsync(int process, SentinelKey secret)
+    public static (int Bytes, int Text) CountInMemory(int process, SentinelKey secret)
     {
-        if (OperatingSystem.IsMacOS())
-        {
-            using var reader = await MemoryReader.CreateAsync();
-            var found = await reader.SearchAsync(process, secret);
-            Assert.True(found.Refusal is null, $"The system refuses to show the memory: {found.Refusal}");
-            return (found.Bytes, found.Text);
-        }
-
         var bytes = secret.Bytes;
         var text = Encoding.Unicode.GetBytes(secret.Value);
         var counts = (Bytes: 0, Text: 0);
@@ -109,14 +101,17 @@ internal static class ProcessProbe
         return counts;
     }
 
-    /// <summary>True when the process has ended, also when its parent has not collected it yet.</summary>
+    /// <summary>False when the process has ended, also when its parent has not collected it yet.</summary>
+    public static bool IsRunning(int process) => OperatingSystem.IsMacOS()
+        ? MacProcesses.IsRunning(process)
+        : StatusFields(process) is { } fields && fields[0] != "Z";
+
+    /// <summary>Waits for the end of the process, and returns false when it goes on.</summary>
     public static async Task<bool> HasEndedAsync(int process)
     {
         for (var attempt = 0; attempt < 500; attempt++)
         {
-            if (OperatingSystem.IsMacOS()
-                ? !MacProcesses.IsRunning(process)
-                : StatusFields(process) is not { } fields || fields[0] == "Z")
+            if (!IsRunning(process))
             {
                 return true;
             }
