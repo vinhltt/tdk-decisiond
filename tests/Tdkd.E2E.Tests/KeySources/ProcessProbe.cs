@@ -82,7 +82,9 @@ internal static class ProcessProbe
         if (OperatingSystem.IsMacOS())
         {
             using var reader = await MemoryReader.CreateAsync();
-            return await reader.CountAsync(process, secret) ?? throw new UnauthorizedAccessException("The system refuses to show the memory");
+            var found = await reader.SearchAsync(process, secret);
+            Assert.True(found.Refusal is null, $"The system refuses to show the memory: {found.Refusal}");
+            return (found.Bytes, found.Text);
         }
 
         var bytes = secret.Bytes;
