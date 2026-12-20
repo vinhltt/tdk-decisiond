@@ -1,0 +1,54 @@
+name: trial
+
+# Temporary: only the tests of the parts that change on this branch, on the systems that cannot be tested locally.
+on:
+  push:
+    branches: [fix/upstream-and-budget]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: win-x64, runner: windows-2025 }
+          - { platform: osx-arm64, runner: macos-26 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Build
+        run: |
+          dotnet restore tdk-decisiond.slnx --locked-mode
+          dotnet build tdk-decisiond.slnx --no-restore -warnaserror
+      - name: Unit tests
+        run: |
+          left_out="FullyQualifiedName!~TokenLimitTests.A_lock_ends"
+          for project in Tdkd.Contracts.Tests Tdkd.Client.Tests Tdkd.Broker.Tests; do
+            dotnet test "tests/$project" --no-build --logger 'console;verbosity=normal' \
+              --filter "(FullyQualifiedName~.Upstream.|FullyQualifiedName~.Providers.|FullyQualifiedName~.Daemon.|FullyQualifiedName~.Commands.)&$left_out" \
+              --blame-hang-timeout 5m --blame-hang-dump-type none
+          done
+      - name: End-to-end tests
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: |
+          eng/ci/publish.sh "${{ matrix.platform }}"
+          TDKD_BIN_DIR="artifacts/${{ matrix.platform }}" dotnet test tests/Tdkd.E2E.Tests --logger 'console;verbosity=normal' \
+            --filter "FullyQualifiedName~.Routes.|FullyQualifiedName~.Budget.|FullyQualifiedName~.CustomEndpoint." \
+            --blame-hang-timeout 5m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true
