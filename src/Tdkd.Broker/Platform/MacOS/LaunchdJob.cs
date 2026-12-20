@@ -29,17 +29,15 @@ internal static class LaunchdJob
     /// </param>
     public static string Render(string program, ServicePaths paths, bool hasVault)
     {
-        // launchd starts a job again after any failure and never gives up. A service that was told to stop ends without one.
+        // However the process ends, launchd starts the next one, and it never gives up. To stop the service, an administrator
+        // takes the job away from launchd.
         var start = hasVault
             ? $"""
 
                   {StartSetting}
                   <true/>
                   <key>KeepAlive</key>
-                  <dict>
-                    <key>SuccessfulExit</key>
-                    <false/>
-                  </dict>
+                  <true/>
                 """
             : "";
         return $"""

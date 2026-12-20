@@ -32,13 +32,11 @@ public class LaunchdJobTests
     }
 
     [Fact]
-    public void It_starts_with_the_system_and_again_after_a_failure_once_there_is_a_vault()
+    public void It_starts_with_the_system_and_again_after_every_end_once_there_is_a_vault()
     {
         var job = Read(hasVault: true);
 
-        Assert.Equal("true", job["RunAtLoad"].Name.LocalName);
-        Assert.Equal(["key", "false"], job["KeepAlive"].Elements().Select(element => element.Name.LocalName));
-        Assert.Equal("SuccessfulExit", job["KeepAlive"].Elements().First().Value);
+        Assert.Equal(("true", "true"), (job["RunAtLoad"].Name.LocalName, job["KeepAlive"].Name.LocalName));
     }
 
     [Fact]

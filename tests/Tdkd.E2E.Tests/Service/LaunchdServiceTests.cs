@@ -90,7 +90,7 @@ public class LaunchdServiceTests
     }
 
     [Fact]
-    public async Task The_agent_cannot_handle_the_job_of_the_service()
+    public async Task The_agent_cannot_stop_or_change_the_job_of_the_service()
     {
         await using var upstream = await SystemOne.StartAsync();
         var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
@@ -99,10 +99,10 @@ public class LaunchdServiceTests
 
         string[][] attempts =
         [
-            ["launchctl", "kickstart", "-k", "system/tdkd-broker"],
             ["launchctl", "kill", "SIGTERM", "system/tdkd-broker"],
             ["launchctl", "disable", "system/tdkd-broker"],
-            ["launchctl", "unload", Host.ServiceFile],
+            ["launchctl", "unload", "-w", Host.ServiceFile],
+            ["launchctl", "debug", "system/tdkd-broker", "--program", "/usr/bin/false"],
         ];
         foreach (var attempt in attempts)
         {
@@ -118,6 +118,39 @@ public class LaunchdServiceTests
         // Nothing of it waits for the next start of the job either.
         Assert.True(await Host.RestartAsync(machine));
         Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
+    }
+
+    /// <summary>
+    /// The limit of the service on macOS, written down as a test: launchd lets every user start a job of the system again, and
+    /// also hold it before its first step. That interrupts the service, but it gives nothing away and no budget back.
+    /// </summary>
+    [Fact]
+    public async Task The_agent_can_interrupt_the_service_but_gains_nothing_by_it()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
+        await using var cleanup = machine;
+        await machine.RequireBrokerAsync(
+        [
+            "budget", "set", "--profile", ServiceMachine.Profile, "--provider", ServiceMachine.Endpoint, "--requests-per-day", "2",
+            "--service",
+        ]);
+        Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
+        var process = await machine.ProcessIdAsync();
+
+        var restarted = await machine.RunAsAgentAsync("launchctl", "kickstart", "-k", "system/tdkd-broker");
+        await machine.WaitUntilAsync(
+            async () => await machine.ProcessIdAsync() is not 0 and var next && next != process, "The start after the interruption");
+        Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
+        var held = await machine.RunAsAgentAsync("launchctl", "kickstart", "-k", "-s", "system/tdkd-broker");
+        var withoutService = await machine.AskAsync();
+        await machine.RequireBrokerAsync(["service", "install"]);
+
+        Assert.True(
+            (restarted.ExitCode, held.ExitCode, withoutService.ExitCode) == (0, 0, ExitCodes.BrokerLocked),
+            "launchd keeps the agent from this now. Correct what the documentation says about it");
+        Assert.Equal(ExitCodes.BudgetExhausted, (await machine.AskAsync()).ExitCode);
+        Assert.Equal(2, upstream.Requests.Count);
     }
 
     /// <summary>With the commands of the documentation first, and then with the one that the status names.</summary>
