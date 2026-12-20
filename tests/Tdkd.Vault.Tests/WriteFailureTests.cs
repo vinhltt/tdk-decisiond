@@ -36,10 +36,16 @@ public sealed class WriteFailureTests : IDisposable
 
             Assert.Equal(isChanged ? VaultError.ChangedWithFailure : VaultError.NotChanged, failure.Error);
             Assert.StartsWith(
-                isChanged
-                    ? "The new passphrase is in force, so keep it."
-                    : "The passphrase was not changed, so the old one is still in force.",
+                (isChanged, failingWrite) switch
+                {
+                    (false, _) => "The passphrase was not changed, so the old one is still in force.",
+
+                    // The old identity.age may come back, and the old passphrase opens the vault then.
+                    (true, 2) => "The new passphrase is in force, but the disk did not confirm that it is stored.",
+                    (true, _) => "The new passphrase is in force, so keep it.",
+                },
                 failure.Message);
+            Assert.Equal(isChanged && failingWrite == 2, failure.Message.Contains("so keep both"));
             Assert.Contains(FailingFiles.Reason, failure.Message);
             Assert.NotEqual(isChanged, failure.Message.Contains("run the command again"));
             Assert.Equal(mayOldStillCount, failure.Message.Contains("change the passphrase once more"));
@@ -87,11 +93,17 @@ public sealed class WriteFailureTests : IDisposable
             var failure = Assert.Throws<VaultException>(() => session.ChangePassphrase(OtherPassphrase));
 
             Assert.StartsWith(
-                isChanged ? "The new passphrase is in force, so keep it." : "The vault has no new passphrase yet.",
+                (isChanged, failingWrite) switch
+                {
+                    (false, _) => "The vault has no new passphrase yet.",
+                    (true, 2) => "The new passphrase is in force, but the disk did not confirm that it is stored.",
+                    (true, _) => "The new passphrase is in force, so keep it.",
+                },
                 failure.Message);
 
             // The first write already shuts the old identity out, because nobody here knows it.
-            Assert.DoesNotContain("once more", failure.Message);
+            Assert.DoesNotContain("the old one", failure.Message.Replace("The old one does not open the vault any more.", ""));
+            Assert.Equal(isChanged && failingWrite == 2, failure.Message.Contains("so keep the recovery key"));
         }
 
         Store.OpenWithRecovery(recoveryKey).Dispose();
@@ -99,6 +111,31 @@ public sealed class WriteFailureTests : IDisposable
         {
             Store.Open(OtherPassphrase).Dispose();
         }
+    }
+
+    /// <summary>
+    /// The vault is already closed to the old identity, and the new one was never stored. A user who tries the old passphrase
+    /// has to hear that the recovery key still opens the vault, and not that only a backup helps.
+    /// </summary>
+    [Fact]
+    public void Who_tries_the_old_passphrase_after_an_interrupted_recovery_is_sent_back_to_it()
+    {
+        var recoveryKey = _sandbox.CreateVault();
+        using (var session = FailingStore(2, isReplaced: false).OpenWithRecovery(recoveryKey))
+        {
+            Assert.Throws<VaultException>(() => session.ChangePassphrase(OtherPassphrase));
+        }
+
+        var failure = VaultAssert.Fails(VaultError.Corrupted, () => Store.Open(Passphrase));
+
+        Assert.Contains("If 'tdkd-broker recover' was interrupted, run it again", failure.Message);
+        using (var session = Store.OpenWithRecovery(recoveryKey))
+        {
+            session.ChangePassphrase(OtherPassphrase);
+        }
+
+        using var recovered = Store.Open(OtherPassphrase);
+        Assert.Equal(["sample-dev"], NamesOf(recovered));
     }
 
     /// <summary>The writes are the vault and the generation.</summary>

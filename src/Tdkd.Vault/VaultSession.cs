@@ -151,8 +151,9 @@ internal sealed class VaultSession : IVaultSession
                 _identity = newIdentity.Copy();
                 if (unconfirmed is not null)
                 {
-                    // A power loss may bring the old identity.age back, and it has to open the vault then.
-                    throw unconfirmed;
+                    // A power loss may bring the old identity.age back, and it has to open the vault then. So the old identity
+                    // is not shut out, and the user has to know that either passphrase may be the right one.
+                    throw UnconfirmedChange(unconfirmed, _kind == UnlockKind.Recovery);
                 }
 
                 WriteVault(_payload, generation, newIdentity.Recipient());
@@ -294,6 +295,19 @@ internal sealed class VaultSession : IVaultSession
             ? "The vault has no new passphrase yet. The recovery key still opens it."
             : "The passphrase was not changed, so the old one is still in force.")
         + $" {ReasonOf(exception)}. {CheckDisk}, then run the command again",
+        exception);
+
+    /// <param name="isRecovery">The old passphrase opens nothing then, whatever happens.</param>
+    private static VaultException UnconfirmedChange(UnconfirmedWriteException exception, bool isRecovery) => new(
+        VaultError.ChangedWithFailure,
+        "The new passphrase is in force, but the disk did not confirm that it is stored. "
+        + (isRecovery
+            ? "After a power loss it may not open the vault, so keep the recovery key. "
+            : "After a power loss the old one may open the vault instead, so keep both. ")
+        + $"{ReasonOf(exception)}. {CheckDisk}, then "
+        + (isRecovery
+            ? "set a passphrase once more with 'tdkd-broker recover'"
+            : "change the passphrase once more. When that succeeds, only the newest one counts"),
         exception);
 
     private static VaultException FailureAfterChange(Exception exception, bool isOldShutOut) => new(
