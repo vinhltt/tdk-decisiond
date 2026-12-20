@@ -93,5 +93,12 @@ if [ "$("${as_standard_user[@]}" /usr/bin/id -un)" != "$TDKD_STANDARD_USER" ]; t
   echo "security-macos.sh: the tests would not run as $TDKD_STANDARD_USER" >&2
   exit 1
 fi
+
+# The compiler and the debugger start through xcrun, which looks them up once for every user. For this new user that takes up to
+# half a minute, or minutes while other tests keep the machine busy, and no test waits that long. Afterwards a call takes a
+# fraction of a second.
+echo 'int main(void) { return 0; }' | "${as_standard_user[@]}" "${settings[@]}" /usr/bin/cc -x c -fsyntax-only -
+"${as_standard_user[@]}" "${settings[@]}" /usr/bin/xcrun lldb --version
+
 run_tests standard-user "$elsewhere&Category!=NeedsAdministrator" "${as_standard_user[@]}"
 run_tests administrator "$elsewhere&Category=NeedsAdministrator" env

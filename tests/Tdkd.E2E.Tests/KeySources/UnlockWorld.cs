@@ -25,6 +25,9 @@ internal sealed class UnlockWorld : IAsyncDisposable
     private const string ControlFolderVariable = "TDKD_CONTROL_BIN_DIR";
     private const string UpstreamPath = "/v1/systemone";
 
+    /// <summary>For an unlock that gets its passphrase at once.</summary>
+    private static readonly TimeSpan UnlockLimit = TimeSpan.FromSeconds(40);
+
     private readonly string _broker;
     private readonly string _passphraseFile;
     private readonly UserEnvironment _user;
@@ -108,17 +111,39 @@ internal sealed class UnlockWorld : IAsyncDisposable
 
     /// <summary>Runs unlock in a terminal and types the passphrase. Returns when the shell would get its prompt back.</summary>
     public Task<PtyResult> UnlockAsync(IReadOnlyDictionary<string, string?> variables, params string[] options) =>
-        RunAsync([_broker, .. UnlockArguments(options)], variables, PtyStep.TypeFile(Prompt, _passphraseFile));
+        RunAsync([_broker, .. UnlockArguments(options)], variables, UnlockLimit, PtyStep.TypeFile(Prompt, _passphraseFile));
 
     /// <summary>The same through a shell, where <c>"$@"</c> stands for the unlock command.</summary>
     public Task<PtyResult> UnlockFromShellAsync(
         string script, IReadOnlyDictionary<string, string?> variables, params string[] options) =>
         RunAsync(
-            ["/bin/sh", "-c", script, "sh", _broker, .. UnlockArguments(options)], variables, PtyStep.TypeFile(Prompt, _passphraseFile));
+            ["/bin/sh", "-c", script, "sh", _broker, .. UnlockArguments(options)],
+            variables,
+            UnlockLimit,
+            PtyStep.TypeFile(Prompt, _passphraseFile));
 
-    /// <summary>Runs unlock and leaves it waiting for the passphrase until something ends it.</summary>
-    public Task<PtyResult> StartUnlockAsync(IReadOnlyDictionary<string, string?> variables, params string[] options) =>
-        RunAsync([_broker, .. UnlockArguments(options)], variables);
+    /// <summary>
+    /// Runs unlock until it asks for the passphrase, and leaves it waiting there for the test to end it. To search the memory of
+    /// two processes in the meantime took up to a minute on a very busy machine, so the limit is far above that.
+    /// </summary>
+    /// <returns>What completes when something has ended unlock.</returns>
+    public async Task<Task<PtyResult>> StartUnlockAsync(IReadOnlyDictionary<string, string?> variables, params string[] options)
+    {
+        var asked = new TaskCompletionSource();
+        var typeNothing = PtyStep.TypeFromScreen(Prompt, _ =>
+        {
+            asked.SetResult();
+            return "";
+        });
+        var unlocking = RunAsync([_broker, .. UnlockArguments(options)], variables, TimeSpan.FromMinutes(5), typeNothing);
+        if (await Task.WhenAny(asked.Task, unlocking) == unlocking)
+        {
+            var ended = await unlocking;
+            Assert.Fail($"Unlock ended with {ended.ExitCode} before it asked for the passphrase: {ended.StandardError}");
+        }
+
+        return unlocking;
+    }
 
     /// <summary>The launcher that the user started, and the process that asks for the passphrase and becomes the daemon.</summary>
     public async Task<(int Launcher, int Daemon)> FindUnlockingAsync()
@@ -209,12 +234,13 @@ internal sealed class UnlockWorld : IAsyncDisposable
 
     private string[] UnlockArguments(string[] options) => ["unlock", "--profile", Profile, .. options];
 
-    private Task<PtyResult> RunAsync(string[] command, IReadOnlyDictionary<string, string?> variables, params PtyStep[] steps) =>
+    private Task<PtyResult> RunAsync(
+        string[] command, IReadOnlyDictionary<string, string?> variables, TimeSpan limit, params PtyStep[] steps) =>
         PtyHarness.RunAsync(new PtyCommand(command[0], command[1..])
         {
             Environment = _environment.Concat(variables).ToDictionary(),
             Steps = steps,
             RedirectStandardStreams = true,
-            Timeout = TimeSpan.FromSeconds(40),
+            Timeout = limit,
         });
 }

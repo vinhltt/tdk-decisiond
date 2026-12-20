@@ -5,6 +5,13 @@ using Tdkd.TestSupport;
 
 namespace Tdkd.E2E.Tests.MacOS;
 
+/// <summary>The copies of a secret in the memory that a process can write to, as bytes and as .NET text.</summary>
+/// <param name="Address">Where the first copy is; zero when there is none.</param>
+/// <param name="Refusal">
+/// Why the system did not show the memory, and whether the process was still there. Null when everything was searched.
+/// </param>
+internal sealed record MemorySearch(int Bytes, int Text, ulong Address, string? Refusal = null);
+
 /// <summary>
 /// A program that asks the system for the memory of another one. Its signature says that it is a debugger. Whoever writes a
 /// program can sign it that way, without a certificate and without rights.
@@ -137,30 +144,19 @@ internal sealed class MemoryReader : IDisposable
         await MacPrograms.SignAsync(program, "--entitlements", entitlements);
     }
 
-    /// <summary>Counts the copies of a secret in the memory that the process can write to, as bytes and as .NET text.</summary>
-    /// <returns>Null when the system refuses to show the memory.</returns>
-    public async Task<(int Bytes, int Text)?> CountAsync(int process, SentinelKey secret) =>
-        await SearchAsync(process, secret) is { } found ? (found.Bytes, found.Text) : null;
-
-    /// <summary>Returns the address of the first copy.</summary>
-    public async Task<ulong> FindAsync(int process, SentinelKey secret)
-    {
-        var found = await SearchAsync(process, secret);
-        Assert.True(found is { Address: > 0 }, "The secret is nowhere in the memory of the process");
-        return found!.Value.Address;
-    }
-
-    private async Task<(int Bytes, int Text, ulong Address)?> SearchAsync(int process, SentinelKey secret)
+    public async Task<MemorySearch> SearchAsync(int process, SentinelKey secret)
     {
         var result = await ProcessRunner.RunAsync(Program, [$"{process}", secret.WriteTo(_directory)]);
         if (result.ExitCode == Refused)
         {
-            return null;
+            // The system gives the same answer for a process that has ended as for one that it protects.
+            var state = MacProcesses.Field(process, "state") is { } shown ? $"is there in the state {shown}" : "has ended";
+            return new MemorySearch(0, 0, 0, $"{result.StandardError.Trim()}; the process {process} {state}");
         }
 
         Assert.True(result.ExitCode == 0, $"The reader ended with {result.ExitCode}: {result.StandardError}");
         var counts = result.StandardOutput.Split(' ');
-        return (
+        return new MemorySearch(
             int.Parse(counts[0], CultureInfo.InvariantCulture), int.Parse(counts[1], CultureInfo.InvariantCulture),
             ulong.Parse(counts[2], CultureInfo.InvariantCulture));
     }
