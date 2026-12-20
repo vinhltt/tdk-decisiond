@@ -46,6 +46,18 @@ public sealed class ProgramFilesTests : IDisposable
         AssertContents(("broker", "old"));
     }
 
+    /// <summary>Windows replaces a program in two steps, and the power can fail between them.</summary>
+    [Fact]
+    public void A_replacement_that_was_cut_off_is_completed_by_the_next_one()
+    {
+        var client = Prepare("client", null, "new");
+        File.WriteAllText(client.Target + (OperatingSystem.IsWindows() ? ".old-sample" : ".old"), "old");
+
+        ProgramFiles.Replace([client, Prepare("broker", "old", "new")]);
+
+        AssertContents(("broker", "new"), ("client", "new"));
+    }
+
     [Fact]
     public async Task A_program_can_be_replaced_again_while_the_first_one_still_runs()
     {

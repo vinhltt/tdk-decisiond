@@ -115,6 +115,40 @@ public sealed class UpdateFlowTests : IDisposable
             _terminal.Shown[^1].Contains("a broker of yours that hangs can look the same", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Root cannot reach it, or finds at its address a program that it does not trust. Only its user can unlock the next one.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Root_leaves_the_broker_of_the_user_alone_and_says_how_to_start_the_new_one(bool isAtAddress)
+    {
+        await using var world = new BrokerWorld();
+        using var other = isAtAddress ? world.Occupy(_ => "sample") : null;
+
+        var exitCode = await RunAsync(adjust: environment => environment with { User = world.User, IsRoot = true });
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        AssertInstalled(Own, "1.1.0");
+        Assert.Contains("If you unlocked a broker under your own account", _terminal.Shown[^1]);
+        Assert.Contains("run 'tdkd-broker lock' and then 'tdkd-broker unlock', without sudo", _terminal.Shown[^1]);
+        Assert.Equal(isAtAddress, world.IsAddressTaken);
+    }
+
+    [Fact]
+    public async Task Root_stops_a_broker_of_its_own()
+    {
+        await using var world = new BrokerWorld();
+        var broker = await world.UnlockAsync(world.Vault(world.ProfileFor("http://127.0.0.1:9")));
+
+        Assert.Equal(
+            ExitCodes.Success,
+            await RunAsync(adjust: environment => environment with { User = world.User, IsRoot = true }));
+
+        Assert.Equal(ExitCodes.Success, await broker.Run);
+        Assert.Contains("its keys are wiped. Run 'tdkd-broker unlock'", _terminal.Shown[^1]);
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
@@ -328,6 +362,61 @@ public sealed class UpdateFlowTests : IDisposable
         Assert.Equal(SampleRelease.Program("tdkd-broker", "1.1.0"), File.ReadAllBytes(Path.Combine(Service, "tdkd-broker")));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_copy_of_the_service_that_is_newer_stays_and_is_named(bool isReadOnly)
+    {
+        Directory.CreateDirectory(Service);
+        Install(Service, "2.0.0");
+        File.SetUnixFileMode(Service, isReadOnly ? ReadOnlyFolder : Executable);
+        _service = ServiceIn(new ServiceState { IsInstalled = true, IsRunning = true });
+
+        var exitCode = await RunAsync();
+
+        File.SetUnixFileMode(Service, Executable);
+        Assert.Equal(ExitCodes.Success, exitCode);
+        AssertInstalled(Own, "1.1.0");
+        AssertInstalled(Service, "2.0.0");
+        Assert.Contains($"{Service} keeps version 2.0.0, because the newest release is 1.1.0", _terminal.Screen);
+        Assert.Contains($"Installed version 1.1.0 in {Own}.", _terminal.Screen);
+
+        // Its program is the same as before, so there is nothing to restart it for.
+        Assert.Empty(_service.Actions);
+        Assert.DoesNotContain("broker service", _terminal.Screen);
+        Assert.DoesNotContain("sudo", _terminal.Screen);
+    }
+
+    [Fact]
+    public async Task A_copy_of_the_service_goes_back_to_a_version_that_is_named()
+    {
+        Directory.CreateDirectory(Service);
+        File.SetUnixFileMode(Service, Executable);
+        Install(Service, "2.0.0");
+
+        Assert.Equal(ExitCodes.Success, await RunAsync(new UpdateOptions("1.1.0", Force: false)));
+
+        AssertInstalled(Own, "1.1.0");
+        AssertInstalled(Service, "1.1.0");
+    }
+
+    /// <summary>For example after a version that was named was installed only halfway.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task One_newer_program_keeps_its_folder_as_it_is(bool force)
+    {
+        Write(Path.Combine(Own, "tdkd"), SampleRelease.Program("tdkd", "2.0.0"));
+
+        Assert.Equal(ExitCodes.Success, await RunAsync(new UpdateOptions(null, force)));
+
+        Assert.Equal(SampleRelease.Program("tdkd", "2.0.0"), File.ReadAllBytes(Path.Combine(Own, "tdkd")));
+        Assert.Equal(SampleRelease.Program("tdkd-broker", "1.0.0"), File.ReadAllBytes(Path.Combine(Own, "tdkd-broker")));
+        Assert.Contains($"{Own} keeps version 2.0.0", _terminal.Screen);
+        Assert.Equal("Nothing was changed.", _terminal.Shown[^1]);
+        Assert.Equal(["latest"], _source.Asked);
+    }
+
     [Fact]
     public async Task When_the_copy_of_the_service_cannot_be_changed_nothing_is()
     {
@@ -425,6 +514,7 @@ public sealed class UpdateFlowTests : IDisposable
         Platform = SampleRelease.Platform,
         ServiceFolder = Service,
         FindService = () => _service,
+        IsRoot = false,
     };
 
     private async Task AssertNotVerifiedAsync(Func<UpdateEnvironment, UpdateEnvironment>? adjust = null)
