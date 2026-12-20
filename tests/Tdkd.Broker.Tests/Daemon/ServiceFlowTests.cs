@@ -52,7 +52,7 @@ public sealed class ServiceFlowTests : IAsyncDisposable
 
         var refused = await service.LockAsync();
 
-        Assert.Equal((403, BrokerErrorCodes.LockNotAllowed), (refused.Status, refused.Error));
+        Assert.Equal((403, BrokerErrorCodes.LockNotAllowed), (refused!.Status, refused.Error));
         Assert.False(service.Run.IsCompleted);
         Assert.Equal(200, (await service.ForwardAsync()).Status);
     }

@@ -207,6 +207,40 @@ internal sealed class BrokerWorld : IAsyncDisposable
         return RecordingListener.Start(Address, answer);
     }
 
+    /// <summary>
+    /// Puts something at the address that reports its status like a broker and is gone as soon as it is asked to lock. It closes
+    /// the connection without an answer, as a broker does whose process ends at that moment.
+    /// </summary>
+    /// <param name="leavesSocket">Whether the file of its Unix socket stays, as it does when the process is killed.</param>
+    public RecordingListener OccupyUntilLock(bool leavesSocket = false)
+    {
+        RecordingListener? listener = null;
+        return listener = Occupy(request =>
+        {
+            if (request.StartsWith("GET ", StringComparison.Ordinal))
+            {
+                return RecordingListener.Response(
+                    "200 OK", """{"version":"1.2.3","protection":"L1","profiles":[]}""",
+                    $"{BrokerProtocol.VersionHeader}: {BrokerProtocol.Version}");
+            }
+
+            // Closing the socket in an orderly way removes its file. The caller is still connected meanwhile and notices nothing.
+            var aside = Address + "2";
+            if (leavesSocket)
+            {
+                File.Move(Address, aside);
+            }
+
+            listener!.Dispose();
+            if (leavesSocket)
+            {
+                File.Move(aside, Address);
+            }
+
+            throw new IOException("Gone");
+        });
+    }
+
     public string AuditFile => System.IO.Path.Combine(TdkdPaths.For(User).StateDirectory, FileAuditLog.FileName);
 
     public string AuditText => File.Exists(AuditFile) ? SharedFile.ReadAllText(AuditFile) : "";
@@ -340,7 +374,21 @@ internal sealed class RunningTestBroker(BrokerDaemon daemon, Task<int> run, Scri
         return JsonSerializer.Deserialize(answer.Body, ContractsJsonContext.Default.BrokerStatus)!;
     }
 
-    public Task<BrokerAnswer> LockAsync() => SendAsync(new HttpRequestMessage(HttpMethod.Post, BrokerProtocol.LockPath));
+    /// <returns>
+    /// Null when the broker ended before its answer was read, because a pipe of Windows drops the answer then. Elsewhere the
+    /// answer always arrives.
+    /// </returns>
+    public async Task<BrokerAnswer?> LockAsync()
+    {
+        try
+        {
+            return await SendAsync(new HttpRequestMessage(HttpMethod.Post, BrokerProtocol.LockPath));
+        }
+        catch (HttpRequestException) when (OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+    }
 
     /// <param name="version">Protocol version to claim; null sends none.</param>
     public async Task<BrokerAnswer> SendAsync(HttpRequestMessage request, string? version = BrokerProtocol.Version)

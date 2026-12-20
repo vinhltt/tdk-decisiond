@@ -99,7 +99,7 @@ public sealed class EndOfKeyUseTests
             await Task.Delay(10, Token);
         }
 
-        Assert.Equal(204, (await broker.LockAsync()).Status);
+        Assert.True(await broker.LockAsync() is null or { Status: 204 });
 
         Assert.Equal(ExitCodes.Success, await broker.Run.WaitAsync(BrokerDaemon.DrainTime / 2, Token));
         await Assert.ThrowsAnyAsync<HttpRequestException>(() => forward);

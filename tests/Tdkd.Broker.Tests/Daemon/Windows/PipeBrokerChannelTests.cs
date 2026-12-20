@@ -161,6 +161,50 @@ public sealed class PipeBrokerChannelTests : IAsyncDisposable
         }
     }
 
+    [Fact]
+    public async Task The_owner_of_a_closed_connection_is_not_known()
+    {
+        await using var listener = CreateOwnPipe();
+        await using var connection = BrokerPipe.TryOpen(_world.Address, out _);
+        listener.WaitForConnection();
+        Assert.Equal(BrokerPipe.OwnAccount, BrokerPipe.OwnerOf(connection!));
+
+        listener.Disconnect();
+
+        Assert.Throws<IOException>(() => BrokerPipe.OwnerOf(connection!));
+    }
+
+    /// <summary>
+    /// A broker that is stopping does this to whoever asks whether it has stopped. It is neither a failure nor another program.
+    /// </summary>
+    [Fact]
+    public async Task A_connection_that_the_listener_closes_at_once_is_made_again()
+    {
+        const int rounds = 200;
+        var listener = CreateOwnPipe();
+        var closing = Task.Run(() =>
+        {
+            for (var round = 0; round < rounds; round++)
+            {
+                listener.WaitForConnection();
+                listener.Disconnect();
+            }
+
+            listener.Dispose();
+        }, Cancellation);
+
+        var channel = BrokerChannel.ForUser(_world.User);
+        while (await channel.ConnectAsync(Cancellation) is { } connection)
+        {
+            await using (connection)
+            {
+                Assert.Equal(-1, connection.ReadByte());
+            }
+        }
+
+        await closing;
+    }
+
     /// <summary>Between the question who listens and the moment the broker starts, somebody else can be faster.</summary>
     [Fact]
     public void A_name_that_was_taken_in_the_last_moment_is_explained()
@@ -227,6 +271,15 @@ public sealed class PipeBrokerChannelTests : IAsyncDisposable
 
             Assert.False(_world.IsAddressTaken, $"Something still has the name after round {round}");
         }
+    }
+
+    private NamedPipeServerStream CreateOwnPipe()
+    {
+        var security = new PipeSecurity();
+        security.SetOwner(BrokerPipe.OwnAccount);
+        security.AddAccessRule(new PipeAccessRule(BrokerPipe.OwnAccount, PipeAccessRights.FullControl, AccessControlType.Allow));
+        return NamedPipeServerStreamAcl.Create(
+            _world.Address, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.None, 0, 0, security);
     }
 
     private Task<RunningTestBroker> UnlockAsync() => _world.UnlockAsync(

@@ -1,3 +1,4 @@
+using System.IO.Pipes;
 using System.Runtime.Versioning;
 using Tdkd.Contracts.Protocol;
 
@@ -16,33 +17,55 @@ internal sealed class PipeBrokerChannel(string pipeName) : IBrokerChannel
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (BrokerPipe.TryOpen(pipeName, out var error) is { } connection)
+            try
             {
-                if (BrokerPipe.OwnerOf(connection) == BrokerPipe.OwnAccount)
+                if (TryConnect(out var isFree) is { } connection)
                 {
                     return connection;
                 }
 
-                await connection.DisposeAsync();
-                throw new UntrustedListenerException();
-            }
-
-            switch (error)
-            {
-                case BrokerPipe.NotFound:
+                if (isFree)
+                {
                     return null;
-
-                case BrokerPipe.AccessDenied:
-                    // A broker of this user lets this user in.
-                    throw new UntrustedListenerException();
-
-                default:
-                    // Something has the name. A broker that is stopping keeps it until its last request has ended.
-                    await Task.Delay(BusyPause, cancellationToken);
-                    break;
+                }
             }
+            catch (IOException)
+            {
+                // A broker that is stopping closes a connection as soon as it is made. Nobody can tell whose pipe it was.
+            }
+
+            // Something has the name. A broker that is stopping keeps it until its last request has ended.
+            await Task.Delay(BusyPause, cancellationToken);
         }
     }
 
     public IBrokerListener Listen() => PipeListener.Claim(pipeName, [BrokerPipe.OwnAccount]);
+
+    /// <param name="isFree">Whether no program has the name.</param>
+    /// <returns>Null when no connection is possible at this moment.</returns>
+    /// <exception cref="IOException">The listener has closed the connection already.</exception>
+    private NamedPipeClientStream? TryConnect(out bool isFree)
+    {
+        var connection = BrokerPipe.TryOpen(pipeName, out var error);
+        isFree = error == BrokerPipe.NotFound;
+        if (connection is null)
+        {
+            // A broker of this user lets this user in.
+            return error == BrokerPipe.AccessDenied ? throw new UntrustedListenerException() : null;
+        }
+
+        var isTrusted = false;
+        try
+        {
+            isTrusted = BrokerPipe.OwnerOf(connection) == BrokerPipe.OwnAccount;
+            return isTrusted ? connection : throw new UntrustedListenerException();
+        }
+        finally
+        {
+            if (!isTrusted)
+            {
+                connection.Dispose();
+            }
+        }
+    }
 }

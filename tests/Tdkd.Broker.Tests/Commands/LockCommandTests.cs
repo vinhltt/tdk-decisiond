@@ -19,6 +19,7 @@ namespace Tdkd.Broker.Tests.Commands;
 public sealed class LockCommandTests : IAsyncDisposable
 {
     private const string HowToEnd = "To end it and wipe its keys, run: pkill -KILL -u \"$USER\" -x tdkd-broker";
+    private const string Doubt = $" On macOS, a broker of yours that hangs can look the same, and it still holds its keys. {HowToEnd}";
 
     private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(500);
 
@@ -47,6 +48,23 @@ public sealed class LockCommandTests : IAsyncDisposable
 
         File.Move(aside, _world.Address);
         await AssertNobodyAnswersAsync(withDoubt: OperatingSystem.IsMacOS());
+    }
+
+    /// <summary>It is no failure, but nobody knows whether the keys were wiped, so the user must not read that they were.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_broker_that_is_gone_without_an_answer_has_confirmed_nothing(bool leavesSocket)
+    {
+        using var broker = _world.OccupyUntilLock(leavesSocket);
+
+        var (exitCode, output, error) = await RunAsync();
+
+        Assert.Equal((ExitCodes.Success, ""), (exitCode, error));
+        Assert.Equal(
+            $"No broker answers at {_world.Address} any more, but it did not confirm that its keys are wiped."
+            + (leavesSocket && OperatingSystem.IsMacOS() ? Doubt : ""),
+            output);
     }
 
     [Fact]
@@ -118,8 +136,7 @@ public sealed class LockCommandTests : IAsyncDisposable
         var (exitCode, output, error) = await RunAsync();
 
         Assert.Equal((ExitCodes.Success, ""), (exitCode, error));
-        var doubt = withDoubt ? $" On macOS, a broker of yours that hangs can look the same, and it still holds its keys. {HowToEnd}" : "";
-        Assert.Equal($"No broker answers at {_world.Address}, so nothing was locked.{doubt}", output);
+        Assert.Equal($"No broker answers at {_world.Address}, so nothing was locked.{(withDoubt ? Doubt : "")}", output);
     }
 
     private async Task AssertFailsAsync(string reason)

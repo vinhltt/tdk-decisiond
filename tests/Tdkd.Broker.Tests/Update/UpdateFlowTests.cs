@@ -100,6 +100,22 @@ public sealed class UpdateFlowTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_broker_that_is_gone_without_an_answer_is_not_said_to_have_wiped_its_keys(bool leavesSocket)
+    {
+        await using var world = new BrokerWorld();
+        using var broker = world.OccupyUntilLock(leavesSocket);
+
+        Assert.Equal(ExitCodes.Success, await RunAsync(adjust: environment => environment with { User = world.User }));
+
+        Assert.Contains("it did not confirm that its keys are wiped. Run 'tdkd-broker unlock'", _terminal.Shown[^1]);
+        Assert.Equal(
+            leavesSocket && OperatingSystem.IsMacOS(),
+            _terminal.Shown[^1].Contains("a broker of yours that hangs can look the same", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
     public async Task An_administrator_gets_the_service_restarted_with_the_new_version(bool isRunning, bool hasFailed)
