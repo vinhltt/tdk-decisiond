@@ -236,7 +236,7 @@ internal sealed class CommandWorld : IDisposable
             Service = () => Service,
             Program = "/usr/local/bin/tdkd-broker",
         };
-        var exitCode = await Task.Run(() => BrokerCommandLine.Run(args, output, error, () => environment));
+        var exitCode = await OwnThread.RunAsync(() => BrokerCommandLine.Run(args, output, error, () => environment));
         var result = new CommandResult(exitCode, output.ToString(), error.ToString(), user);
 
         Assert.True(user.Surprise is null, $"{user.Surprise?.Message}\n{result.Everything}");
