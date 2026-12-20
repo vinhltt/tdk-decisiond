@@ -136,6 +136,36 @@ public class ServiceFolderTests
         Assert.DoesNotContain("could not be examined", ofRoot.Screen);
     }
 
+    /// <summary>Some systems have the folder of their programs somewhere else, and a link of root leads there.</summary>
+    [Fact]
+    public async Task A_link_to_the_programs_is_accepted_when_only_root_can_change_it()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        await using var machine = await ServiceMachine.StartAsync();
+        var elsewhere = $"{Host.Programs}-sample";
+        await machine.RequireRootAsync("mv", Host.Programs, elsewhere);
+        try
+        {
+            await machine.RequireRootAsync("ln", "-s", Path.GetFileName(elsewhere), Host.Programs);
+            await machine.RequireRootAsync("chown", "-h", machine.Agent, Host.Programs);
+            var refused = await machine.RunBrokerAsync(["service", "install", "--user", machine.Agent]);
+
+            Assert.True(refused.ExitCode == ExitCodes.UnsafeEnvironment, refused.Screen);
+            Assert.Contains($"can change {Host.Programs}", refused.Screen);
+            Assert.False(await machine.ExistsAsync(Host.ServiceFile));
+
+            await machine.RequireRootAsync("chown", "-h", "0", Host.Programs);
+            await machine.SetUpAsync(upstream.Origin);
+
+            Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
+            Assert.Contains($"{Host.Programs}/tdkd-broker", await machine.RequireRootAsync("cat", Host.ServiceFile));
+        }
+        finally
+        {
+            await machine.RequireRootAsync("sh", "-c", $"rm -f '{Host.Programs}' && mv '{elsewhere}' '{Host.Programs}'");
+        }
+    }
+
     /// <summary>A copy made with sudo belongs to root, so the service cannot open it until an installation hands it over.</summary>
     [Fact]
     public async Task A_vault_that_an_administrator_copied_back_serves_after_the_next_installation()

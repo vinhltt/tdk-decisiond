@@ -385,6 +385,20 @@ public sealed class UpdateFlowTests : IDisposable
         Assert.Equal(SampleRelease.Program("tdkd-broker", "1.1.0"), File.ReadAllBytes(Path.Combine(Service, "tdkd-broker")));
     }
 
+    /// <summary>Some systems have /usr/local somewhere else, and a program only learns its path without links.</summary>
+    [Fact]
+    public async Task A_folder_of_the_service_that_is_a_link_to_the_own_folder_is_updated_once()
+    {
+        Directory.CreateSymbolicLink(Service, Own);
+        _service = ServiceIn(new ServiceState { IsInstalled = true, IsRunning = true });
+
+        Assert.Equal(ExitCodes.Success, await RunAsync());
+
+        AssertInstalled(Own, "1.1.0");
+        Assert.Contains($"Installed version 1.1.0 in {Own}.", _terminal.Screen);
+        Assert.Equal(["restart"], _service.Actions);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
