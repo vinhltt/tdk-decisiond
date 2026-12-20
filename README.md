@@ -25,7 +25,7 @@ No release has been published yet, so the command below does not work until the 
 On Linux and macOS:
 
 ```sh
-curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | sh
+/usr/bin/curl -q -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | /bin/sh
 ```
 
 The script checks the signature and the checksums of the release before it installs anything into `~/.local/bin`. [Install and update](docs/install-and-update.md) covers Windows, older versions, checking a download by hand and removing the programs.
