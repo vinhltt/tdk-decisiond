@@ -175,6 +175,30 @@ public class RouteTableTests
         Assert.True(exception.Error == VaultError.Corrupted, what);
     }
 
+    [Theory]
+    [InlineData("http://localhost:8080", true, false)]
+    [InlineData("http://LOCALHOST:8080", true, false)]
+    [InlineData("http://localhost:8080", false, true)]
+    [InlineData("http://127.0.0.1:8080", true, true)]
+    [InlineData("http://[::1]:8080", true, true)]
+    [InlineData("https://localhost:8080", true, true)]
+    public void A_key_goes_over_http_only_to_an_address_written_as_a_number(string origin, bool hasKey, bool isAccepted)
+    {
+        var binding = Endpoint("sample-gw", origin, WireFormat.SystemOne);
+        binding.Key = hasKey ? binding.Key : null;
+
+        if (isAccepted)
+        {
+            Assert.Single(RouteTable.Freeze(Payload(binding), [Profile]).Bindings);
+            return;
+        }
+
+        var refused = Assert.Throws<VaultException>(() => RouteTable.Freeze(Payload(binding), [Profile]));
+        Assert.Equal(VaultError.Corrupted, refused.Error);
+        Assert.Contains("sample-gw of profile sample-dev", refused.Message);
+        Assert.Contains("http://127.0.0.1:8080 or http://[::1]:8080", refused.Message);
+    }
+
     [Fact]
     public void Unlocking_a_profile_the_vault_does_not_have_is_refused()
     {

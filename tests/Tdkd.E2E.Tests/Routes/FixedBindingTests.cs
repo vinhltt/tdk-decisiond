@@ -54,8 +54,10 @@ public class FixedBindingTests
         var replaced = SentinelKey.Create();
         var added = await user.RunVaultCommandAsync(
             ["key", "add", "--profile", BrokerSandbox.Profile, "--provider", BrokerSandbox.Endpoint],
-            PtyStep.TypeText("Replace it? [y/N] ", "y\n"),
-            PtyStep.TypeFile("(not shown while you type): ", user.FileWith(replaced)));
+            [
+                PtyStep.TypeText("Replace it? [y/N] ", "y\n"), .. BrokerSandbox.AgreeToHttp(upstream.Origin),
+                PtyStep.TypeFile("(not shown while you type): ", user.FileWith(replaced)),
+            ]);
         Assert.Contains("The running broker still uses the old settings.", added.StandardOutput);
         await AssertNextRequestUsesAsync(user, upstream, key);
 

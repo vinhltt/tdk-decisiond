@@ -116,7 +116,7 @@ internal sealed class ServiceMachine : IAsyncDisposable
                 "endpoint", "add", Endpoint, "--profile", Profile, "--origin", origin, "--format", "systemone",
                 "--auth-header", "x-api-key", "--service", .. trust,
             ],
-            PtyStep.TypeFile("Enter for none): ", FileWith(key)));
+            [PtyStep.TypeFile("Enter for none): ", FileWith(key)), .. BrokerSandbox.AgreeToHttp(origin)]);
         return key;
     }
 

@@ -211,9 +211,14 @@ internal sealed class BrokerSandbox : IAsyncDisposable
                 "endpoint", "add", name, "--profile", profile, "--origin", origin, "--format", format,
                 "--auth-header", header, .. trust,
             ],
-            PtyStep.TypeFile("Enter for none): ", FileWith(key)));
+            [PtyStep.TypeFile("Enter for none): ", FileWith(key)), .. AgreeToHttp(origin)]);
         return key;
     }
+
+    /// <summary>The broker asks before it ties a key to an address without TLS, as the upstream of most tests has.</summary>
+    public static PtyStep[] AgreeToHttp(string origin) => origin.StartsWith("http://", StringComparison.Ordinal)
+        ? [PtyStep.TypeText("Use the key over http all the same? [y/N] ", "y\n")]
+        : [];
 
     public Task<PtyResult> TryUnlockAsync(IReadOnlyList<string> options, params PtyStep[] steps) =>
         TryUnlockAsync(options, null, steps);

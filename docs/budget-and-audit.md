@@ -23,9 +23,15 @@ How it counts:
 
 - Each profile and provider has its own count.
 - A request is counted before it is sent, so a failed one counts too. `tdkd` tries up to three times more after a rate limit, and each try counts.
-- Tokens are known only after the answer. The request that passes the limit still goes out, and the next one is refused. If a provider reports no tokens, only the request is counted.
+- With a token limit, the broker books an estimate before it sends a request: one token for each byte of the request. When the answer says how many input tokens it was, that number replaces the estimate. So requests that are still running already count, and `tdkd status` includes them.
+- A request goes out as long as the count is below the limit. The one that reaches the limit is still sent, and the next one is refused.
+- The estimate stays when nobody can say what the request cost: after a timeout, after a connection that broke off, when the answer is too large, and when the provider answers without a number of tokens. It is taken back when there was no connection, and when the provider answers with an error and reports no tokens.
+- A client that leaves early does not save tokens. The broker reads the answer to its end and counts it. That ends early only when the keys are wiped, for example by `tdkd-broker lock`, and then the estimate stays.
+- Tokens count for the day, in UTC, on which the request was sent.
 - **After `tdkd-broker lock`, the count starts at zero again.** An unlock while the broker still runs takes the count over. An agent can lock your broker, but only you can unlock it, so it cannot get a new budget without you.
 - The [broker service](provision-l2.md) keeps its count on disk, so a restart does not reset it.
+
+**The token limit is approximate, the request limit is exact.** A token is usually several bytes, so the estimate is mostly too high. With many requests at once, or with a provider that reports no tokens, the limit is therefore reached early. It can also be too low, by what the provider adds to a request itself. Set `--requests-per-day` as well, because that number holds whatever a provider reports.
 
 A review with many questions can use a whole budget at once. [Use tdkd with tdk-judge](tdk-judge.md#choose-a-budget) has an example with numbers.
 
@@ -40,6 +46,8 @@ tdkd-broker unlock
 ```
 
 Write the id exactly as the provider does, in the same case. If the list has exactly one model, that model is used when a question names none.
+
+With a list, the broker also refuses every request that has a field at its top level that `tdkd` does not write, such as a second list with models to fall back to. Another program that talks to the broker gets `model_not_allowed` for it. Without a list, the broker does not look at the fields.
 
 ```sh
 tdkd-broker model rm typesafe/jev-1.16 --profile sample-dev --provider openrouter
@@ -67,8 +75,8 @@ tail ~/.local/state/tdkd/audit.log
 | `profile`, `binding` | Profile, and the provider or endpoint |
 | `method`, `path` | The path as the broker lists it; an account id in it is not shown |
 | `upstream_status` | HTTP status of the provider; missing when there was no answer |
-| `error` | Why the broker refused or ended the call; for `stopped`, the reason: `lock`, `expired` after 12 hours, `signal` when the system or a program ended it, or `unreachable` when [its socket was gone](setup-and-unlock.md#when-you-log-out) |
-| `input_tokens`, `usage` | Tokens the provider reported; `usage` is `unknown` when it reported none |
+| `error` | Why the broker refused or ended the call. `client_gone` means that the program that asked went away, and `keys_wiped` that the keys were wiped before there was an answer to pass on, for example by `tdkd-broker lock`. For `stopped`, the reason: `lock`, `expired` after 12 hours, `signal` when the system or a program ended it, or `unreachable` when [its socket was gone](setup-and-unlock.md#when-you-log-out) |
+| `input_tokens`, `usage` | Tokens the provider reported; `usage` is `unknown` when it reported none. An estimate is not written here, so the sum of the log can be lower than the count in `tdkd status` |
 | `caller_pid`, `caller_cwd` | Process and folder of the program that asked |
 
 The log never contains a question, an answer, a header, a key or an account id. So it tells you that a project asked a provider something, but not what.

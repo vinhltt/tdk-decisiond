@@ -3,7 +3,10 @@ using System.Text.Json.Serialization;
 namespace Tdkd.Contracts.Upstream;
 
 /// <summary>Request and response shapes the client can speak. A declared endpoint picks one of them.</summary>
-/// <remarks>The broker reads only <c>model</c> from the request and the input token count from <c>usage</c>.</remarks>
+/// <remarks>
+/// The broker reads only the names at the top of the request and the value of <c>model</c>, and from the response only the
+/// input token count in <c>usage</c>.
+/// </remarks>
 [JsonConverter(typeof(JsonStringEnumConverter<WireFormat>))]
 public enum WireFormat
 {
@@ -55,6 +58,17 @@ public static class WireFormats
         format = default;
         return false;
     }
+
+    /// <summary>
+    /// Every field the client puts at the top of a request. With a list of allowed models, the broker refuses a request that
+    /// has any other, because it could name further models, as <c>models</c> does where a provider can fall back to others.
+    /// </summary>
+    public static IReadOnlyList<string> RequestFields(WireFormat format) => format switch
+    {
+        WireFormat.SystemOne => ["model", "state", "questions"],
+        WireFormat.OpenAiDecisions or WireFormat.GeminiDecisions => ["model", "input", "questions"],
+        _ => throw new ArgumentOutOfRangeException(nameof(format), format, "Unknown wire format"),
+    };
 
     /// <summary>The only routes the broker opens on a declared endpoint that uses <paramref name="format"/>.</summary>
     public static IReadOnlyList<RouteTemplate> EndpointRoutes(WireFormat format) => format switch

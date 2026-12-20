@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
@@ -30,8 +32,9 @@ internal sealed class WindowsPty : IPty
 
         var screen = new TerminalText();
         var steps = new Queue<PtyStep>(command.Steps);
+        var typed = new ConcurrentQueue<string>();
         using var timeout = new CancellationTokenSource(command.Timeout);
-        var showing = Task.Run(() => Drive(console, screen, steps), CancellationToken.None);
+        var showing = Task.Run(() => Drive(console, screen, steps, typed), CancellationToken.None);
         try
         {
             // A step that fails ends the wait as well, because nobody would type the rest.
@@ -45,6 +48,8 @@ internal sealed class WindowsPty : IPty
         }
         catch (Exception exception)
         {
+            var report = exception is OperationCanceledException
+                ? await HangReport.CreateAsync(process, console.Handle, typed) : "";
             process.Kill();
             console.Close();
             await showing.ContinueWith(_ => { }, TaskScheduler.Default);
@@ -54,7 +59,9 @@ internal sealed class WindowsPty : IPty
             }
 
             var waiting = steps.TryPeek(out var step) ? $"the text '{step.WaitFor}'" : "the program to end";
-            throw new TimeoutException($"Waited {command.Timeout} for {waiting}. The terminal shows:\n{screen}");
+            throw new TimeoutException(
+                $"Waited {command.Timeout} for {waiting}. The terminal shows:\n{screen}\n{report}"
+                + $"Standard output: {streams?.ReadOutput()}\nStandard error: {streams?.ReadError()}");
         }
 
         // What the program showed last arrives before the console is gone.
@@ -65,8 +72,10 @@ internal sealed class WindowsPty : IPty
     }
 
     /// <summary>Shows everything until the console is closed, and types when the awaited text is there.</summary>
-    private static void Drive(PseudoConsole console, TerminalText screen, Queue<PtyStep> steps)
+    private static void Drive(
+        PseudoConsole console, TerminalText screen, Queue<PtyStep> steps, ConcurrentQueue<string> typed)
     {
+        var elapsed = Stopwatch.StartNew();
         var decoder = Encoding.UTF8.GetDecoder();
         var bytes = new byte[4096];
         var characters = new char[4096];
@@ -89,6 +98,7 @@ internal sealed class WindowsPty : IPty
                 // The Enter key sends a carriage return here.
                 input.AsSpan().Replace((byte)'\n', (byte)'\r');
                 console.Type(input);
+                typed.Enqueue($"{input.Length} bytes at '{step.WaitFor}' after {elapsed.ElapsedMilliseconds} ms");
                 steps.Dequeue();
             }
         }

@@ -26,8 +26,8 @@ internal sealed record StoredUsage(string Profile, string Binding, DateOnly Day,
 internal sealed partial class BudgetJsonContext : JsonSerializerContext;
 
 /// <summary>
-/// The budget ledger of the service. Every count is on disk before the request it stands for is sent, so a restart, a crash
-/// or a power loss never gives a used budget back.
+/// The budget ledger of the service. Every count, with the tokens that are booked for the request, is on disk before the
+/// request it stands for is sent, so a restart, a crash or a power loss never gives a used budget back.
 /// </summary>
 /// <remarks>
 /// A file that cannot be read or written stops the broker from serving. Counting from zero instead would turn "damage the
@@ -67,25 +67,25 @@ internal sealed class FileBudgetLedger : IBudgetLedger
         return ledger;
     }
 
-    public bool TryCountRequest(BudgetKey key, BudgetLimit limit)
+    public CountedRequest? TryCountRequest(BudgetKey key, BudgetLimit limit, long expectedTokens)
     {
         lock (_gate)
         {
-            if (!_usage.TryCountRequest(key, limit))
+            var counted = _usage.TryCountRequest(key, limit, expectedTokens);
+            if (counted is not null)
             {
-                return false;
+                Save();
             }
 
-            Save();
-            return true;
+            return counted;
         }
     }
 
-    public void AddInputTokens(BudgetKey key, long tokens)
+    public void SetInputTokens(CountedRequest request, long tokens)
     {
         lock (_gate)
         {
-            _usage.AddInputTokens(key, tokens);
+            _usage.SetInputTokens(request, tokens);
             try
             {
                 Save();
