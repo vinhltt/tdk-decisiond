@@ -67,6 +67,8 @@ public sealed class EnvKeySourceTests
             () => new EnvKeySource(new KeySourceOptions([])).Resolve(BindingFor(sentinel.Value)));
 
         Assert.False(sentinel.IsIn(exception.Message));
+        Assert.Contains("replace it at its provider", exception.Message);
+        Assert.DoesNotContain("Set the variable", exception.Message);
     }
 
     [Fact]

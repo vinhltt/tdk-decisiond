@@ -2,6 +2,7 @@ using System.CommandLine;
 using System.Security.Cryptography;
 using Tdkd.Broker.Daemon;
 using Tdkd.Broker.Hardening;
+using Tdkd.Broker.KeySources;
 using Tdkd.Broker.Terminal;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Upstream;
@@ -123,8 +124,8 @@ internal static class KeyAddCommand
 
         Sources:
           local-vault  You paste the key now, and the encrypted vault keeps it.
-          env          The vault keeps only the name of a variable. Set it when you
-                       unlock, and name it there:
+          env          The vault keeps only the name of a variable, which has to be in
+                       capital letters. Set it when you unlock, and name it there:
                        tdkd-broker unlock --key-env SAMPLE_KEY{(HasHelpers ? AboutHelpers : "")}
 
         If the provider already has a key in this profile, you are asked before it is replaced. Its models and
@@ -183,6 +184,13 @@ internal static class KeyAddCommand
                 + "helper between the check and the start. Use --source env, or paste the key at the prompt.");
         }
 
+        // Before anything else is wrong with the options, so that whoever pasted a key hears what to do about it.
+        if (keyVariable is not null)
+        {
+            CheckVariable("--key-env", keyVariable);
+        }
+
+        Array.ForEach(passedVariables, variable => CheckVariable("--pass-env", variable));
         if (source != KeyText.EnvironmentSource && keyVariable is not null)
         {
             throw new CommandException("--key-env is only for --source env.");
@@ -196,8 +204,11 @@ internal static class KeyAddCommand
         switch (source)
         {
             case KeyText.EnvironmentSource:
-                CheckVariable("--key-env", keyVariable
-                    ?? throw new CommandException("--source env needs --key-env with the name of the variable."));
+                if (keyVariable is null)
+                {
+                    throw new CommandException("--source env needs --key-env with the name of the variable.");
+                }
+
                 if (EnvironmentPolicy.AllowedNames.Contains(keyVariable, StringComparer.Ordinal))
                 {
                     throw new CommandException(
@@ -209,7 +220,6 @@ internal static class KeyAddCommand
                 return (_, _) => new EnvironmentKey(keyVariable);
 
             case KeyText.HelperSource:
-                Array.ForEach(passedVariables, variable => CheckVariable("--pass-env", variable));
                 var program = HelperProgram.Inspect(helper, passedVariables);
                 return (terminal, name) =>
                 {
@@ -235,19 +245,25 @@ internal static class KeyAddCommand
         }
     }
 
+    /// <summary>
+    /// Many keys have only letters and digits, so they could be the name of a variable. Hardly any of them has only capital
+    /// letters, and hardly any variable has others. The vault keeps the name, and several commands show it.
+    /// </summary>
     private static void CheckVariable(string option, string name)
     {
-        if (name.Length == 0 || char.IsAsciiDigit(name[0]) || !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
-        {
-            throw new CommandException(
-                $"{option} needs the name of a variable: letters, digits and underscores, not starting with a digit.");
-        }
-
-        if (EnvironmentPolicy.IsRefusedKeyVariable(name))
+        if (EnvironmentPolicy.IsName(name) && EnvironmentPolicy.IsRefusedKeyVariable(name))
         {
             throw new CommandException(
                 $"{option} names a variable that is refused: it changes how programs load code or where their traffic goes.",
                 ExitCodes.UnsafeEnvironment);
+        }
+
+        if (!VariableName.MayBeShown(name))
+        {
+            throw new CommandException(
+                $"{option} needs the name of a variable: capital letters, digits and underscores, not starting with a digit, "
+                + "such as SAMPLE_KEY. What was given is not repeated here, because it may be a key. If it is one, remove it "
+                + "from the history of your shell, and replace it at its provider.");
         }
     }
 

@@ -32,9 +32,10 @@ internal sealed class EnvKeySource(KeySourceOptions options) : IKeySource
         var variable = VariableName.Describe(key.Variable);
         if (!AllowedVariables.Contains(key.Variable, StringComparer.Ordinal))
         {
-            throw new KeySourceException(
-                $"The key of {binding.Name} comes from {variable}, which no --key-env option names. Set the variable and "
-                + "add the option to unlock this profile.");
+            throw new KeySourceException(VariableName.MayBeShown(key.Variable)
+                ? $"The key of {binding.Name} comes from {variable}, which no --key-env option names. Set the variable and "
+                    + "add the option to unlock this profile."
+                : $"The key of {binding.Name} comes from {variable}. {VariableName.AdviceOnHidden}");
         }
 
         if (EnvironmentPolicy.AllowedNames.Contains(key.Variable, StringComparer.Ordinal))

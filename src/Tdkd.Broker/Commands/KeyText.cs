@@ -1,3 +1,4 @@
+using Tdkd.Broker.KeySources;
 using Tdkd.Vault.Payload;
 
 namespace Tdkd.Broker.Commands;
@@ -16,7 +17,9 @@ internal static class KeyText
     public static string SourceOf(VaultKey key) => key switch
     {
         StoredKey => LocalVaultSource,
-        EnvironmentKey environment => $"{EnvironmentSource} {environment.Variable}",
+        EnvironmentKey environment => VariableName.MayBeShown(environment.Variable)
+            ? $"{EnvironmentSource} {environment.Variable}"
+            : $"{EnvironmentSource}, name not shown",
         HelperKey helper => $"{HelperSource} {VisibleText.Of(helper.FileName)}",
         _ => throw new ArgumentOutOfRangeException(nameof(key), key.Source, "Unknown key source"),
     };

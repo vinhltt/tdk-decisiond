@@ -196,6 +196,7 @@ public sealed class KeyCommandTests : IDisposable
     [InlineData("openrouter --source env --key-env LD_PRELOAD", ExitCodes.UnsafeEnvironment, "refused")]
     [InlineData("openrouter --source env --key-env https_proxy", ExitCodes.UnsafeEnvironment, "refused")]
     [InlineData("openrouter --source env --key-env HOME", ExitCodes.UnsafeEnvironment, "the broker reads that variable itself")]
+    [InlineData("openrouter --source env --key-env Sample_Key", ExitCodes.InvalidUsage, "capital letters, digits and underscores")]
     [InlineData("openrouter --source env --key-env 1SAMPLE", ExitCodes.InvalidUsage, "letters, digits and underscores")]
     [InlineData("openrouter --source env --key-env SAMPLE-KEY", ExitCodes.InvalidUsage, "letters, digits and underscores")]
     public async Task What_cannot_work_is_refused_before_the_passphrase(string options, int exitCode, string reason)
@@ -287,6 +288,58 @@ public sealed class KeyCommandTests : IDisposable
 
         Assert.Equal(ExitCodes.InvalidUsage, result.ExitCode);
         Assert.Contains("needs the name of a variable", result.Error);
+    }
+
+    /// <summary>The broker knows the key by heart then: the vault keeps it as a name, and other commands would show it.</summary>
+    [Theory]
+    [InlineData("--source", "env", "--key-env", "<key>")]
+    [InlineData("--key-env", "<key>")]
+    [InlineData("--source", "exec", "--pass-env", "<key>", "--", "/bin/sh")]
+    [InlineData("--pass-env", "<key>")]
+    public async Task A_key_that_is_pasted_as_the_name_of_a_variable_is_neither_kept_nor_repeated(params string[] source)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), OnlyFromTheVault);
+        Assert.SkipWhen(!OperatingSystem.IsLinux() && source.Contains("--pass-env"), OnlyLinuxHasHelpers);
+        _world.WithProfile();
+        var generation = _world.Generation;
+
+        // A key with a dash is no name at all. One of letters and digits could be the name of a variable.
+        foreach (var key in new[] { _world.NewSecret().Value, "sample" + Guid.NewGuid().ToString("N") })
+        {
+            var result = await AddAsync(
+                "openrouter", new UserAtTerminal(), [.. source.Select(part => part == "<key>" ? key : part)]);
+
+            Assert.Equal((ExitCodes.InvalidUsage, ""), (result.ExitCode, result.Output));
+            Assert.DoesNotContain(key, result.Everything);
+            Assert.Contains("replace it at its provider", result.Error);
+        }
+
+        Assert.Equal(generation, _world.Generation);
+    }
+
+    /// <summary>Earlier versions took a pasted key for a name, so a vault may have one.</summary>
+    [Fact]
+    public async Task A_pasted_key_that_is_in_the_vault_already_is_not_shown()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), OnlyFromTheVault);
+        var key = "sample" + Guid.NewGuid().ToString("N");
+        _world.WithProfile(
+            new VaultBinding { Name = "openrouter", Key = new EnvironmentKey(key) },
+            new VaultBinding { Name = "openai", Key = new EnvironmentKey("SAMPLE_KEY") });
+        string[] binding = ["openrouter", "--profile", "sample-dev"];
+
+        var list = await _world.RunAsync(_world.UserWithPassphrase, "key", "list");
+        var compare = await _world.RunAsync(_world.UserWithPassphrase, ["key", "compare", .. binding]);
+        var replace = await AddAsync("openrouter", _world.UserWithPassphrase.Answers("already has a key", "n"));
+        var remove = await _world.RunAsync(_world.UserWithPassphrase.Answers("", "y"), ["key", "rm", .. binding]);
+        var clean = await _world.RunAsync(_world.UserWithPassphrase, "key", "list");
+
+        Assert.All([list, compare, replace, remove], result => Assert.DoesNotContain(key, result.Everything));
+        Assert.Contains("env, name not shown", list.Output);
+        Assert.Contains("env SAMPLE_KEY", list.Output);
+        Assert.Contains("replace it at its provider", list.User.Prose);
+        Assert.Equal(ExitCodes.Success, remove.ExitCode);
+        Assert.DoesNotContain("not shown", clean.Everything);
     }
 
     [Fact]

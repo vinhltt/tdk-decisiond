@@ -50,6 +50,60 @@ public sealed class FailureAfterSaveTests : IDisposable
         Assert.Contains("Next:", added.Output);
     }
 
+    /// <summary>The same command would only say that there is such a profile already.</summary>
+    [Fact]
+    public async Task A_new_profile_is_saved_although_the_settings_are_not()
+    {
+        _world.WithVault();
+        var repair = BreakWritesOfSettings();
+
+        var added = await _world.RunAsync(_world.UserWithPassphrase, "profile", "add", "sample-new");
+
+        Assert.Equal(ExitCodes.InternalError, added.ExitCode);
+        Assert.Contains("Added profile sample-new.", added.Output);
+        Assert.Contains("Next:", added.Output);
+        Assert.DoesNotContain("is now the default profile", added.Output);
+        Assert.Contains("The vault is saved, so do not run this command again.", added.Error);
+        Assert.Contains("'tdkd-broker profile set-default sample-new'", added.Error);
+
+        repair();
+        var remedy = await _world.RunAsync(new UserAtTerminal(), "profile", "set-default", "sample-new");
+        Assert.Equal(ExitCodes.Success, remedy.ExitCode);
+        Assert.Contains("\"default_profile\": \"sample-new\"", _world.ReadConfig());
+    }
+
+    [Fact]
+    public async Task A_profile_is_removed_although_the_settings_still_name_it()
+    {
+        _world.WithProfile(CommandWorld.Provider("openrouter", _world.NewSecret()));
+        _world.WriteConfig("""{"schema_version":1,"default_profile":"sample-dev"}""");
+        BreakWritesOfSettings();
+
+        var removed = await _world.RunAsync(
+            _world.UserWithPassphrase.Answers("Remove profile sample-dev?", "y"), "profile", "rm", "sample-dev");
+
+        Assert.Empty(_world.Read(payload => payload.Profiles));
+        Assert.Equal(ExitCodes.InternalError, removed.ExitCode);
+        Assert.Contains("Removed profile sample-dev", removed.Output);
+        Assert.Contains("The vault is saved, so do not run this command again.", removed.Error);
+        Assert.Contains("sample-dev is still named as the default profile", removed.Error);
+        Assert.Contains("'tdkd-broker profile set-default <name>'", removed.Error);
+    }
+
+    [Fact]
+    public async Task Both_failures_after_a_save_are_reported()
+    {
+        _world.WithVault();
+        BreakWritesOf(_world.Paths.StateDirectory, "vault-generation");
+        BreakWritesOfSettings();
+
+        var added = await _world.RunAsync(_world.UserWithPassphrase, "profile", "add", "sample-new");
+
+        Assert.Equal(ExitCodes.InternalError, added.ExitCode);
+        Assert.Contains("vault-generation", added.Error);
+        Assert.Contains("'tdkd-broker profile set-default sample-new'", added.Error);
+    }
+
     [Fact]
     public async Task A_change_that_is_not_saved_can_be_repeated()
     {
@@ -126,6 +180,13 @@ public sealed class FailureAfterSaveTests : IDisposable
             : _world.UserWithPassphrase;
         user.Answers("Generate a strong passphrase", "n").Types("New passphrase: ", replacement).Types("Type it again: ", replacement);
         return recover ? _world.RunAsync(user, "recover") : _world.RunAsync(user, "vault", "change-passphrase");
+    }
+
+    private Action BreakWritesOfSettings()
+    {
+        var directory = Path.GetDirectoryName(_world.Paths.ConfigFile)!;
+        Directory.CreateDirectory(directory);
+        return BreakWritesOf(directory, Path.GetFileName(_world.Paths.ConfigFile));
     }
 
     /// <summary>A directory in place of the temporary file makes every write of a file fail like a full disk.</summary>
