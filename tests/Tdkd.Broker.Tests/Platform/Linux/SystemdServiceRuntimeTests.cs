@@ -27,27 +27,6 @@ public sealed class SystemdServiceRuntimeTests : IDisposable
     }
 
     [Fact]
-    public void A_list_that_somebody_other_than_root_can_write_is_refused()
-    {
-        Assert.SkipWhen(Environment.IsPrivilegedProcess, "Files of this user belong to root");
-        var list = _directory.PathOf("allowed-users");
-        File.WriteAllText(list, "1000\n");
-
-        var refused = Assert.Throws<CommandException>(() => SystemdServiceRuntime.ReadAllowedUsers(list));
-
-        Assert.Equal(ExitCodes.UnsafeEnvironment, refused.ExitCode);
-    }
-
-    [Fact]
-    public void A_missing_list_is_refused_with_what_to_do()
-    {
-        var refused = Assert.Throws<CommandException>(
-            () => SystemdServiceRuntime.ReadAllowedUsers(_directory.PathOf("allowed-users")));
-
-        Assert.Contains("sudo tdkd-broker service install --user", refused.Message);
-    }
-
-    [Fact]
     public void Systemd_hears_one_word_at_the_address_it_gave()
     {
         var path = _directory.PathOf("notify");

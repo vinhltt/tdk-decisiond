@@ -31,6 +31,9 @@ internal sealed class FakeBroker : IAsyncDisposable
     /// <summary>Answers a forwarded call. Null ends the connection without an answer.</summary>
     public Func<RecordedRequest, FakeResponse?> Forward { get; set; } = _ => Noul(0.9);
 
+    /// <summary>Accepts every connection and answers none, like a broker that was stopped in the middle of its work.</summary>
+    public bool IsFrozen { get; set; }
+
     public IReadOnlyList<RecordedRequest> Requests => [.. _requests];
 
     public IReadOnlyList<RecordedRequest> Forwarded =>
@@ -127,6 +130,10 @@ internal sealed class FakeBroker : IAsyncDisposable
                 header => header.Key, header => header.Value.ToString(), StringComparer.OrdinalIgnoreCase),
             body.ToArray());
         _requests.Enqueue(request);
+        if (IsFrozen)
+        {
+            await Task.Delay(Timeout.Infinite, context.RequestAborted);
+        }
 
         var response = request.Target switch
         {

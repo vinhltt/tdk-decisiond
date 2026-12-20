@@ -45,7 +45,7 @@ To take a key out of the vault without a new one, use `key rm`. The key itself s
 tdkd-broker key rm openrouter --profile sample-dev
 ```
 
-For the vault of the [broker service](provision-l2.md), add `--service` and `sudo` to these commands. On Windows, [write the whole path](provision-l2.md#change-stop-and-remove-it-on-windows) in a PowerShell with administrator rights instead. You do not have to unlock then.
+For the vault of the [broker service](provision-l2.md), add `--service` and `sudo` to these commands. On macOS, write the program as `/opt/tdkd/bin/tdkd-broker` after `sudo`. On Windows, [write the whole path](provision-l2.md#change-stop-and-remove-it-on-windows) in a PowerShell with administrator rights instead. You do not have to unlock then.
 
 ## Change the passphrase
 

@@ -56,3 +56,7 @@ jobs:
         if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
         env: *programs
         run: eng/ci/security-macos.sh
+      - name: Install the service and test it
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        env: *programs
+        run: eng/ci/security-macos-service.sh

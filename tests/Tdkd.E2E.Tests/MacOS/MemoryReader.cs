@@ -128,11 +128,20 @@ internal sealed class MemoryReader : IDisposable
     {
         await MacRequirements.DebuggingAsync();
         var reader = new MemoryReader();
-        await MacPrograms.CompileAsync(Source, reader.Program);
-        var entitlements = reader._directory.PathOf("entitlements.plist");
-        await File.WriteAllTextAsync(entitlements, Entitlements);
-        await MacPrograms.SignAsync(reader.Program, "--entitlements", entitlements);
+        await BuildAsync(reader.Program);
         return reader;
+    }
+
+    /// <summary>
+    /// Builds only the program. It takes the number of a process and a file with a secret, and prints how many copies it found
+    /// as bytes and as .NET text.
+    /// </summary>
+    public static async Task BuildAsync(string program)
+    {
+        await MacPrograms.CompileAsync(Source, program);
+        var entitlements = $"{program}.plist";
+        await File.WriteAllTextAsync(entitlements, Entitlements);
+        await MacPrograms.SignAsync(program, "--entitlements", entitlements);
     }
 
     public async Task<MemorySearch> SearchAsync(int process, SentinelKey secret)

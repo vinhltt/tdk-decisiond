@@ -58,7 +58,7 @@ internal sealed record UpdateEnvironment
         RunningVersion =
             typeof(UpdateEnvironment).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion,
         Platform = ProgramFiles.CurrentPlatform(),
-        ServiceFolder = OperatingSystem.IsWindows() ? WindowsServiceManager.ProgramFolder : "/usr/local/bin",
+        ServiceFolder = ServicePlatform.ProgramFolder,
     };
 }
 
@@ -369,7 +369,9 @@ internal static class UpdateFlow
         var listener = await RunningBroker.FindAsync(channel, environment.StopTimeout);
         if (listener.Kind == ListenerKind.None)
         {
-            terminal.WriteLine("No broker of yours was running. Run 'tdkd-broker unlock' when you need it.");
+            terminal.WriteLine(
+                "No broker of yours answers, so none was stopped. Run 'tdkd-broker unlock' when you need it."
+                + RunningBroker.DoubtAbout(channel));
             return ExitCodes.Success;
         }
 
@@ -386,7 +388,7 @@ internal static class UpdateFlow
             case StopOutcome.Unconfirmed:
                 terminal.WriteLine(
                     "The running broker does not answer any more, but it did not confirm that its keys are wiped. Run "
-                    + "'tdkd-broker unlock' to start the new version.");
+                    + $"'tdkd-broker unlock' to start the new version.{RunningBroker.DoubtAbout(channel)}");
                 return ExitCodes.Success;
 
             default:

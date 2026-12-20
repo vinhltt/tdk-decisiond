@@ -7,7 +7,7 @@ namespace Tdkd.Broker.Daemon;
 
 internal enum ListenerKind
 {
-    /// <summary>No program listens at the address; the system leaves no doubt about it.</summary>
+    /// <summary>The system says that no program listens at the address. See <see cref="IBrokerChannel.MayHideBroker"/>.</summary>
     None,
 
     /// <summary>A broker of this protocol version answered.</summary>
@@ -37,7 +37,7 @@ internal enum StopOutcome
 
     /// <summary>
     /// Nothing listens at its address any more, and nobody can tell why. It may have stopped, or it has lost the file of its
-    /// socket and goes on until it notices.
+    /// socket and goes on until it notices. On macOS it may also hang; see <see cref="IBrokerChannel.MayHideBroker"/>.
     /// </summary>
     Unconfirmed,
 
@@ -62,6 +62,13 @@ internal static class RunningBroker
     public static string HowToEnd { get; } = OperatingSystem.IsWindows()
         ? "To end it and wipe its keys, run this in PowerShell: Stop-Process -Force -Name tdkd-broker"
         : "To end it and wipe its keys, run: pkill -KILL -u \"$USER\" -x tdkd-broker";
+
+    /// <summary>
+    /// What to add wherever the user reads that no broker answers: nothing when the system leaves no doubt about it.
+    /// </summary>
+    public static string DoubtAbout(IBrokerChannel channel) => channel.MayHideBroker
+        ? $" On macOS, a broker of yours that hangs can look the same, and it still holds its keys. {HowToEnd}"
+        : "";
 
     /// <remarks>
     /// A broker that is ending closes connections without an answer. So a listener that does this is asked again, until nobody

@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.Runtime.Versioning;
 using Tdkd.Broker.Commands;
+using Tdkd.Broker.Daemon;
 using Tdkd.Broker.Platform;
 using Tdkd.Broker.Terminal;
 using Tdkd.Broker.Tests.Commands;
@@ -10,6 +11,7 @@ using Tdkd.Contracts;
 using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Release;
 using Tdkd.TestSupport;
+using Tdkd.TestSupport.Sockets;
 
 namespace Tdkd.Broker.Tests.Update;
 
@@ -58,7 +60,29 @@ public sealed class UpdateFlowTests : IDisposable
         AssertInstalled(Own, "1.1.0");
         Assert.All(["tdkd", "tdkd-broker"], name => Assert.Equal(Executable, File.GetUnixFileMode(Path.Combine(Own, name))));
         Assert.Contains($"Installed version 1.1.0 in {Own}.", _terminal.Screen);
-        Assert.Contains("tdkd-broker unlock", _terminal.Shown[^1]);
+        Assert.Equal(
+            "No broker of yours answers, so none was stopped. Run 'tdkd-broker unlock' when you need it.", _terminal.Shown[^1]);
+    }
+
+    /// <summary>It goes on with the old program and its keys. Only Linux tells it apart from a broker that has ended.</summary>
+    [Fact]
+    public async Task A_broker_that_hangs_is_not_taken_for_one_that_has_ended()
+    {
+        await using var world = new BrokerWorld();
+        Directory.CreateDirectory(Path.GetDirectoryName(world.Address)!);
+        using var hanging = BrokerSocket.Bind(world.Address);
+        hanging.Listen(0);
+        using var waiting = await WaitingCallers.FillQueueAsync(world.Address, TestContext.Current.CancellationToken);
+
+        var exitCode = await RunAsync(
+            adjust: environment => environment with { User = world.User, StopTimeout = TimeSpan.FromMilliseconds(500) });
+
+        var (expected, message) = OperatingSystem.IsMacOS()
+            ? (ExitCodes.Success, "a broker of yours that hangs can look the same, and it still holds its keys. To end it")
+            : (ExitCodes.InternalError, "what listens on the broker socket did not stop");
+        Assert.Equal(expected, exitCode);
+        Assert.Contains(message, _terminal.Shown[^1]);
+        AssertInstalled(Own, "1.1.0");
     }
 
     [Fact]
@@ -75,15 +99,20 @@ public sealed class UpdateFlowTests : IDisposable
         Assert.Equal(1, vault.TimesOpened);
     }
 
-    [Fact]
-    public async Task A_broker_that_is_gone_without_an_answer_is_not_said_to_have_wiped_its_keys()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_broker_that_is_gone_without_an_answer_is_not_said_to_have_wiped_its_keys(bool leavesSocket)
     {
         await using var world = new BrokerWorld();
-        using var broker = world.OccupyUntilLock();
+        using var broker = world.OccupyUntilLock(leavesSocket);
 
         Assert.Equal(ExitCodes.Success, await RunAsync(adjust: environment => environment with { User = world.User }));
 
         Assert.Contains("it did not confirm that its keys are wiped. Run 'tdkd-broker unlock'", _terminal.Shown[^1]);
+        Assert.Equal(
+            leavesSocket && OperatingSystem.IsMacOS(),
+            _terminal.Shown[^1].Contains("a broker of yours that hangs can look the same", StringComparison.Ordinal));
     }
 
     [Theory]

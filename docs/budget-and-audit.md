@@ -58,7 +58,7 @@ tdkd-broker model allow --any --profile sample-dev --provider openrouter
 
 ## The audit log
 
-The broker writes one line of JSON for each call, and one when it starts and stops. Your own broker writes to `~/.local/state/tdkd/audit.log` ([other systems](setup-and-unlock.md#where-the-files-are) use other folders). The service writes to `/var/lib/tdkd/audit.log`, which only root can read.
+The broker writes one line of JSON for each call, and one when it starts and stops. Your own broker writes to `~/.local/state/tdkd/audit.log` ([other systems](setup-and-unlock.md#where-the-files-are) use other folders). The service writes to `/var/lib/tdkd/audit.log`, or on macOS to `/Library/Application Support/tdkd/data/audit.log`, which only root can read.
 
 ```sh
 tail ~/.local/state/tdkd/audit.log

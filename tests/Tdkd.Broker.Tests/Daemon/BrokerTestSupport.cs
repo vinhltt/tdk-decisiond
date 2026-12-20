@@ -211,7 +211,8 @@ internal sealed class BrokerWorld : IAsyncDisposable
     /// Puts something at the address that reports its status like a broker and is gone as soon as it is asked to lock. It closes
     /// the connection without an answer, as a broker does whose process ends at that moment.
     /// </summary>
-    public RecordingListener OccupyUntilLock()
+    /// <param name="leavesSocket">Whether the file of its Unix socket stays, as it does when the process is killed.</param>
+    public RecordingListener OccupyUntilLock(bool leavesSocket = false)
     {
         RecordingListener? listener = null;
         return listener = Occupy(request =>
@@ -223,7 +224,19 @@ internal sealed class BrokerWorld : IAsyncDisposable
                     $"{BrokerProtocol.VersionHeader}: {BrokerProtocol.Version}");
             }
 
+            // Closing the socket in an orderly way removes its file. The caller is still connected meanwhile and notices nothing.
+            var aside = Address + "2";
+            if (leavesSocket)
+            {
+                File.Move(Address, aside);
+            }
+
             listener!.Dispose();
+            if (leavesSocket)
+            {
+                File.Move(aside, Address);
+            }
+
             throw new IOException("Gone");
         });
     }

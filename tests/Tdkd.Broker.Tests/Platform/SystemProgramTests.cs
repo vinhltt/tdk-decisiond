@@ -1,12 +1,12 @@
 using System.Text;
 using Tdkd.Broker.Commands;
-using Tdkd.Broker.Platform.Linux;
+using Tdkd.Broker.Platform;
 
-namespace Tdkd.Broker.Tests.Platform.Linux;
+namespace Tdkd.Broker.Tests.Platform;
 
 public class SystemProgramTests
 {
-    public SystemProgramTests() => Assert.SkipUnless(OperatingSystem.IsLinux(), "Runs programs of a Linux system");
+    public SystemProgramTests() => Assert.SkipWhen(OperatingSystem.IsWindows(), "Runs programs of a Unix system");
 
     [Fact]
     public void Input_and_output_go_through_pipes()

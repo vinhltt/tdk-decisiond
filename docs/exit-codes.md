@@ -6,7 +6,7 @@ Both programs tell you with the exit code what kind of problem there was, and pr
 |---|---|---|---|---|
 | 0 | Success | both | Success | Nothing. An answer of `false` and a low score are successes too, and so is `tdkd status` while the broker is locked. |
 | 2 | InvalidUsage | both | Wrong syntax or an invalid request | Read the message. It names the first problem, for example content that is [too long for the model](providers.md). |
-| 20 | BrokerLocked | tdkd | The broker is locked or not running | Run `tdkd-broker unlock` in your terminal. |
+| 20 | BrokerLocked | tdkd | The broker is locked or not running | Run `tdkd-broker unlock` in your terminal. On a machine with the [broker service](provision-l2.md), run the command in the message, which starts the service again; a service without a key does not run, so [provision one](provision-l2.md) first. |
 | 21 | ProfileNotUnlocked | tdkd | The profile is not unlocked, or does not exist | Unlock the profile the message names. If you did not expect that name or misspelled it, see [which profile is used](profiles.md#which-profile-is-used). |
 | 22 | ProfileInvalid | tdkd | No valid profile is selected, or config.json or .agents/.tdkd.json is invalid | Correct the file or the name in the message, or [bind the folder to a profile](profiles.md#choose-the-profile-for-a-project). |
 | 30 | BudgetExhausted | tdkd | The daily budget is used up | Wait for the next UTC day, or raise [the limit](budget-and-audit.md#limit-requests-and-tokens). |

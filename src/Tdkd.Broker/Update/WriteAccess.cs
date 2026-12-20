@@ -32,7 +32,7 @@ internal static class WriteAccess
     {
         var othersCanWrite = OperatingSystem.IsWindows()
             ? OthersCanWriteWindows(path, CurrentUserAndAdministrators(), AnyChange)
-            : OthersCanWriteOnUnix(path, ancestor: false);
+            : OthersCanWriteOnUnix(path, UnixFile.CurrentUser, ancestor: false);
         if (othersCanWrite)
         {
             throw Refusal($"Another user can change {path} and could replace a program after it was checked.");
@@ -54,34 +54,61 @@ internal static class WriteAccess
             return;
         }
 
-        var physical = PhysicalPath(path);
-        for (var parent = Path.GetDirectoryName(physical); parent is not null; parent = Path.GetDirectoryName(parent))
+        if (FindChangeableParent(path, UnixFile.CurrentUser) is { } parent)
         {
-            if (OthersCanWriteOnUnix(parent, ancestor: true))
+            throw Refusal($"Another user can change {parent}, which holds {path}, and could replace a program after it was checked.");
+        }
+    }
+
+    /// <summary>
+    /// For a program that runs as root. The user who asks is not trusted here, because the other programs of that user have the
+    /// same rights.
+    /// </summary>
+    /// <returns>The path or a folder above its real place, when others than root can change it, and null when only root can.</returns>
+    [UnsupportedOSPlatform("windows")]
+    public static string? FindChangeableByOthersThanRoot(string path)
+    {
+        const uint root = 0;
+        return OthersCanWriteOnUnix(path, root, ancestor: false) ? path : FindChangeableParent(path, root);
+    }
+
+    /// <summary>How to take away what others may do on Linux and macOS.</summary>
+    /// <param name="owner">Who has to own everything.</param>
+    public static string Remedy(string owner) =>
+        $"The folder and the programs must belong to {owner}; 'chmod go-w' takes the write access of others away, and "
+        + (OperatingSystem.IsMacOS() ? "'chmod -N'" : "'setfacl -b'") + " takes away the extra access rules of an ACL.";
+
+    [UnsupportedOSPlatform("windows")]
+    private static string? FindChangeableParent(string path, uint user)
+    {
+        for (var parent = Path.GetDirectoryName(PhysicalPath(path)); parent is not null; parent = Path.GetDirectoryName(parent))
+        {
+            if (OthersCanWriteOnUnix(parent, user, ancestor: true))
             {
-                throw Refusal($"Another user can change {parent}, which holds {path}, and could replace a program after it was checked.");
+                return parent;
             }
         }
+
+        return null;
     }
 
     private static CommandException Refusal(string problem) => new(
         problem + " Nothing was changed. "
         + (OperatingSystem.IsWindows()
             ? "Remove the write access of other users and try again."
-            : "The folder and the programs must belong to you; 'chmod go-w' takes the write access of others away, and "
-            + (OperatingSystem.IsMacOS() ? "'chmod -N'" : "'setfacl -b'") + " takes away the extra access rules of an ACL."),
+            : Remedy("you")),
         ExitCodes.UnsafeEnvironment);
 
     [UnsupportedOSPlatform("windows")]
-    private static bool OthersCanWriteOnUnix(string path, bool ancestor) =>
+    private static bool OthersCanWriteOnUnix(string path, uint user, bool ancestor) =>
         OthersCanWrite(
             UnixFile.Read(path),
-            UnixFile.CurrentUser,
+            user,
             ReadLines("/etc/passwd"),
             ReadLines("/etc/group"),
             PosixAcl.Read(path),
             ancestor)
-        || (OperatingSystem.IsMacOS() && MacAccessList.OthersCanChange(path, UnixFile.CurrentUser));
+        || (OperatingSystem.IsMacOS() && MacAccessList.OthersCanChange(path, user));
 
     /// <summary>The path without links in any of its parts, so that the folders above are those of the real place.</summary>
     [UnsupportedOSPlatform("windows")]

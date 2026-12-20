@@ -4,13 +4,14 @@ using Tdkd.E2E.Tests.Support;
 using Tdkd.TestSupport;
 using Tdkd.TestSupport.Upstream;
 
-namespace Tdkd.E2E.Tests.LinuxService;
+namespace Tdkd.E2E.Tests.Service;
 
 /// <summary>What the service does for the users on its list, and for everybody else.</summary>
 [Collection(ServiceTests.Name)]
 public class ServiceUseTests
 {
-    private const int CurlGotNoAnswer = 52;
+    /// <summary>An empty answer, or a connection that broke while curl sent its request or waited.</summary>
+    private static readonly int[] CurlGotNoAnswer = [52, 55, 56];
 
     [Fact]
     public async Task A_listed_user_gets_an_answer_and_only_the_upstream_sees_the_key()
@@ -32,7 +33,7 @@ public class ServiceUseTests
     }
 
     [Fact]
-    public async Task The_restrictions_of_the_unit_leave_room_for_a_request_over_TLS()
+    public async Task The_restrictions_of_the_service_leave_room_for_a_request_over_TLS()
     {
         using var authority = new TestCertificateAuthority();
         await using var upstream = await FakeUpstream.StartAsync(authority.IssueServerCertificate());
@@ -44,7 +45,7 @@ public class ServiceUseTests
 
         var answer = await machine.AskAsync();
 
-        Assert.True(answer.ExitCode == ExitCodes.Success, answer.StandardError + await machine.JournalAsync());
+        Assert.True(answer.ExitCode == ExitCodes.Success, answer.StandardError + await machine.LogAsync());
         Assert.Equal(key.Value, Assert.Single(upstream.Requests).Headers["x-api-key"]);
         Assert.Equal(process, await machine.ProcessIdAsync());
     }
@@ -63,7 +64,8 @@ public class ServiceUseTests
 
         Assert.Contains("may not use the socket", stranger.StandardOutput);
         Assert.DoesNotContain(ServiceMachine.Profile, stranger.StandardOutput);
-        Assert.Equal((CurlGotNoAnswer, ""), (root.ExitCode, root.StandardOutput));
+        Assert.Contains(root.ExitCode, CurlGotNoAnswer);
+        Assert.Equal("", root.StandardOutput);
         Assert.Equal(0, agent.ExitCode);
         Assert.Contains(ServiceMachine.Profile, agent.StandardOutput);
     }
@@ -78,7 +80,7 @@ public class ServiceUseTests
 
         var locked = await machine.RunAsAgentAsync([.. CurlCommand("POST", BrokerProtocol.LockPath), "--include"]);
         var killed = await machine.RunAsAgentAsync("kill", $"{process}");
-        var stopped = await machine.RunAsAgentAsync("systemctl", "--no-ask-password", "stop", ServiceMachine.Unit);
+        var stopped = await machine.RunAsAgentAsync(ServiceMachine.Host.StopCommand);
 
         Assert.Contains(BrokerErrorCodes.LockNotAllowed, locked.StandardOutput);
         Assert.NotEqual(0, killed.ExitCode);
@@ -88,19 +90,28 @@ public class ServiceUseTests
     }
 
     [Fact]
+    public async Task While_the_service_is_stopped_the_client_says_so_and_nobody_takes_its_address()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
+        await using var cleanup = machine;
+        await machine.RequireRootAsync(ServiceMachine.Host.StopCommand);
+        await machine.WaitUntilAsync(async () => await machine.ProcessIdAsync() == 0, "The end of the process");
+
+        await machine.RequireClientNamesTheWayBackAsync();
+        await machine.RequireAddressIsClosedAsync();
+    }
+
+    [Fact]
     public async Task The_used_budget_survives_a_restart_and_a_crash()
     {
         await using var upstream = await SystemOne.StartAsync();
         var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
         await using var cleanup = machine;
-        await machine.RequireBrokerAsync(
-        [
-            "budget", "set", "--profile", ServiceMachine.Profile, "--provider", ServiceMachine.Endpoint, "--requests-per-day", "3",
-            "--service",
-        ]);
+        await machine.SetBudgetAsync("--requests-per-day", 3);
 
         Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
-        await machine.RequireRootAsync("systemctl", "restart", ServiceMachine.Unit);
+        Assert.True(await ServiceMachine.Host.RestartAsync(machine));
         Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
         Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
 
@@ -109,10 +120,40 @@ public class ServiceUseTests
         await machine.WaitUntilAsync(
             async () => await machine.ProcessIdAsync() is not 0 and var next && next != process
                 && await machine.ExistsAsync(ServiceMachine.Socket),
-            "The restart by systemd");
+            "The restart after a crash");
 
         Assert.Equal(ExitCodes.BudgetExhausted, (await machine.AskAsync()).ExitCode);
         Assert.Equal(3, upstream.Requests.Count);
+    }
+
+    /// <summary>The request was sent, so it stays in the used budget, with the tokens that it probably cost.</summary>
+    [Theory]
+    [InlineData("--requests-per-day")]
+    [InlineData("--input-tokens-per-day")]
+    public async Task A_request_that_an_interruption_cuts_off_is_not_given_back(string limit)
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        upstream.Respond = _ => SystemOne.Noul() with
+        {
+            Delay = upstream.Requests.Count == 1 ? TimeSpan.FromMinutes(2) : TimeSpan.Zero,
+        };
+        var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
+        await using var cleanup = machine;
+        await machine.SetBudgetAsync(limit, 1);
+        var process = await machine.ProcessIdAsync();
+
+        var cutOff = machine.AskAsync();
+        await machine.WaitUntilAsync(() => Task.FromResult(upstream.Requests.Count == 1), "The request to the upstream");
+        var interrupted = await ServiceMachine.Host.InterruptAsync(machine);
+        await machine.WaitUntilAsync(
+            async () => await machine.ProcessIdAsync() is not 0 and var next && next != process
+                && await machine.ExistsAsync(ServiceMachine.Socket),
+            "The start after the interruption");
+
+        Assert.True(interrupted.ExitCode == 0, interrupted.StandardError);
+        Assert.NotEqual(ExitCodes.Success, (await cutOff).ExitCode);
+        Assert.Equal(ExitCodes.BudgetExhausted, (await machine.AskAsync()).ExitCode);
+        Assert.Single(upstream.Requests);
     }
 
     [Fact]
@@ -121,20 +162,20 @@ public class ServiceUseTests
         await using var upstream = await SystemOne.StartAsync();
         var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
         await using var cleanup = machine;
-        const string budget = $"{ServiceMachine.Data}/budget.json";
+        var budget = $"{ServiceMachine.Host.Data}/budget.json";
 
-        await machine.RequireRootAsync("truncate", "--size=5", budget);
-        var restart = await machine.RunAsRootAsync("systemctl", "restart", ServiceMachine.Unit);
+        await machine.RequireRootAsync("sh", "-c", $"printf '{{\"' > '{budget}'");
+        var restarted = await ServiceMachine.Host.RestartAsync(machine);
         var refused = await machine.AskAsync();
         var status = await machine.RunAsAgentAsync(ServiceMachine.Broker, "service", "status");
-        var journal = await machine.JournalAsync();
+        var log = await machine.LogAsync();
         await machine.RequireRootAsync("rm", budget);
         await machine.RequireBrokerAsync(["service", "install"]);
 
-        Assert.NotEqual(0, restart.ExitCode);
+        Assert.False(restarted);
         Assert.Equal(ExitCodes.BrokerLocked, refused.ExitCode);
         Assert.Matches(@"Running:\s+no, it failed", status.StandardOutput);
-        Assert.Contains($"{budget} is damaged", journal);
+        Assert.Contains($"{budget} is damaged", log);
         Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
     }
 

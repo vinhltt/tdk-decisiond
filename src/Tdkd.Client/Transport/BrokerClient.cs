@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Tdkd.Client.Providers;
 using Tdkd.Contracts;
+using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
 
 namespace Tdkd.Client.Transport;
@@ -29,15 +30,18 @@ internal sealed class BrokerClient : IDisposable
     private readonly IReadOnlyList<BrokerAddress> _candidates;
     private readonly IBrokerTransport _transport;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
+    private readonly bool _hasService;
+    private readonly OsFamily _os;
     private readonly HttpClient _http;
     private BrokerAddress? _connected;
 
-    public BrokerClient(
-        IReadOnlyList<BrokerAddress> candidates, IBrokerTransport transport, Func<TimeSpan, CancellationToken, Task> delay)
+    public BrokerClient(ClientContext context)
     {
-        _candidates = candidates;
-        _transport = transport;
-        _delay = delay;
+        _candidates = context.BrokerAddresses;
+        _transport = context.Transport;
+        _delay = context.Delay;
+        _hasService = context.HasService;
+        _os = context.User.Os;
         _http = new HttpClient(new SocketsHttpHandler
         {
             UseProxy = false,
@@ -62,7 +66,7 @@ internal sealed class BrokerClient : IDisposable
         var response = await SendAsync(
             () => new HttpRequestMessage(HttpMethod.Get, BrokerProtocol.StatusPath),
             StatusTimeout,
-            new BrokerNotRunningException(": something listens on its socket but does not answer"),
+            () => NotRunning(": something listens on its socket but does not answer", IsConnectedToService),
             cancellationToken);
         if (response.Status != 200)
         {
@@ -100,13 +104,14 @@ internal sealed class BrokerClient : IDisposable
                 },
             },
             ForwardTimeout,
-            new ClientException(ExitCodes.UpstreamFailed, "the broker got no answer from the upstream in time"),
+            () => new ClientException(ExitCodes.UpstreamFailed, "the broker got no answer from the upstream in time"),
             cancellationToken,
             profile);
 
     private async ValueTask<Stream> ConnectAsync(CancellationToken cancellationToken)
     {
         var problems = "";
+        var isServiceSilent = false;
         foreach (var address in _connected is { } known ? [known] : _candidates)
         {
             var result = await _transport.ConnectAsync(address, cancellationToken);
@@ -117,15 +122,25 @@ internal sealed class BrokerClient : IDisposable
             }
 
             problems += result.Problem is { } problem ? $" ({problem})" : "";
+
+            // A service that is closed to this user runs, so it need not be started again.
+            isServiceSilent |= address.Level == ProtectionLevel.L2 && !result.IsClosedToUser;
         }
 
-        throw new BrokerNotRunningException(problems);
+        throw NotRunning(problems, isServiceSilent);
     }
+
+    private bool IsConnectedToService => _connected?.Level == ProtectionLevel.L2;
+
+    private BrokerNotRunningException NotRunning(string detail, bool isServiceExpected) =>
+        _hasService && isServiceExpected
+            ? BrokerNotRunningException.ForService(detail, _os)
+            : new BrokerNotRunningException(detail);
 
     private async Task<UpstreamResponse> SendAsync(
         Func<HttpRequestMessage> createRequest,
         TimeSpan timeout,
-        ClientException onTimeout,
+        Func<ClientException> onTimeout,
         CancellationToken cancellationToken,
         string? profile = null)
     {
@@ -143,7 +158,7 @@ internal sealed class BrokerClient : IDisposable
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                throw onTimeout;
+                throw onTimeout();
             }
             catch (HttpRequestException exception)
             {
@@ -161,14 +176,14 @@ internal sealed class BrokerClient : IDisposable
     }
 
     /// <summary>Returns the failure when trying again can help, and throws when it cannot.</summary>
-    private static BrokerNotRunningException LostConnection(HttpRequestException exception) => exception switch
+    private BrokerNotRunningException LostConnection(HttpRequestException exception) => exception switch
     {
         { InnerException: BrokerNotRunningException absent } => absent,
         { InnerException: ClientException refused } => throw refused,
         { HttpRequestError: HttpRequestError.ConfigurationLimitExceeded } => throw new ClientException(
             ExitCodes.UpstreamFailed, $"the response is larger than {MaxResponseBytes / (1024 * 1024)} MiB", exception),
         { HttpRequestError: HttpRequestError.InvalidResponse } => throw Mismatch(),
-        _ => new BrokerNotRunningException(": it closed the connection"),
+        _ => NotRunning(": it closed the connection", IsConnectedToService),
     };
 
     private static async Task<UpstreamResponse> ReadAsync(

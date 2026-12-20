@@ -1,3 +1,5 @@
+using Tdkd.Contracts.Protocol;
+
 namespace Tdkd.Contracts.Configuration;
 
 /// <summary>
@@ -18,8 +20,19 @@ public sealed record ServicePaths(string SettingsDirectory, string DataDirectory
         OsFamily.MacOS => new(
             $"/Library/Application Support/{AppName}",
             $"/Library/Application Support/{AppName}/data",
-            $"/var/run/{AppName}"),
+            // Not below /var/run, which is empty after every start of the machine, and launchd makes no folder for a job.
+            $"/Library/Application Support/{AppName}/run"),
         _ => new($"/etc/{AppName}", $"/var/lib/{AppName}", $"/run/{AppName}"),
+    };
+
+    /// <summary>What an administrator types to start the service again, whatever state it is in. On Windows it is for PowerShell.</summary>
+    public static string RestartCommandFor(OsFamily os) => os switch
+    {
+        OsFamily.Windows => $"Restart-Service {BrokerAddress.WindowsServiceName}",
+
+        // The commands of launchd differ for a job that runs, one that was stopped and one that was switched off.
+        OsFamily.MacOS => "sudo /opt/tdkd/bin/tdkd-broker service install",
+        _ => "sudo systemctl restart tdkd-broker",
     };
 
     private static ServicePaths ForWindows(string root) => new(root, $@"{root}\data", $@"{root}\run");

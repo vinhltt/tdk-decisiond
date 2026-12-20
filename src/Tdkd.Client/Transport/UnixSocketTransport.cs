@@ -20,7 +20,7 @@ internal sealed class UnixSocketTransport(BrokerTrust trust) : IBrokerTransport
         }
         catch (SocketException exception) when (exception.SocketErrorCode == SocketError.AccessDenied)
         {
-            return new ConnectResult(null, $"this user may not use the socket {SafeText.OneLine(address.Location)}");
+            return ConnectResult.ClosedToUser($"socket {SafeText.OneLine(address.Location)}");
         }
         catch (SocketException)
         {

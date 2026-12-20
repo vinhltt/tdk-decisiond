@@ -17,7 +17,7 @@ internal sealed class ClientSession : IDisposable
     {
         _config = UserConfigFile.Load(TdkdPaths.For(context.User).ConfigFile);
         Selected = new ProfileSelector(context.User, _config).Select(profileOption, context.CurrentDirectory());
-        Broker = new BrokerClient(context.BrokerAddresses, context.Transport, context.Delay);
+        Broker = new BrokerClient(context);
     }
 
     /// <summary>Null when no source names a profile.</summary>

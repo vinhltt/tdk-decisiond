@@ -6,7 +6,8 @@
 # Options go after "sh -s --":
 #
 #   --version X   install version X instead of the newest release
-#   --system      install into /usr/local/bin for the broker service; must run as root, so pipe into "sudo sh -s -- --system"
+#   --system      install into /usr/local/bin for the broker service, or into /opt/tdkd/bin on macOS; must run as root, so pipe
+#                 into "sudo sh -s -- --system"
 #
 # Nothing is installed before the signature of the checksum list, the checksums and the version of both programs were
 # checked. The list names no version, so an old release could be served again under a new number; the programs themselves
@@ -140,20 +141,23 @@ has_acl() {
   ls -ld "$1" | awk '{ exit !($1 ~ /[+]$/) }'
 }
 
-# Prints "unsafe" when an access control list lets an account other than this one write to the folder. Linux and the other
-# systems with getfacl list the entries; the group part of the mode is only the mask there, so the entries decide.
+# Prints "unsafe" when an access control list of macOS lets an account other than this one change the folder. An entry that denies
+# something does no harm.
+mac_acl_verdict() {
+  # The one of the system: another ls in the PATH may not know these lists.
+  entries="$(/bin/ls -led "$1")" || fail "could not examine $1"
+  echo "$entries" | awk -v me="$(id -un)" '
+    /^ *[0-9]+: / {
+      for (i = 2; i < NF; i++) if ($i == "allow") {
+        if ($(i + 1) ~ /(write|delete|append|add_file|add_subdirectory|delete_child|writeattr|writeextattr|chown|writesecurity)/ \
+          && $2 != "user:" me && $2 != "user:root") print "unsafe"
+      }
+    }'
+}
+
+# Prints "unsafe" when an access control list lets an account other than this one write to the folder. getfacl lists the entries;
+# the group part of the mode is only the mask there, so the entries decide.
 acl_verdict() {
-  if [ "$(uname -s)" = Darwin ]; then
-    # shellcheck disable=SC2012 # only ls prints the ACL marker, the owner and the group in one place
-    ls -led "$1" | awk -v me="$(id -un)" '
-      /^ *[0-9]+: / {
-        for (i = 2; i < NF; i++) if ($i == "allow") {
-          if ($(i + 1) ~ /(write|delete|append|add_file|add_subdirectory|delete_child|writeattr|writeextattr|chown|writesecurity)/ \
-            && $2 != "user:" me && $2 != "user:root") print "unsafe"
-        }
-      }'
-    return 0
-  fi
   command -v getfacl >/dev/null 2>&1 ||
     fail "$1 has an access control list that this script cannot read without getfacl. Install it (package acl), or remove the list with: setfacl -b $1. Nothing was installed."
   getfacl -cn -- "$1" 2>/dev/null | awk -F: -v me="$safe_user" -v private="$private" -v group="$2" '
@@ -186,10 +190,16 @@ check_folder() {
   fi
   # shellcheck disable=SC2012 # only ls prints the ACL marker, the owner and the group in one place
   group="$(ls -ldn "$1" | awk '{ print $4 }')"
-  if has_acl "$1"; then
-    [ -z "$(acl_verdict "$1" "$group")" ] ||
-      fail "$1 has an access control list that lets users other than $trusted_writer change it, and they could replace the programs. Nothing was installed. Run: setfacl -b $1"
-  elif [ -n "$(find -H "$1" -prune -perm -0020)" ] && [ "$group" != 0 ] && [ "$group" != "$private" ]; then
+  acl_problem="$1 has an access control list that lets users other than $trusted_writer change it, and they could replace the programs. Nothing was installed."
+  if [ "$(uname -s)" = Darwin ]; then
+    # It counts on top of the mode there. "ls -l" shows no plus sign when the folder has extended attributes as well.
+    verdict="$(mac_acl_verdict "$1")" || exit 1
+    [ -z "$verdict" ] || fail "$acl_problem Run: chmod -N $1"
+  elif has_acl "$1"; then
+    [ -z "$(acl_verdict "$1" "$group")" ] || fail "$acl_problem Run: setfacl -b $1"
+    return 0
+  fi
+  if [ -n "$(find -H "$1" -prune -perm -0020)" ] && [ "$group" != 0 ] && [ "$group" != "$private" ]; then
     fail "$1 can be changed by users other than $trusted_writer, who could replace the programs. Nothing was installed. Run: chmod go-w $1"
   fi
 }
@@ -255,6 +265,13 @@ remove_old_staging() {
   find "$install_folder" -maxdepth 1 -type d -name '.tdkd-install.*' -mmin +60 -exec rm -rf {} + 2>/dev/null || true
 }
 
+# Every new terminal window on macOS looks for programs in the folders that these files name.
+add_to_mac_path() {
+  if ! { echo "$install_folder" >/etc/paths.d/tdkd && chmod 644 /etc/paths.d/tdkd; }; then
+    echo "tdkd: /etc/paths.d/tdkd could not be written, so call the programs with their folder: $install_folder" >&2
+  fi
+}
+
 # The programs are started and renamed from inside the install folder: renaming is one step only within a file system, and
 # the folder for temporary files may not allow programs to run.
 install_programs() {
@@ -295,6 +312,11 @@ restore_client() {
 
 print_next_steps() {
   echo "Installed tdkd and tdkd-broker $version in $install_folder."
+  if [ "$mac_system_install" = yes ]; then
+    echo "A new terminal window finds them there."
+    echo "Next, unless the broker service is installed already, run this yourself in a terminal: sudo $install_folder/tdkd-broker service install"
+    return
+  fi
   case ":${PATH:-}:" in
     *":$install_folder:"*) ;;
     *) echo "Add $install_folder to your PATH, for example in ~/.profile: export PATH=\"$install_folder:\$PATH\"" ;;
@@ -325,8 +347,9 @@ main() {
   done
 
   if [ "$system_install" = yes ]; then
-    [ "$(id -u)" -eq 0 ] || fail "--system installs into /usr/local/bin and must run as root; pipe the script into: sudo sh -s -- --system"
     install_folder='/usr/local/bin'
+    if [ "$(uname -s)" = Darwin ]; then install_folder='/opt/tdkd/bin'; fi
+    [ "$(id -u)" -eq 0 ] || fail "--system installs into $install_folder and must run as root; pipe the script into: sudo sh -s -- --system"
   else
     [ -n "${HOME:-}" ] || fail "HOME is not set, so there is no folder to install into"
     install_folder="$HOME/.local/bin"
@@ -334,6 +357,8 @@ main() {
 
   check_tools
   platform="$(find_platform)" || exit 1
+  mac_system_install=no
+  case "$system_install $platform" in "yes osx-"*) mac_system_install=yes ;; esac
 
   protocols='=https'
   base_url="$releases_page"
@@ -360,6 +385,7 @@ main() {
     check_checksum "$program-$platform"
   done
   install_programs
+  if [ "$mac_system_install" = yes ]; then add_to_mac_path; fi
   print_next_steps
 }
 

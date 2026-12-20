@@ -116,6 +116,7 @@ public sealed class NamedPipeTransportTests
 
         Assert.Null(result.Stream);
         Assert.Equal($"this user may not use the pipe {_name}", result.Problem);
+        Assert.True(result.IsClosedToUser);
     }
 
     [Fact]

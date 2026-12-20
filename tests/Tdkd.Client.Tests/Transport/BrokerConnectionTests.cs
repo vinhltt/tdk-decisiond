@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Sockets;
 using Tdkd.Client.Transport;
 using Tdkd.Contracts;
@@ -135,6 +136,56 @@ public sealed class BrokerConnectionTests : IDisposable
     }
 
     [Fact]
+    public void A_service_that_does_not_run_is_reported_with_the_command_that_starts_it()
+    {
+        UseBothSockets();
+        _client.HasService = true;
+        var state = $"not answering, although the broker service is installed. {Guidance.RestartService(_client.User.Os)}";
+
+        var asked = _client.Run(Ask);
+        var status = _client.Run("status");
+
+        Assert.Equal(ExitCodes.BrokerLocked, asked.ExitCode);
+        Assert.Contains($"the broker is {state}", asked.Error);
+        Assert.Equal(ExitCodes.Success, status.ExitCode);
+        Assert.Contains($"broker: {state}", status.Output);
+    }
+
+    [Fact]
+    public async Task A_service_that_hangs_ends_the_call_in_time_and_is_reported_in_the_same_way()
+    {
+        await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
+        service.IsFrozen = true;
+        UseBothSockets();
+        _client.Trust = new BrokerTrust(ClientHarness.CurrentUser, serviceUser: ClientHarness.CurrentUser);
+        _client.HasService = true;
+        var watch = Stopwatch.StartNew();
+
+        var result = _client.Run(Ask);
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15), $"It took {watch.Elapsed}");
+        Assert.Equal(ExitCodes.BrokerLocked, result.ExitCode);
+        Assert.Contains("something listens on its socket but does not answer", result.Error);
+        Assert.Contains(Guidance.RestartService(_client.User.Os), result.Error);
+    }
+
+    /// <summary>The user works with a broker of their own here, so to start the service again is not what helps.</summary>
+    [Fact]
+    public async Task A_broker_of_the_user_that_ends_is_not_mistaken_for_the_service()
+    {
+        await using var user = await FakeBroker.StartAsync(_client.UserSocket);
+        user.Forward = _ => null;
+        UseBothSockets();
+        _client.HasService = true;
+
+        var result = _client.Run(Ask);
+
+        Assert.Equal(ExitCodes.BrokerLocked, result.ExitCode);
+        Assert.Contains($"it closed the connection. {Guidance.Unlock}", result.Error);
+        Assert.DoesNotContain("starts the service again", result.Error);
+    }
+
+    [Fact]
     public async Task A_service_that_excludes_this_user_is_named_when_there_is_no_other_broker()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix sockets only");
@@ -142,11 +193,13 @@ public sealed class BrokerConnectionTests : IDisposable
         await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
         UseBothSockets();
         MakeUnreachable(_client.ServiceSocket);
+        _client.HasService = true;
 
         var result = _client.Run(Ask);
 
         Assert.Equal(ExitCodes.BrokerLocked, result.ExitCode);
         Assert.Contains($"this user may not use the socket {_client.ServiceSocket}", result.Error);
+        Assert.DoesNotContain("starts the service again", result.Error);
         Assert.Empty(service.Requests);
     }
 

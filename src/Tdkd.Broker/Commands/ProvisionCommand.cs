@@ -18,9 +18,10 @@ internal static class ProvisionCommand
                 --requests-per-day 200
             """
         : $"""
-              {ServicePlatform.AdministratorCommand("provision --profile sample-dev --provider openrouter")}
-              {ServicePlatform.AdministratorCommand("budget set --profile sample-dev --provider openrouter")} \
-                --requests-per-day 200 --service
+              {ServicePlatform.AdministratorCommand("provision --profile sample-dev")} \
+                --provider openrouter
+              {ServicePlatform.AdministratorCommand("budget set --profile sample-dev")} \
+                --provider openrouter --requests-per-day 200 --service
             """;
 
     public static Command Create(Func<CommandEnvironment> environment)

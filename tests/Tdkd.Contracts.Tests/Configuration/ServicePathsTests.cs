@@ -8,7 +8,8 @@ public class ServicePathsTests
     [Theory]
     [InlineData(OsFamily.Linux, "/etc/tdkd", "/var/lib/tdkd", "/run/tdkd")]
     [InlineData(
-        OsFamily.MacOS, "/Library/Application Support/tdkd", "/Library/Application Support/tdkd/data", "/var/run/tdkd")]
+        OsFamily.MacOS, "/Library/Application Support/tdkd", "/Library/Application Support/tdkd/data",
+        "/Library/Application Support/tdkd/run")]
     public void Every_system_has_fixed_folders(OsFamily os, string settings, string data, string runtime) =>
         Assert.Equal(new ServicePaths(settings, data, runtime), ServicePaths.For(os));
 
@@ -17,6 +18,13 @@ public class ServicePathsTests
     [InlineData(OsFamily.MacOS)]
     public void The_socket_of_the_service_is_in_its_runtime_folder(OsFamily os) =>
         Assert.Equal($"{ServicePaths.For(os).RuntimeDirectory}/broker.sock", BrokerAddress.ForService(os).Location);
+
+    [Theory]
+    [InlineData(OsFamily.Linux, "sudo systemctl restart tdkd-broker")]
+    [InlineData(OsFamily.MacOS, "sudo /opt/tdkd/bin/tdkd-broker service install")]
+    [InlineData(OsFamily.Windows, "Restart-Service tdkd-broker")]
+    public void The_command_that_starts_the_service_again_fits_the_system(OsFamily os, string command) =>
+        Assert.Equal(command, ServicePaths.RestartCommandFor(os));
 
     [Fact]
     public void The_data_is_apart_from_what_everyone_may_read() => Assert.All(

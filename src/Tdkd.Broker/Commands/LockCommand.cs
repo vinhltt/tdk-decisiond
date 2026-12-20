@@ -39,7 +39,8 @@ internal static class LockCommand
         switch (listener.Kind)
         {
             case ListenerKind.None:
-                return (ExitCodes.Success, $"No broker answers at {address}, so nothing was locked.");
+                return (ExitCodes.Success,
+                    $"No broker answers at {address}, so nothing was locked.{RunningBroker.DoubtAbout(channel)}");
 
             case ListenerKind.Silent:
                 var reason = listener.Problem is null ? "" : $" ({listener.Problem})";
@@ -57,7 +58,8 @@ internal static class LockCommand
                 {
                     StopOutcome.Stopped => (ExitCodes.Success, "Locked: the keys are wiped and the broker has stopped."),
                     StopOutcome.Unconfirmed => (ExitCodes.Success,
-                        $"No broker answers at {address} any more, but it did not confirm that its keys are wiped."),
+                        $"No broker answers at {address} any more, but it did not confirm that its keys are wiped."
+                        + RunningBroker.DoubtAbout(channel)),
                     _ => (ExitCodes.InternalError, $"The broker did not stop when asked. {RunningBroker.HowToEnd}"),
                 };
         }

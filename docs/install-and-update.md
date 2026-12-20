@@ -48,13 +48,15 @@ curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/ins
 
 ## Install for the broker service
 
-The [broker service](provision-l2.md) needs the programs in a folder that only an administrator can change. On Linux, install them into `/usr/local/bin`:
+The [broker service](provision-l2.md) needs the programs in a folder that only an administrator can change. On Linux and macOS, this installs them into `/usr/local/bin` (Linux) or `/opt/tdkd/bin` (macOS):
 
 ```sh
 curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | sudo sh -s -- --system
 ```
 
 The script refuses a folder that another account could change, because whoever can replace the broker can take its keys. [What the install script checks](#what-the-install-script-checks) says which folders count.
+
+On macOS, the script also writes `/etc/paths.d/tdkd`, so a new terminal window finds the programs. If you installed them for your own user before, remove that copy: two copies are easy to mix up.
 
 On Windows, `-System` installs into `C:\Program Files\tdkd`, where only administrators can change the programs. Run it in a PowerShell that you started with "Run as administrator":
 
@@ -69,7 +71,7 @@ You do not have to do anything for these checks. Nothing is installed when one o
 1. The signature of the checksum list, `SHA256SUMS`, against a public key that is part of the script. No option and no variable changes that key.
 2. The SHA-256 checksum of both programs against that list.
 3. The version that both programs print, against the version that was asked for. This catches an old release that is served under a new number.
-4. Who can change the install folder, on Linux, macOS and Windows, for your own folder as well as for `--system`. The script refuses it when another account could replace the programs there, and the message names the folder and the command that takes the access away. On Linux and macOS that covers the folder, every folder above it (the real place, when the folder is a link), and the access control list of each. A folder above that everybody may write to is fine when it has the sticky bit, as `/tmp` has, and a group that only you belong to is fine too. The same holds for `tdkd-broker update`. To repair a refusal, take the access away with `chmod go-w <folder>`, or with `setfacl -b <folder>` when the folder has an access control list. Without `getfacl`, the script cannot read such a list and asks you to install it or to remove the list.
+4. Who can change the install folder, on Linux, macOS and Windows, for your own folder as well as for `--system`. The script refuses it when another account could replace the programs there, and the message names the folder and the command that takes the access away. On Linux and macOS that covers the folder, every folder above it (the real place, when the folder is a link), and the access control list of each. A folder above that everybody may write to is fine when it has the sticky bit, as `/tmp` has, and a group that only you belong to is fine too. The same holds for `tdkd-broker update`. To repair a refusal, take the access away with `chmod go-w <folder>`, or with `setfacl -b <folder>` on Linux or `chmod -N <folder>` on macOS when the folder has an access control list. Without `getfacl`, the script cannot read such a list and asks you to install it or to remove the list.
 5. Whether the release is older than the programs that are installed. Without `--version` the script then refuses and names the version to ask for. With `--version` it goes back and says so.
 
 If the script is cut off between replacing the two programs, for example by a power failure, run it again: both programs are then replaced as a pair. A staging folder named `.tdkd-install.*` that an earlier run left in the install folder is removed by the next run once it is an hour old.
@@ -100,6 +102,8 @@ openssl dgst -sha256 -verify release-signing-key.pub.pem -signature SHA256SUMS.s
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
+On macOS, write `shasum -a 256` instead of `sha256sum`.
+
 ## Warnings of macOS and Windows
 
 - **macOS:** the programs are signed ad hoc and are not notarized by Apple. Gatekeeper rejects a copy that is marked as downloaded with a browser, so macOS can refuse to open it. Install with the script, which checks the release signature itself. We have not tried a download with a real browser.
@@ -119,7 +123,9 @@ The command checks the signature, the checksums and the version, replaces both p
 sudo tdkd-broker update
 ```
 
-On Linux, the automatic restart of a real service by `update` has only been tested with a stand-in for the service so far. Check with `tdkd-broker service status` afterwards.
+On macOS, write `sudo /opt/tdkd/bin/tdkd-broker update`.
+
+On Linux and macOS, the automatic restart of a real service by `update` has only been tested with a stand-in for the service so far. Check with `tdkd-broker service status` afterwards.
 
 On Windows, only the programs in `C:\Program Files\tdkd` update the service. Run this in a PowerShell that you started with "Run as administrator". If you also have the programs in your own folder, update those afterwards, as yourself.
 
@@ -162,11 +168,24 @@ Run the commands that fit your installation. The second step deletes your vault 
    rm -r ~/.local/share/tdkd ~/.local/state/tdkd ~/.config/tdkd
    ```
 
+   On macOS, everything is in one folder:
+
+   ```sh
+   rm -r ~/Library/Application\ Support/tdkd
+   ```
+
 3. If you installed the service, remove it before its programs. You are asked whether to delete its vault.
 
    ```sh
    sudo tdkd-broker service uninstall
    sudo rm /usr/local/bin/tdkd /usr/local/bin/tdkd-broker
+   ```
+
+   On macOS:
+
+   ```sh
+   sudo /opt/tdkd/bin/tdkd-broker service uninstall
+   sudo rm -r /opt/tdkd /etc/paths.d/tdkd
    ```
 
    On Windows, in a PowerShell that you started with "Run as administrator":

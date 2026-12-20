@@ -29,6 +29,12 @@ internal interface IBrokerChannel
     string? Problem => null;
 
     /// <summary>
+    /// True when a broker may be there although <see cref="ConnectAsync"/> returned null, because the system gives the same
+    /// answer for one that hangs. Whoever tells the user that no broker answers then has to say so.
+    /// </summary>
+    bool MayHideBroker => false;
+
+    /// <summary>
     /// Connects, and checks under which account the listener runs before the caller can send a byte. Being the right
     /// account does not make it a broker; what it answers is still only a claim.
     /// </summary>

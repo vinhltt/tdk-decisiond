@@ -32,7 +32,7 @@ internal sealed class WindowsServiceManager : IServiceManager
 
     public string LogCommand => ServiceEventLog.ReadCommand;
 
-    public string RestartCommand => $"Restart-Service {InstalledService.Name}";
+    public string RestartCommand => ServicePaths.RestartCommandFor(OsFamily.Windows);
 
     public bool IsAdministrator => Environment.IsPrivilegedProcess;
 

@@ -24,11 +24,10 @@ The short version:
 |---|---|---|
 | Linux | Works | Works with systemd |
 | WSL 2 | Stops only accidental leaks while Windows interop is on | Not supported while Windows interop is on |
-| macOS | Works, [with more ways around it](#macos) | Not available yet |
+| macOS | Works, [with more ways around it](#macos) | Works |
 | Windows | Works, [with more ways around it](#windows) | Works, and is a boundary [only for a standard account](#the-service-on-windows) |
 
-<!-- pending: macos -->
-Everything below describes Linux, and the sections about [macOS](#macos) and [Windows](#windows) say what is different there. This page will say what holds for the service on macOS when it works there.
+Everything below describes Linux, and the sections about [macOS](#macos) and [Windows](#windows) say what is different there.
 
 ## What the broker does at both levels
 
@@ -88,6 +87,12 @@ That is still no boundary against a program that targets the broker, and `tdkd s
 - **A program that may debug others can read the memory.** Any program can sign itself as a debugger. Where macOS lets your account debug other programs, such a program reads the keys out of the running broker, and nothing in the broker can refuse it. We tested this on machines where System Integrity Protection is off.
 
 We have not tested a Mac where System Integrity Protection is on, which is how Macs are delivered. It may stop that program, but do not rely on it.
+
+The service (L2) is the boundary that L1 is not. It runs under the account `_tdkd`, and macOS refused every attempt of another account to read its memory, variables and files or to switch it off. This is tested with System Integrity Protection off and with every program allowed to debug, which is the best case for an attacker. Root succeeded each time, so [the same conditions](#when-l2-holds) hold as on Linux, with these differences:
+
+- **The programs are in `/opt/tdkd/bin`**, where only root can change them, because `/usr/local/bin` often belongs to the user who installed Homebrew. Commands for the service refuse to run from a place that other users can change. Call them with the whole path after `sudo`, because `sudo` looks through your own folders on macOS. A false broker in one of them would not refuse anything.
+- **What opens the vault is a plain file** that only the service and root can read. Turn on FileVault if somebody could copy the disk.
+- **Every user of the machine can restart or freeze the service**, also one who is not on its list. macOS allows that for every system service, with `launchctl kickstart`, and no setting of the service prevents it. Requests that are running break off, and a frozen service answers nobody until it is started again. The user cannot read a key that way and gets no used budget back, because the service writes a request down before it sends it. Nobody else can take the place of the service meanwhile: only root and the service itself can write to the folder of its socket. `tdkd` waits a few seconds at most, says that the service does not answer, and names the command that starts it again: `sudo /opt/tdkd/bin/tdkd-broker service install`.
 
 ## Windows
 
@@ -179,7 +184,8 @@ The tests below run on every change, on Linux x64 and arm64, most of them also o
 | Commands refuse to run without a terminal | [NoTerminalTests](../tests/Tdkd.E2E.Tests/Unlock/NoTerminalTests.cs), [VaultProtectionTests](../tests/Tdkd.Broker.Tests/Commands/VaultProtectionTests.cs) |
 | Install and update refuse a folder that others can change, and an older release | [ShellInstallScriptTests](../tests/Tdkd.E2E.Tests/Install/ShellInstallScriptTests.cs), [UpdateCommandTests](../tests/Tdkd.E2E.Tests/Install/UpdateCommandTests.cs), [WriteAccessAclTests](../tests/Tdkd.Broker.Tests/Update/WriteAccessAclTests.cs) |
 | Keys from variables and helpers | [EnvironmentKeyTests](../tests/Tdkd.E2E.Tests/KeySources/EnvironmentKeyTests.cs), [HelperKeyTests](../tests/Tdkd.E2E.Tests/KeySources/HelperKeyTests.cs) |
-| The service on Linux, attacked by an ordinary user | [KeyExposureTests](../tests/Tdkd.E2E.Tests/LinuxService/KeyExposureTests.cs), [ServiceUseTests](../tests/Tdkd.E2E.Tests/LinuxService/ServiceUseTests.cs), [InstallationTests](../tests/Tdkd.E2E.Tests/LinuxService/InstallationTests.cs) |
+| The service on Linux and macOS, attacked by an ordinary user | [KeyExposureTests](../tests/Tdkd.E2E.Tests/Service/KeyExposureTests.cs), [ServiceUseTests](../tests/Tdkd.E2E.Tests/Service/ServiceUseTests.cs), [InstallationTests](../tests/Tdkd.E2E.Tests/Service/InstallationTests.cs) |
+| What protects the service on one system alone | Linux: [SystemdServiceTests](../tests/Tdkd.E2E.Tests/Service/SystemdServiceTests.cs), macOS: [LaunchdServiceTests](../tests/Tdkd.E2E.Tests/Service/LaunchdServiceTests.cs) |
 | The service on Windows, attacked by a standard user and an administrator | [KeyExposureTests](../tests/Tdkd.E2E.Tests/WindowsService/KeyExposureTests.cs), [ServiceUseTests](../tests/Tdkd.E2E.Tests/WindowsService/ServiceUseTests.cs), [InstallationTests](../tests/Tdkd.E2E.Tests/WindowsService/InstallationTests.cs), [ServiceFilesTests](../tests/Tdkd.Broker.Tests/Platform/Windows/ServiceFilesTests.cs) |
 
 Where this page says that something was not tried or not tested, no test covers it.

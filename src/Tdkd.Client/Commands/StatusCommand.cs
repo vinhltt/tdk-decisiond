@@ -73,7 +73,7 @@ internal static class StatusCommand
     private static async Task<(ConnectedBroker? Broker, ClientException? Failure)> FindBrokerAsync(
         ClientContext context, CancellationToken cancellationToken)
     {
-        using var client = new BrokerClient(context.BrokerAddresses, context.Transport, context.Delay);
+        using var client = new BrokerClient(context);
         try
         {
             return (await client.GetStatusAsync(cancellationToken), null);
