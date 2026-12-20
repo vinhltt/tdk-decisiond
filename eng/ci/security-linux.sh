@@ -75,7 +75,8 @@ run_tests() {
 }
 
 # Tests of other systems, of the system service, of the installer, of real providers and of age run in jobs of their own.
-elsewhere="FullyQualifiedName!~.Windows.&FullyQualifiedName!~.MacOS.&FullyQualifiedName!~.LinuxService."
+elsewhere="FullyQualifiedName!~.Windows.&FullyQualifiedName!~.WindowsService.&FullyQualifiedName!~.MacOS."
+elsewhere="$elsewhere&FullyQualifiedName!~.LinuxService."
 elsewhere="$elsewhere&FullyQualifiedName!~.Install.&FullyQualifiedName!~.Live.&Category!=AgeInterop"
 
 # "sudo --user" would start the tests with a core limit of 0, and then no program at all leaves a dump.
