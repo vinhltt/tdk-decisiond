@@ -100,10 +100,14 @@ internal static partial class MacAccessList
         .Any(line => line.Split(':') is not [var kind, _, _, var id, var decision, var permissions]
             || (decision.Split(',')[0] != "deny" && matters(permissions) && !IsTrusted(kind, id, user)));
 
-    /// <summary>The group of root is trusted as well, like in the mode of a file.</summary>
+    /// <summary>
+    /// Only root and this user, as users. No group is trusted, not even the one of root: who is in it is kept in the directory
+    /// service of macOS, which this program does not read.
+    /// </summary>
     private static bool IsTrusted(string kind, string id, uint user) =>
-        uint.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
-        && (number == UnixIdentity.Root || (kind == "user" && number == user));
+        kind == "user"
+        && uint.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+        && (number == UnixIdentity.Root || number == user);
 
     [SupportedOSPlatform("macos")]
     private static string? Read(string path)

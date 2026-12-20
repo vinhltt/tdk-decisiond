@@ -131,8 +131,9 @@ internal static class WriteAccess
         OthersCanWrite(
             UnixFile.Read(path),
             user,
-            ReadLines("/etc/passwd"),
-            ReadLines("/etc/group"),
+            // The members of a group are kept in the directory service of macOS and not in these files, so there no group is private.
+            OperatingSystem.IsMacOS() ? [] : ReadLines("/etc/passwd"),
+            OperatingSystem.IsMacOS() ? [] : ReadLines("/etc/group"),
             PosixAcl.Read(path),
             ancestor)
         || (OperatingSystem.IsMacOS() && MacAccessList.OthersCanChange(path, user));
@@ -174,14 +175,15 @@ internal static class WriteAccess
         }
 
         var groupWrites = writers?.GroupOwner ?? file.Mode.HasFlag(UnixFileMode.GroupWrite);
-        if (groupWrites && file.Group != 0 && !IsPrivateGroup(file.Group, user, accounts, groups))
+        // No group is trusted because of its number: the group of root counts as private when root is alone in it, like any other.
+        if (groupWrites && !IsPrivateGroup(file.Group, user, accounts, groups))
         {
             return true;
         }
 
         return writers is not null
             && (writers.Users.Any(id => id != 0 && id != user)
-                || writers.Groups.Any(id => id != 0 && !IsPrivateGroup(id, user, accounts, groups)));
+                || writers.Groups.Any(id => !IsPrivateGroup(id, user, accounts, groups)));
     }
 
     /// <summary>

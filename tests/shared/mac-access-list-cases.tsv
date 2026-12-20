@@ -1,0 +1,19 @@
+# Entries of an access list of macOS that the install script and MacAccessList must judge in the same way. Columns, tab-separated:
+#   id | kind (user or group) | name ("me" is the user who asks, with the number 501) | number | decision | flags of inheritance ("-" for none)
+#   | permissions | whether the entry lets somebody else change the folder | whether it lets somebody else do anything at all
+# Only the first of the two verdicts is judged by the install script, which asks about changes.
+other-user-reads-only	user	other	502	allow	-	read,execute,readattr,readextattr,readsecurity	false	true
+other-user-writes	user	other	502	allow	-	read,write	true	true
+other-user-deletes-a-child	user	other	502	allow	-	delete_child	true	true
+other-user-adds-a-file-with-inheritance	user	other	502	allow	file_inherit,directory_inherit	list,add_file,search	true	true
+other-user-lists-with-inheritance	user	other	502	allow	file_inherit,directory_inherit	list,search,read	false	true
+other-user-has-a-right-nobody-knows	user	other	502	allow	-	sample_new_right	true	true
+the-user-itself-writes	user	me	501	allow	-	read,write	false	false
+root-as-a-user-writes	user	root	0	allow	-	write	false	false
+group-of-root-writes	group	wheel	0	allow	-	write	true	true
+group-of-root-deletes-a-child	group	wheel	0	allow	-	delete_child	true	true
+group-of-root-only-reads	group	wheel	0	allow	-	read	false	true
+group-of-root-is-denied	group	wheel	0	deny	-	write	false	false
+group-with-the-number-of-the-user-writes	group	staff	501	allow	-	write	true	true
+everyone-is-denied	group	everyone	12	deny	-	delete	false	false
+everyone-appends	group	everyone	12	allow	-	append	true	true

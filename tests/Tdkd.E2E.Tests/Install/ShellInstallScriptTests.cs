@@ -323,6 +323,14 @@ public sealed class ShellInstallScriptTests : IDisposable
         WriteProgram(list, $"case \"$2\" in */.local) echo \"drwxrwxrwt+ 2 u g 64 d $2\"; {entry} ;; *) echo \"drwxr-xr-x 2 u g 64 d $2\" ;; esac\n");
         var above = Path.GetDirectoryName(_user.InstallFolder)!;
         Directory.CreateDirectory(_user.InstallFolder);
+
+        // No group is private on macOS, so no folder on the way may be writable by a group.
+        foreach (var folder in new[] { Path.GetDirectoryName(_user.Home)!, _user.Home, _user.InstallFolder })
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        }
+
         File.SetUnixFileMode(above, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
             | UnixFileMode.OtherWrite | UnixFileMode.OtherRead | UnixFileMode.OtherExecute | UnixFileMode.StickyBit);
 
@@ -338,6 +346,35 @@ public sealed class ShellInstallScriptTests : IDisposable
         {
             Assert.DoesNotContain("access control list", result.StandardError);
         }
+    }
+
+    [Theory]
+    [InlineData("find", "exit 0")]
+    [InlineData("find", "echo \"$1\"")]
+    [InlineData("getfacl", "exit 0")]
+    [InlineData("getfacl", "echo user::rwx")]
+    public async Task A_tool_that_answers_nothing_or_too_much_has_not_answered(string tool, string commands)
+    {
+        var tools = CreateToolsWithout(tool == "getfacl" ? "" : tool);
+        WriteProgram(Path.Combine(tools, tool), commands + "\n");
+
+        var result = await InstallFromAsync([], path: tools);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains("Nothing was installed", result.StandardError);
+        Assert.Empty(_user.InstalledFiles);
+    }
+
+    [Fact]
+    public async Task A_line_break_in_the_install_path_is_refused_with_its_own_message()
+    {
+        var home = $"{_user.Home}\nsample";
+
+        var result = await InstallFromAsync([], new Dictionary<string, string?> { ["HOME"] = home });
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains("line break", result.StandardError);
+        Assert.False(Directory.Exists(home), "A folder was made under the name with the line break");
     }
 
     [Fact]

@@ -27,7 +27,7 @@ public sealed class WriteAccessTests : IDisposable
     [Theory]
     [InlineData(User, Group, UnixFileMode.None, false)]
     [InlineData(0u, 0u, UnixFileMode.None, false)]
-    [InlineData(0u, 0u, UnixFileMode.GroupWrite, false)]
+    [InlineData(0u, 0u, UnixFileMode.GroupWrite, true)]
     [InlineData(User, Group, UnixFileMode.GroupWrite, false)]
     [InlineData(User, Group, UnixFileMode.OtherWrite, true)]
     [InlineData(User, 1001u, UnixFileMode.None, false)]
