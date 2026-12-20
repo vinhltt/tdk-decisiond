@@ -199,6 +199,38 @@ public class UnlockTests
         Assert.Equal(ExitCodes.BrokerLocked, (await waiting).ExitCode);
     }
 
+    /// <summary>
+    /// The client cannot know whether the provider has worked on the question already, so it can be paid for twice. The budget
+    /// counts both, and the documentation says so.
+    /// </summary>
+    [Fact]
+    public async Task A_question_that_waits_during_a_second_unlock_is_sent_again_and_counted_twice()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        var isFirst = 1;
+        upstream.Respond = _ => Interlocked.Exchange(ref isFirst, 0) == 1
+            ? SystemOne.Noul() with { Delay = TimeSpan.FromMinutes(5) }
+            : SystemOne.Noul();
+        await using var user = new BrokerSandbox();
+        await user.SetUpWithEndpointAsync(upstream.Origin);
+        var first = await user.UnlockAsync();
+        var waiting = user.AskAsync();
+        while (upstream.Requests.Count == 0)
+        {
+            Assert.False(waiting.IsCompleted, "The question ended before it reached the provider");
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        var second = await user.UnlockAsync();
+
+        Assert.NotEqual(first, second);
+        await BrokerSandbox.WaitForEndAsync(first);
+        Assert.Equal(ExitCodes.Success, (await waiting).ExitCode);
+        Assert.Equal(2, upstream.Requests.Count);
+        using var connection = user.Connect();
+        Assert.Equal(2, UsageOf(await connection.GetStatusAsync(), BrokerSandbox.Profile).RequestsUsed);
+    }
+
     private static BudgetStatus UsageOf(BrokerStatus status, string profile) =>
         status.Profiles.Single(candidate => candidate.Name == profile).Bindings.Single().Budget;
 

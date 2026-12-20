@@ -196,6 +196,12 @@ public sealed class PipeBrokerChannelTests : IAsyncDisposable
         await Assert.ThrowsAsync<HttpRequestException>(() => running);
         Assert.Equal(ExitCodes.Success, await first.Run);
         Assert.Single((await second.StatusAsync()).Profiles);
+
+        // At no time do two brokers sign requests: the first one sent its only request before the second one had the name.
+        Assert.Single(upstream.Requests);
+        upstream.Respond = _ => new FakeResponse(200, "{}");
+        Assert.Equal(200, (await second.ForwardAsync()).Status);
+        Assert.Equal(2, upstream.Requests.Count);
     }
 
     private Task<RunningTestBroker> UnlockAsync() => _world.UnlockAsync(

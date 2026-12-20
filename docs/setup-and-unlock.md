@@ -91,7 +91,7 @@ The new broker replaces the old one:
 - If other profiles are unlocked at that moment, you are asked whether to unlock them again too. The answer is yours because another program could pretend to be the old broker and name a profile you did not want to open.
 - The requests and tokens counted today are carried over.
 - The 12 hours start again.
-- There is a short gap while the old broker stops. `tdkd` waits for the new one, so agents rarely notice. A request that was on its way at that moment is ended, and `tdkd` asks the new broker.
+- There is a short gap while the old broker stops. `tdkd` waits for the new one, so agents rarely notice. A question that still waits for a provider at that moment is ended at once, and `tdkd` sends it again through the new broker. The provider may have counted the first one already, so you can pay for such a question twice. Both count against the daily budget.
 
 If two `unlock` commands run at the same time, the second one waits until the first one is done, and then replaces its broker. One broker is left, with the profiles of the second command, which tells you when that locks others again.
 
