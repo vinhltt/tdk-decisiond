@@ -39,7 +39,10 @@ public sealed class FirstUseTests
             "--format", "systemone", "--auth-header", "Authorization");
         await RequireSuccessAsync(
             world,
-            [world.TypePassphrase(), world.TypeSecret($"Key for {Endpoint}", key)],
+            [
+                world.TypePassphrase(), PtyStep.TypeText("Use the key over http all the same? [y/N] ", "y\n"),
+                world.TypeSecret($"Key for {Endpoint}", key),
+            ],
             "key", "add", "--profile", CommandWorld.Profile, "--provider", Endpoint);
 
         var broker = await RunningProgram.UnlockAsync(world);
@@ -63,7 +66,8 @@ public sealed class FirstUseTests
         var broker = await RunningProgram.UnlockAsync(world);
         await broker.ForwardAsync(Endpoint);
         var changed = await world.RunAsync(
-            world.UserWithPassphrase.Answers("Replace it?", "y").Types($"Key for {Endpoint}", second),
+            world.UserWithPassphrase.Answers("Replace it?", "y").Answers("over http all the same?", "y")
+                .Types($"Key for {Endpoint}", second),
             "key", "add", "--profile", CommandWorld.Profile, "--provider", Endpoint);
         var listed = await world.RunAsync(world.UserWithPassphrase, "key", "list");
         await broker.ForwardAsync(Endpoint);

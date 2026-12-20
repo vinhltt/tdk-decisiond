@@ -274,6 +274,11 @@ internal static class KeyAddCommand
                 $"{provider} already has a key in profile {profile.Name} ({KeyText.Describe(present)}). Replace it?");
         }
 
+        if (binding?.Endpoint is { } endpoint)
+        {
+            vault.Terminal.RequireConsentToSendKey(endpoint.Origin);
+        }
+
         if (NeedsAccountId(provider))
         {
             accountId ??= binding?.AccountId ?? AskForAccountId(vault.Terminal, provider);

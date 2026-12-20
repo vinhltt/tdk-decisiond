@@ -12,6 +12,7 @@ namespace Tdkd.Broker.Tests.Commands;
 public sealed class KeyCommandTests : IDisposable
 {
     private const string OnlyFromTheVault = "On Windows, keys come only from the vault, which has its own test";
+    private const string HttpQuestion = "Use the key over http all the same? [y/N]";
 
     private readonly CommandWorld _world = new();
 
@@ -103,6 +104,50 @@ public sealed class KeyCommandTests : IDisposable
             Assert.True(((StoredKey)binding.Key!).Matches(key.Bytes));
             return true;
         });
+    }
+
+    /// <summary>An endpoint may be declared without a key, so nobody was warned yet when it gets one.</summary>
+    [Fact]
+    public async Task A_key_for_an_http_endpoint_needs_a_warning_and_a_yes()
+    {
+        _world.WithProfile(CommandWorld.Endpoint("sample-local", key: null, "http://127.0.0.1:8080"));
+        var key = _world.NewSecret();
+
+        var declined = await AddAsync("sample-local", _world.UserWithPassphrase.Answers(HttpQuestion, ""));
+        var keptEmpty = _world.Read(payload => payload.Profiles[0].Bindings[0].Key is null);
+        var added = await AddAsync(
+            "sample-local", _world.UserWithPassphrase.Answers(HttpQuestion, "y").Types("Key for sample-local", key));
+
+        Assert.Equal((ExitCodes.InvalidUsage, true), (declined.ExitCode, keptEmpty));
+        Assert.Equal(ExitCodes.Success, added.ExitCode);
+        Assert.Contains("the program that answers at http://127.0.0.1:8080 gets the key", added.User.Prose);
+        Assert.True(_world.Read(payload => ((StoredKey)payload.Profiles[0].Bindings[0].Key!).Matches(key.Bytes)));
+    }
+
+    [Fact]
+    public async Task A_key_from_another_source_needs_the_same_yes()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), OnlyFromTheVault);
+        _world.WithProfile(CommandWorld.Endpoint("sample-local", _world.NewSecret(), "http://127.0.0.1:8080"));
+
+        var declined = await AddAsync(
+            "sample-local", _world.UserWithPassphrase.Answers("already has a key", "y").Answers(HttpQuestion, "n"),
+            "--source", "env", "--key-env", "SAMPLE_KEY");
+
+        Assert.Equal(ExitCodes.InvalidUsage, declined.ExitCode);
+        Assert.True(_world.Read(payload => payload.Profiles[0].Bindings[0].Key is StoredKey));
+    }
+
+    [Fact]
+    public async Task A_key_for_an_http_endpoint_with_a_name_for_its_address_is_refused()
+    {
+        _world.WithProfile(CommandWorld.Endpoint("sample-local", key: null, "http://localhost:8080"));
+
+        var result = await AddAsync("sample-local", _world.UserWithPassphrase);
+
+        Assert.Equal((ExitCodes.InvalidUsage, ""), (result.ExitCode, result.Output));
+        Assert.Contains("http://127.0.0.1:8080 or http://[::1]:8080", result.Error);
+        Assert.True(_world.Read(payload => payload.Profiles[0].Bindings[0].Key is null));
     }
 
     [Fact]
