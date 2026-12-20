@@ -157,9 +157,23 @@ internal static class ProgramFiles
     private static string PreviousName(string target) =>
         OperatingSystem.IsWindows() ? $"{target}.old-{Guid.NewGuid():N}" : target + ".old";
 
-    private static string[] PreviousFiles(string target) => OperatingSystem.IsWindows()
-        ? Directory.GetFiles(Path.GetDirectoryName(target)!, $"{Path.GetFileName(target)}.old*")
-        : [PreviousName(target)];
+    private static string[] PreviousFiles(string target)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return [PreviousName(target)];
+        }
+
+        try
+        {
+            return Directory.GetFiles(Path.GetDirectoryName(target)!, $"{Path.GetFileName(target)}.old*");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Whoever may replace the programs need not be allowed to list the folder. The update itself is complete by now.
+            return [];
+        }
+    }
 
     private static string FileName(string program, string platform) =>
         platform.StartsWith("win-", StringComparison.Ordinal) ? $"{program}.exe" : program;
