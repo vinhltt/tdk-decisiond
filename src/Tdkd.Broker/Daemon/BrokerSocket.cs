@@ -50,12 +50,16 @@ internal static class BrokerSocket
         }
     }
 
+    /// <summary>Why no program can ever listen at this path, or null when one can.</summary>
+    public static string? ProblemWith(string path) => Encoding.UTF8.GetByteCount(path) > MaxPathBytes
+        ? $"The socket path is longer than {MaxPathBytes} bytes, which the system does not allow: {path}"
+        : null;
+
     private static Socket Bind(string path, Action<string> prepareDirectory)
     {
-        if (Encoding.UTF8.GetByteCount(path) > MaxPathBytes)
+        if (ProblemWith(path) is { } problem)
         {
-            throw new BrokerChannelException(
-                $"The socket path is longer than {MaxPathBytes} bytes, which the system does not allow: {path}");
+            throw new BrokerChannelException(problem);
         }
 
         var directory = DirectoryOf(path);

@@ -23,6 +23,12 @@ internal interface IBrokerChannel
     bool CanReplaceListener { get; }
 
     /// <summary>
+    /// Why no program can ever listen at this address, or null when one can. Unlock asks this before the user types a
+    /// passphrase for nothing.
+    /// </summary>
+    string? Problem => null;
+
+    /// <summary>
     /// Connects, and checks under which account the listener runs before the caller can send a byte. Being the right
     /// account does not make it a broker; what it answers is still only a claim.
     /// </summary>

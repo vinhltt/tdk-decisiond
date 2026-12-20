@@ -152,26 +152,41 @@ public class UnlockTests
         await user.SetUpAsync();
         await user.AddProfileAsync(profile);
 
-        var unlocked = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => user.TryUnlockAsync(["--profile", profile])));
+        PtyResult[] unlocked;
+        try
+        {
+            unlocked = await Task.WhenAll(
+                Enumerable.Range(0, 3).Select(_ => user.UnlockNextToOthersAsync("--profile", profile)));
+        }
+        finally
+        {
+            user.EndWithSandbox(Brokers());
+        }
 
         Assert.All(unlocked, result => BrokerSandbox.AssertSuccess(result, "unlock"));
-        await WaitUntilProcessesAreLeftAsync(1, TimeSpan.FromSeconds(3));
+        await WaitUntilBrokersAreLeftAsync(1);
         await user.LockAsync();
-        await WaitUntilProcessesAreLeftAsync(0, TimeSpan.FromSeconds(3));
+        await WaitUntilBrokersAreLeftAsync(0);
 
-        async Task WaitUntilProcessesAreLeftAsync(int count, TimeSpan limit)
+        async Task WaitUntilBrokersAreLeftAsync(int count)
         {
             var waiting = System.Diagnostics.Stopwatch.StartNew();
-            while (Count() != count)
+            while (Brokers() is var left && left.Length != count)
             {
-                Assert.True(waiting.Elapsed < limit, $"{Count()} brokers are running instead of {count}");
+                Assert.True(
+                    waiting.Elapsed < TimeSpan.FromSeconds(3), $"{left.Length} brokers are running instead of {count}");
                 await Task.Delay(20, TestContext.Current.CancellationToken);
             }
         }
 
-        int Count() => Directory.EnumerateDirectories("/proc")
-            .Count(process => CommandLineOf(process).Contains(profile, StringComparison.Ordinal)
-                && BrokerSandbox.IsRunning(int.Parse(Path.GetFileName(process), System.Globalization.CultureInfo.InvariantCulture)));
+        // Found by their command line, which has the name of the profile. That also finds a broker that lost the address.
+        int[] Brokers() =>
+        [
+            .. Directory.EnumerateDirectories("/proc")
+                .Where(process => CommandLineOf(process).Contains(profile, StringComparison.Ordinal))
+                .Select(process => int.Parse(Path.GetFileName(process), System.Globalization.CultureInfo.InvariantCulture))
+                .Where(BrokerSandbox.IsRunning),
+        ];
     }
 
     /// <summary>The key is in the headers of such a request, so the broker has not stopped using it before the request ends.</summary>

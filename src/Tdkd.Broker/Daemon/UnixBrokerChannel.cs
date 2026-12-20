@@ -11,8 +11,15 @@ internal sealed class UnixBrokerChannel(string socketPath) : IBrokerChannel
 
     public bool CanReplaceListener => true;
 
+    public string? Problem { get; } = BrokerSocket.ProblemWith(socketPath);
+
     public async ValueTask<Stream?> ConnectAsync(CancellationToken cancellationToken)
     {
+        if (Problem is not null)
+        {
+            return null;
+        }
+
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -34,10 +41,14 @@ internal sealed class UnixBrokerChannel(string socketPath) : IBrokerChannel
                 // More callers wait than the listener has room for. One that hangs never gets to them.
                 socket.Dispose();
             }
-            catch (Exception exception) when (exception is SocketException or ArgumentException)
+            catch (SocketException exception)
             {
                 socket.Dispose();
-                throw new BrokerChannelException(Describe(exception), exception);
+
+                // The runtime has no word of its own for a path that leads through a file or in a circle.
+                throw new BrokerChannelException(
+                    exception.SocketErrorCode == SocketError.SocketError ? "The path cannot be followed" : exception.Message,
+                    exception);
             }
             catch
             {
@@ -79,12 +90,4 @@ internal sealed class UnixBrokerChannel(string socketPath) : IBrokerChannel
     /// </summary>
     private static bool MeansNobodyListens(SocketException exception) =>
         exception.SocketErrorCode is SocketError.AddressNotAvailable or SocketError.ConnectionRefused;
-
-    private static string Describe(Exception exception) => exception switch
-    {
-        // The runtime has no word of its own for a path that leads through a file or in a circle.
-        SocketException { SocketErrorCode: SocketError.SocketError } => "The path cannot be followed",
-        SocketException => exception.Message,
-        _ => "The path is too long for a socket",
-    };
 }

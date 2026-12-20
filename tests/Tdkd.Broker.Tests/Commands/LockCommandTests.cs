@@ -5,6 +5,8 @@ using Tdkd.Broker.Commands;
 using Tdkd.Broker.Daemon;
 using Tdkd.Broker.Tests.Daemon;
 using Tdkd.Contracts;
+using Tdkd.Contracts.Configuration;
+using Tdkd.Contracts.Protocol;
 
 namespace Tdkd.Broker.Tests.Commands;
 
@@ -49,6 +51,18 @@ public sealed class LockCommandTests : IAsyncDisposable
         Directory.Delete(Path.GetDirectoryName(_world.Address)!);
 
         await AssertNobodyAnswersAsync();
+    }
+
+    /// <summary>The system has no room for such a path in a socket, so no program can listen there.</summary>
+    [Fact]
+    public async Task A_path_that_is_too_long_for_a_socket_is_no_failure()
+    {
+        var user = _world.UserWithLongAddress();
+
+        var (exitCode, output, error) = await RunAsync(user);
+
+        Assert.Equal((ExitCodes.Success, ""), (exitCode, error));
+        Assert.Equal($"No broker answers at {BrokerAddress.ForUser(user).Location}, so nothing was locked.", output);
     }
 
     [Fact]
@@ -124,11 +138,11 @@ public sealed class LockCommandTests : IAsyncDisposable
         Assert.EndsWith("pkill -KILL -u \"$USER\" -x tdkd-broker", error);
     }
 
-    private async Task<(int ExitCode, string Output, string Error)> RunAsync()
+    private async Task<(int ExitCode, string Output, string Error)> RunAsync(UserEnvironment? user = null)
     {
         using var output = new StringWriter();
         using var error = new StringWriter();
-        var exitCode = await new RootCommand { LockCommand.Create(() => _world.User, Timeout) }.Parse(["lock"])
+        var exitCode = await new RootCommand { LockCommand.Create(() => user ?? _world.User, Timeout) }.Parse(["lock"])
             .InvokeAsync(new InvocationConfiguration { Output = output, Error = error }, TestContext.Current.CancellationToken);
         return (exitCode, output.ToString().Trim(), error.ToString().Trim());
     }
