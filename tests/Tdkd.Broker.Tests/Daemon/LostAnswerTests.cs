@@ -110,10 +110,19 @@ public sealed class LostAnswerTests : IAsyncDisposable
     public async Task A_lost_answer_does_not_show_that_a_broker_has_stopped()
     {
         using var goesOn = _world.Occupy(_ => Answer("204 No Content"));
-        var channel = new TestChannel(Address, Lock, LoseAnswer());
+        var isLost = false;
+        var lose = LoseAnswer();
+        var channel = new TestChannel(Address, Lock, async (connection, buffer) =>
+        {
+            var count = await lose(connection, buffer);
+            isLost = true;
+            return count;
+        });
 
-        Assert.Equal(StopOutcome.GoesOn, await RunningBroker.StopAsync(channel, TimeSpan.FromMilliseconds(200)));
+        // The same outcome follows when the time is up before there is an answer, so there has to be plenty of it.
+        Assert.Equal(StopOutcome.GoesOn, await RunningBroker.StopAsync(channel, Patience));
 
+        Assert.True(isLost);
         Assert.Contains(Lock, goesOn.ReceivedText);
     }
 
@@ -138,9 +147,12 @@ public sealed class LostAnswerTests : IAsyncDisposable
         using var service = _world.Occupy(
             _ => refuses ? Answer("403 Forbidden", $"{BrokerProtocol.ErrorHeader}: {BrokerErrorCodes.LockNotAllowed}") : null);
 
-        var outcome = await RunningBroker.StopAsync(Address, refuses ? Patience : TimeSpan.FromMilliseconds(500));
+        // One that does not answer is given all of the time, in which a slow machine has to get the request there.
+        var outcome = await RunningBroker.StopAsync(Address, refuses ? Patience : TimeSpan.FromSeconds(3));
 
         Assert.Equal(StopOutcome.GoesOn, outcome);
+        await service.StopAsync();
+        Assert.Contains(Lock, service.ReceivedText);
         Assert.Equal(1, service.Connections);
     }
 
