@@ -88,7 +88,7 @@ public sealed class UserTerminalTests : IDisposable
     [Fact]
     public async Task Enter_is_not_missed_while_the_prompt_starts_to_read()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Other terminals keep a line until it is read");
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "On other systems the prompt forgets what was typed before it");
         const int count = 100;
         var secret = new string('a', 3900);
 

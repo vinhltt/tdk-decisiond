@@ -56,6 +56,7 @@ internal static partial class WindowsConsole
     public static int ReadLine(SafeFileHandle input, Span<char> buffer, uint endingCharacters)
     {
         var control = new ReadControl { Length = (uint)Marshal.SizeOf<ReadControl>(), EndingCharacters = endingCharacters };
+        using var alarm = new ReaderAlarm(input);
         Require(ReadConsoleW(input, ref MemoryMarshal.GetReference(buffer), (uint)buffer.Length, out var count, ref control));
         return (int)count;
     }
@@ -84,6 +85,55 @@ internal static partial class WindowsConsole
             var failure = new Win32Exception(Marshal.GetLastPInvokeError());
             throw new IOException($"The terminal failed: {failure.Message}", failure);
         }
+    }
+
+    /// <summary>
+    /// Wakes a read that sleeps although keys are waiting. The console first looks for keys and then puts the reader to sleep. In
+    /// many versions of Windows, a key that arrives in between wakes nobody. A pasted secret, or the Enter behind it, would
+    /// stay unread until the user presses another key. Any further event makes the console look again.
+    /// </summary>
+    private sealed class ReaderAlarm : IDisposable
+    {
+        private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(100);
+
+        private readonly SafeFileHandle _input;
+        private readonly Timer _timer;
+
+        public ReaderAlarm(SafeFileHandle input)
+        {
+            _input = input;
+            _timer = new Timer(_ => WakeReader(), null, Interval, Interval);
+        }
+
+        public void Dispose()
+        {
+            // Afterwards the handle may be closed.
+            using var ended = new ManualResetEvent(false);
+            if (_timer.Dispose(ended))
+            {
+                ended.WaitOne();
+            }
+        }
+
+        private void WakeReader()
+        {
+            // A reader that is awake takes everything at once. Failures are left to the read itself, which reports them.
+            if (GetNumberOfConsoleInputEvents(_input, out var waiting) != 0 && waiting > 0)
+            {
+                // The console sends such events itself, and every reader of lines passes over them.
+                const ushort focus = 0x10; // FOCUS_EVENT
+                var nudge = new FocusEvent { Kind = focus, HasFocus = 1 };
+                _ = WriteConsoleInputW(_input, ref nudge, 1, out _);
+            }
+        }
+    }
+
+    /// <summary>An INPUT_RECORD about the focus of the window.</summary>
+    [StructLayout(LayoutKind.Sequential, Size = 20)]
+    private struct FocusEvent
+    {
+        public ushort Kind;
+        public int HasFocus;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -126,6 +176,12 @@ internal static partial class WindowsConsole
 
     [LibraryImport("kernel32", SetLastError = true)]
     private static partial int FlushConsoleInputBuffer(SafeFileHandle input);
+
+    [LibraryImport("kernel32", SetLastError = true)]
+    private static partial int GetNumberOfConsoleInputEvents(SafeFileHandle input, out uint count);
+
+    [LibraryImport("kernel32", SetLastError = true)]
+    private static partial int WriteConsoleInputW(SafeFileHandle input, ref FocusEvent record, uint length, out uint written);
 
     [LibraryImport("kernel32", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     private static partial int ReadConsoleW(
