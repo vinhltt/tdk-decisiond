@@ -50,7 +50,7 @@ internal static class WriteAccess
         RequireExclusive(path);
         if (OperatingSystem.IsWindows())
         {
-            // The check of Windows reads the rights of the folders above on its own.
+            // Only the folder itself is judged here. RequireAdministratorsOnly looks at the folders above as well.
             return;
         }
 
