@@ -85,4 +85,4 @@ elsewhere="$elsewhere&FullyQualifiedName!~.ReleaseCommitCheckTests"
 run_tests standard-user "$elsewhere&Category!=NeedsAdministrator" \
   sudo --non-interactive prlimit --core=unlimited \
   setpriv --reuid "$TDKD_STANDARD_USER" --regid "$TDKD_STANDARD_USER" --init-groups --reset-env
-run_tests administrator "Category=NeedsAdministrator"
+run_tests administrator "$elsewhere&Category=NeedsAdministrator"

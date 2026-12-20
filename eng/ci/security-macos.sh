@@ -22,6 +22,9 @@ esac
 sudo DevToolsSecurity -enable
 sudo security authorizationdb write system.privilege.taskport allow
 sudo security authorizationdb write system.privilege.taskport.debug allow
+
+# The same for a new certificate authority that the whole machine trusts, which is the best case for whoever reads its traffic.
+sudo security authorizationdb write com.apple.trust-settings.admin allow
 csrutil status
 
 # Every user may leave a core dump.
