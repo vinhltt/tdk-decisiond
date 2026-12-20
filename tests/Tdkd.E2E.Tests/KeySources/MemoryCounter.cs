@@ -15,8 +15,8 @@ internal sealed class MemoryCounter : IDisposable
     private MemoryCounter(MemoryReader? reader) => _reader = reader;
 
     /// <summary>
-    /// On macOS this compiles and signs a program, which takes a minute on a busy machine. So a test does it before it starts
-    /// anything that does not wait that long.
+    /// On macOS this compiles and signs a program, and a compiler that was never used before can take minutes to start. So a test
+    /// does it before it starts anything that does not wait that long.
     /// </summary>
     public static async Task<MemoryCounter> CreateAsync() =>
         new(OperatingSystem.IsMacOS() ? await MemoryReader.CreateAsync() : null);

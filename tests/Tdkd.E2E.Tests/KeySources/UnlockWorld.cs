@@ -123,8 +123,8 @@ internal sealed class UnlockWorld : IAsyncDisposable
             PtyStep.TypeFile(Prompt, _passphraseFile));
 
     /// <summary>
-    /// Runs unlock until it asks for the passphrase, and leaves it waiting there. The test ends it, so the limit is far above
-    /// what a test does in the meantime on a busy machine.
+    /// Runs unlock until it asks for the passphrase, and leaves it waiting there for the test to end it. To search the memory of
+    /// two processes in the meantime took up to a minute on a very busy machine, so the limit is far above that.
     /// </summary>
     /// <returns>What completes when something has ended unlock.</returns>
     public async Task<Task<PtyResult>> StartUnlockAsync(IReadOnlyDictionary<string, string?> variables, params string[] options)
