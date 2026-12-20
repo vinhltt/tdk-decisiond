@@ -8,7 +8,7 @@ using Tdkd.TestSupport;
 namespace Tdkd.E2E.Tests.Live;
 
 /// <summary>
-/// Asks one binding every kind of question once, with the commands an agent uses, and checks that each answer has the type its
+/// Asks one binding every kind of question, with the commands an agent uses, and checks that each answer has the type its
 /// question asks for. Whether the model judged well is not checked, because that is not up to this program.
 /// </summary>
 internal static class SampleQuestions
@@ -17,13 +17,14 @@ internal static class SampleQuestions
     /// A real request costs money, so the broker itself stops the test after this many: one for each question, and one more
     /// because the client repeats a request when the provider is busy.
     /// </summary>
-    private const int RequestsPerDay = 5;
+    private const int RequestsPerDay = 7;
 
     private const string ResultsVariable = "TDKD_LIVE_RESULTS";
 
     private static readonly string[] Colors = ["blue", "seven", "Tuesday"];
     private static readonly string[] Moods = ["angry", "neutral", "happy"];
     private static readonly string[] Teams = ["billing", "technical"];
+    private static readonly string[] Sides = ["heads", "tails"];
 
     private static readonly Question[] All =
     [
@@ -31,6 +32,15 @@ internal static class SampleQuestions
         new("choose", "choice", ["--question", "Which of these is a color?", .. OptionsFrom(Colors)], "", answer => IsOneOf(Colors, answer)),
         new("score", "score",
             ["--question", "How does the author of 'I love this sample, thank you!' feel?", .. OptionsFrom(Moods)], "",
+            answer => IsLevelOf(Moods, answer)),
+
+        // Nothing settles these two, so a provider spreads its probabilities. The client must not take the way it rounds them for
+        // an answer that contradicts itself.
+        new("choose", "choice",
+            ["--question", "Which side will a fair coin show after the next toss?", .. OptionsFrom(Sides)], "",
+            answer => IsOneOf(Sides, answer)),
+        new("score", "score",
+            ["--question", "How does the author of 'The box is dented, but the sample works.' feel?", .. OptionsFrom(Moods)], "",
             answer => IsLevelOf(Moods, answer)),
 
         // Content that is an object and options with a description can be sent only with this command.
