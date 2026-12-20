@@ -1,5 +1,7 @@
 using Tdkd.Contracts;
+using Tdkd.Contracts.Upstream;
 using Tdkd.E2E.Tests.Support;
+using Tdkd.TestSupport;
 using Tdkd.TestSupport.Pty;
 
 namespace Tdkd.E2E.Tests.VaultCli;
@@ -115,6 +117,7 @@ public class SettingsTests
         await user.LockAsync();
         await user.RunBrokerAsync(["--help"], []);
         await user.TryUnlockAsync(["--profile", "sample-unknown"]);
+        await RunCommandsThatChangeTheVaultAsync(user);
 
         // With a recipient, anyone could write a vault that opens with the passphrase of the user.
         const string recipientStart = "age1";
@@ -130,6 +133,39 @@ public class SettingsTests
     private static string[] Binding => ["--profile", BrokerSandbox.Profile, "--provider", BrokerSandbox.Endpoint];
 
     private static Task<PtyResult> CompareAsync(BrokerSandbox user, string keyFile) => user.RunVaultCommandAsync(
-        ["key", "compare", BrokerSandbox.Endpoint, "--profile", BrokerSandbox.Profile],
-        PtyStep.TypeFile("(not shown while you type): ", keyFile));
+        ["key", "compare", BrokerSandbox.Endpoint, "--profile", BrokerSandbox.Profile], TypeKey(keyFile));
+
+    private static PtyStep TypeKey(string keyFile) => PtyStep.TypeFile("(not shown while you type): ", keyFile);
+
+    private static async Task RunCommandsThatChangeTheVaultAsync(BrokerSandbox user)
+    {
+        const string secondProfile = "sample-2";
+        var key = user.FileWith(SentinelKey.Create());
+        var passphrase = user.FileWith(SentinelKey.Create());
+        var agree = PtyStep.TypeText("[y/N] ", "y\n");
+
+        await user.RunVaultCommandAsync(
+            ["key", "add", "--profile", BrokerSandbox.Profile, "--provider", ProviderNames.OpenRouter], TypeKey(key));
+        await CompareAsync(user, key);
+        await user.RunVaultCommandAsync(["model", "allow", "sample-1", .. Binding]);
+        await user.RunVaultCommandAsync(["model", "rm", "sample-1", .. Binding]);
+        await user.RunVaultCommandAsync(["profile", "set-provider", BrokerSandbox.Profile, ProviderNames.OpenRouter]);
+        await user.RunVaultCommandAsync(["key", "rm", ProviderNames.OpenRouter, "--profile", BrokerSandbox.Profile], agree);
+        await user.RunVaultCommandAsync(["endpoint", "rm", BrokerSandbox.Endpoint, "--profile", BrokerSandbox.Profile], agree);
+        await user.AddProfileAsync(secondProfile);
+        foreach (string[] command in new string[][]
+        {
+            ["profile", "set-default", secondProfile], ["profile", "bind", user.UserDirectory, secondProfile],
+        })
+        {
+            BrokerSandbox.AssertSuccess(await user.RunBrokerAsync(command, []), string.Join(' ', command));
+        }
+
+        await user.RunVaultCommandAsync(["profile", "rm", secondProfile], agree);
+        await user.RunVaultCommandAsync(
+            ["vault", "change-passphrase"],
+            PtyStep.TypeText("Generate a strong passphrase for you? [Y/n] ", "n\n"),
+            PtyStep.TypeFile("New passphrase: ", passphrase),
+            PtyStep.TypeFile("Type it again: ", passphrase));
+    }
 }

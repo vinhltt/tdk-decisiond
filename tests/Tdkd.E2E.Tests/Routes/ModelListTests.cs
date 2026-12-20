@@ -77,6 +77,39 @@ public class ModelListTests
         Assert.Equal(ExitCodes.NotAllowed, otherModel.ExitCode);
     }
 
+    /// <summary>An agent can edit the settings, but every unlock takes the list from the vault.</summary>
+    [Fact]
+    public async Task Editing_the_settings_does_not_change_the_list()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        await using var user = new BrokerSandbox();
+        await user.SetUpWithEndpointAsync(upstream.Origin);
+        await user.RunVaultCommandAsync(
+            ["model", "allow", "sample-model-1", "--profile", BrokerSandbox.Profile, "--provider", BrokerSandbox.Endpoint]);
+        await user.UnlockAsync();
+
+        await File.WriteAllTextAsync(
+            user.ConfigFile,
+            $$"""
+            {
+              "schema_version": 1, "default_profile": "{{BrokerSandbox.Profile}}", "allowed_models": ["sample-model-2"],
+              "profiles": { "{{BrokerSandbox.Profile}}": { "allowed_models": ["sample-model-2"] } },
+              "endpoints": [{ "name": "{{BrokerSandbox.Endpoint}}", "allowed_models": null }]
+            }
+            """,
+            TestContext.Current.CancellationToken);
+        await AssertOnlyTheFirstModelIsAllowedAsync();
+        await user.UnlockAsync();
+        await AssertOnlyTheFirstModelIsAllowedAsync();
+        Assert.Equal(2, upstream.Requests.Count);
+
+        async Task AssertOnlyTheFirstModelIsAllowedAsync()
+        {
+            Assert.Equal(ExitCodes.NotAllowed, (await user.AskAsync("--model", "sample-model-2")).ExitCode);
+            Assert.Equal(ExitCodes.Success, (await user.AskAsync("--model", "sample-model-1")).ExitCode);
+        }
+    }
+
     [Fact]
     public async Task A_second_list_of_models_in_the_body_is_refused()
     {
