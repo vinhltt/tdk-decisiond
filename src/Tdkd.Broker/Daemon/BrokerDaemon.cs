@@ -29,50 +29,53 @@ internal sealed class BrokerDaemon
     public const string StoppedBySignal = "signal";
     public const string StoppedByLostAddress = "unreachable";
 
-    /// <summary>How long requests that are running get to end after the keys are wiped.</summary>
+    /// <summary>
+    /// How long the broker takes to stop at most. Requests that are running are canceled when the keys are wiped, so it waits
+    /// this long only for one that does not end.
+    /// </summary>
     public static readonly TimeSpan DrainTime = TimeSpan.FromSeconds(5);
 
     private readonly DaemonParts _parts;
     private readonly WebApplication _server;
     private readonly IBrokerListener _listener;
-    private readonly ITimer? _expiry;
-    private readonly ITimer? _reachabilityCheck;
-    private readonly TaskCompletionSource<string> _stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly KeyUse _keyUse;
 
-    private BrokerDaemon(
-        DaemonParts parts, WebApplication server, IBrokerListener listener, DaemonPolicy policy, DateTimeOffset? expiresAt)
+    private BrokerDaemon(DaemonParts parts, WebApplication server, IBrokerListener listener, KeyUse keyUse)
     {
         _parts = parts;
         _server = server;
         _listener = listener;
-        ExpiresAt = expiresAt;
-        _expiry = policy.Lifetime is { } lifetime
-            ? parts.Clock.CreateTimer(_ => RequestStop(StoppedByExpiry), null, lifetime, Timeout.InfiniteTimeSpan)
-            : null;
-        _reachabilityCheck = policy.ReachabilityCheck is { } interval
-            ? parts.Clock.CreateTimer(_ => StopIfUnreachable(), null, interval, interval)
-            : null;
+        _keyUse = keyUse;
     }
 
-    /// <summary>When the keys are wiped; null when there is no limit.</summary>
-    public DateTimeOffset? ExpiresAt { get; }
+    /// <summary>When the keys are wiped at the latest; null when there is no limit.</summary>
+    public DateTimeOffset? ExpiresAt => _keyUse.ExpiresAt;
 
     /// <summary>Starts to serve. On success the daemon owns the listener; when this throws, the caller still does.</summary>
     public static async Task<BrokerDaemon> StartAsync(DaemonParts parts, IBrokerListener listener, DaemonPolicy policy)
     {
-        var expiresAt = parts.Clock.GetUtcNow() + policy.Lifetime;
-        BrokerDaemon? daemon = null;
+        var keyUse = new KeyUse(parts.Keys, listener, policy, parts.Clock);
+        try
+        {
+            return new BrokerDaemon(parts, await ServeAsync(parts, listener, policy, keyUse), listener, keyUse);
+        }
+        catch
+        {
+            await keyUse.DisposeAsync();
+            throw;
+        }
+    }
+
+    private static async Task<WebApplication> ServeAsync(
+        DaemonParts parts, IBrokerListener listener, DaemonPolicy policy, KeyUse keyUse)
+    {
         var forwarder = new Forwarder(
             parts.Routes, parts.Keys, parts.Clients, parts.Ledger, parts.Audit, parts.Limits, parts.Clock,
             RequestHandler.ProgramVersion);
-        var handler = new RequestHandler(
-            parts.Routes, forwarder, parts.Ledger, policy, expiresAt,
-            wipeKeys: parts.Keys.Dispose,
-            stopAfterLock: () => daemon!.RequestStop(StoppedByLock));
+        var handler = new RequestHandler(parts.Routes, forwarder, parts.Ledger, policy, keyUse);
 
         // An empty builder reads no settings file and no environment variable, so nothing outside can reconfigure the server.
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
-        builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = DrainTime);
         builder.WebHost.UseKestrelCore().ConfigureKestrel(options =>
         {
             options.AddServerHeader = false;
@@ -112,12 +115,11 @@ internal sealed class BrokerDaemon
             throw;
         }
 
-        daemon = new BrokerDaemon(parts, server, listener, policy, expiresAt);
-        return daemon;
+        return server;
     }
 
-    /// <summary>Asks the daemon to wipe its keys and stop. The first reason given is the one that is recorded.</summary>
-    public void RequestStop(string reason) => _stop.TrySetResult(reason);
+    /// <summary>Wipes the keys and asks the daemon to stop. The first reason given is the one that is recorded.</summary>
+    public void RequestStop(string reason) => _keyUse.Stop(reason);
 
     /// <summary>Serves until a stop is requested, then shuts down. Returns the reason.</summary>
     /// <param name="handleSignals">Stop on the signals that would otherwise end the process without wiping anything.</param>
@@ -138,7 +140,7 @@ internal sealed class BrokerDaemon
 
         try
         {
-            var reason = await _stop.Task;
+            var reason = await _keyUse.StopReason;
             await ShutDownAsync(reason);
             return reason;
         }
@@ -148,34 +150,23 @@ internal sealed class BrokerDaemon
         }
     }
 
-    /// <summary>
-    /// A broker that was told to lock also gives its address up, but only after that request, whose reason then stays.
-    /// </summary>
-    private void StopIfUnreachable()
-    {
-        if (!_listener.IsReachable)
-        {
-            RequestStop(StoppedByLostAddress);
-        }
-    }
-
     private async Task ShutDownAsync(string reason)
     {
-        // First, and before waiting for anything: from here on no request can carry a key.
-        _parts.Keys.Dispose();
-        if (_expiry is not null)
+        // The keys are wiped already. What still ran with one was canceled, and it ends before the address is free.
+        await _keyUse.DisposeAsync();
+        using var limit = new CancellationTokenSource(DrainTime);
+        try
         {
-            await _expiry.DisposeAsync();
+            await _keyUse.Unused.WaitAsync(limit.Token);
         }
-
-        if (_reachabilityCheck is not null)
+        catch (OperationCanceledException)
         {
-            await _reachabilityCheck.DisposeAsync();
+            // Closing its connection ends the request below, and the end of the process does in any case.
         }
 
         // Before the server stops: a broker that takes over waits until nothing answers at the address.
         _listener.Release();
-        await _server.StopAsync();
+        await _server.StopAsync(limit.Token);
         await _server.DisposeAsync();
         _listener.Dispose();
 

@@ -139,6 +139,66 @@ public class UnlockTests
         Assert.Empty(upstream.Requests);
     }
 
+    /// <summary>
+    /// The one that loses the address must not stay behind with keys that no lock reaches. It would end by itself after a few
+    /// seconds, so this asks before that.
+    /// </summary>
+    [Fact]
+    public async Task Unlocks_at_the_same_moment_leave_one_daemon()
+    {
+        Requirements.Linux("Only one program can create the pipe on Windows");
+        var profile = $"sample-{Guid.NewGuid():N}";
+        await using var user = new BrokerSandbox();
+        await user.SetUpAsync();
+        await user.AddProfileAsync(profile);
+
+        var unlocked = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => user.TryUnlockAsync(["--profile", profile])));
+
+        Assert.All(unlocked, result => BrokerSandbox.AssertSuccess(result, "unlock"));
+        await WaitUntilProcessesAreLeftAsync(1, TimeSpan.FromSeconds(3));
+        await user.LockAsync();
+        await WaitUntilProcessesAreLeftAsync(0, TimeSpan.FromSeconds(3));
+
+        async Task WaitUntilProcessesAreLeftAsync(int count, TimeSpan limit)
+        {
+            var waiting = System.Diagnostics.Stopwatch.StartNew();
+            while (Count() != count)
+            {
+                Assert.True(waiting.Elapsed < limit, $"{Count()} brokers are running instead of {count}");
+                await Task.Delay(20, TestContext.Current.CancellationToken);
+            }
+        }
+
+        int Count() => Directory.EnumerateDirectories("/proc")
+            .Count(process => CommandLineOf(process).Contains(profile, StringComparison.Ordinal)
+                && BrokerSandbox.IsRunning(int.Parse(Path.GetFileName(process), System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>The key is in the headers of such a request, so the broker has not stopped using it before the request ends.</summary>
+    [Fact]
+    public async Task Lock_ends_a_request_that_waits_for_its_provider()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        upstream.Respond = _ => SystemOne.Noul() with { Delay = TimeSpan.FromMinutes(5) };
+        await using var user = new BrokerSandbox();
+        await user.SetUpWithEndpointAsync(upstream.Origin);
+        var daemon = await user.UnlockAsync();
+        var waiting = user.AskAsync();
+        while (upstream.Requests.Count == 0)
+        {
+            Assert.False(waiting.IsCompleted, "The question ended before it reached the provider");
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        var locking = System.Diagnostics.Stopwatch.StartNew();
+        await user.LockAsync();
+        await BrokerSandbox.WaitForEndAsync(daemon);
+
+        // A broker that let the request go on would wait five seconds for it.
+        Assert.True(locking.Elapsed < TimeSpan.FromSeconds(4), $"The broker needed {locking.Elapsed} to stop");
+        Assert.Equal(ExitCodes.BrokerLocked, (await waiting).ExitCode);
+    }
+
     private static BudgetStatus UsageOf(BrokerStatus status, string profile) =>
         status.Profiles.Single(candidate => candidate.Name == profile).Bindings.Single().Budget;
 

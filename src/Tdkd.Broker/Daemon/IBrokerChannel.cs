@@ -29,7 +29,21 @@ internal interface IBrokerChannel
     /// <returns>The connection, which the caller disposes, or null when nothing listens.</returns>
     /// <exception cref="UntrustedListenerException">The listener does not run as this user.</exception>
     /// <exception cref="OperationCanceledException">Something is there but takes no connection in time.</exception>
+    /// <exception cref="BrokerChannelException">The system does not let this program find out whether something listens.</exception>
     ValueTask<Stream?> ConnectAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Keeps the other unlock commands of this user from taking the address until the result is disposed, or this program ends
+    /// in any other way. Without it, two of them could both find the address free, and the one that loses it would be left
+    /// with keys that nobody can lock.
+    /// </summary>
+    /// <remarks>
+    /// Null means that there is nothing to reserve: the system gives the address to one program only, as it does with a pipe of
+    /// Windows, so <see cref="Listen"/> fails for the second one.
+    /// </remarks>
+    /// <exception cref="OperationCanceledException">Another program keeps the reservation.</exception>
+    /// <exception cref="BrokerChannelException">The address cannot be reserved.</exception>
+    ValueTask<IDisposable?> ReserveAsync(CancellationToken cancellationToken) => ValueTask.FromResult<IDisposable?>(null);
 
     /// <summary>Takes the address and admits only programs of this user.</summary>
     /// <exception cref="BrokerChannelException">The address cannot be taken or cannot be kept private.</exception>

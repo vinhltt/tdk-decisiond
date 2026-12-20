@@ -26,6 +26,9 @@ internal static unsafe partial class EnvironBlock
         return value is null ? null : SecretBytes.Copy(MemoryMarshal.CreateReadOnlySpanFromNullTerminated(value));
     }
 
+    /// <summary>True when the variable is set, even if it is empty.</summary>
+    public static bool IsSet(string name) => Find(name) is not null;
+
     /// <summary>Overwrites the values of all variables named with <c>--key-env</c>. From then on they are not set.</summary>
     public static void DiscardKeyVariables()
     {

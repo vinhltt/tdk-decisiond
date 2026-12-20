@@ -115,6 +115,12 @@ static int name_is_refused(const char *name) {
 }
 
 static void add_key_variable(const char *name) {
+  // Neither can be the name of a variable, but the second one can be a key. Keep the text equal to
+  // EnvironmentPolicy.PastedKeyAdvice.
+  if (protections_enabled && (*name == '\0' || strchr(name, '=') != NULL))
+    refuse("tdkd-broker: --key-env takes the name of an environment variable, and there is no variable of the name that was "
+           "given. It is not repeated here. If it was a key, it may be in the history of your shell now: remove it from "
+           "there, and replace the key at its provider\n");
   if (protections_enabled && name_is_refused(name))
     refuse("tdkd-broker: --key-env names a variable no key may come from; loader, runtime, TLS and proxy settings, and "
            "the variables the broker reads itself, are refused\n");

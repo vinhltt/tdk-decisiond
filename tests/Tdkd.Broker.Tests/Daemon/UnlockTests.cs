@@ -445,7 +445,8 @@ public sealed class UnlockTests
 
         Assert.Equal((ExitCodes.Success, "Locked: the keys are wiped and the broker has stopped."), (locked.ExitCode, locked.Output));
         Assert.Equal(ExitCodes.Success, await broker.Run);
-        Assert.Equal((ExitCodes.Success, "The broker is not running, so it holds no keys."), (again.ExitCode, again.Output));
+        Assert.Equal(
+            (ExitCodes.Success, $"No broker answers at {world.Address}, so nothing was locked."), (again.ExitCode, again.Output));
     }
 
     [Fact]

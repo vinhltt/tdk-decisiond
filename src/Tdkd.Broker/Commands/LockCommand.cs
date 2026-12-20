@@ -8,17 +8,18 @@ namespace Tdkd.Broker.Commands;
 
 internal static class LockCommand
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
 
     public static Command Create() => Create(() => UserEnvironment.Current);
 
     /// <param name="user">Called when the command runs; decides which broker is the user's.</param>
-    public static Command Create(Func<UserEnvironment> user)
+    /// <param name="timeout">How long the broker gets to answer.</param>
+    public static Command Create(Func<UserEnvironment> user, TimeSpan? timeout = null)
     {
         var command = new Command("lock", "Wipe the keys and stop the running broker");
         command.SetAction(async (parsed, _) =>
         {
-            var (exitCode, message) = await RunAsync(BrokerChannel.ForUser(user()));
+            var (exitCode, message) = await RunAsync(user(), timeout ?? DefaultTimeout);
             (exitCode == ExitCodes.Success ? parsed.InvocationConfiguration.Output : parsed.InvocationConfiguration.Error)
                 .WriteLine(exitCode == ExitCodes.Success ? message : $"tdkd-broker: {message}");
             return exitCode;
@@ -26,25 +27,37 @@ internal static class LockCommand
         return command;
     }
 
-    private static async Task<(int ExitCode, string Message)> RunAsync(IBrokerChannel channel)
+    /// <remarks>
+    /// A broker can be at another address, for example when XDG_RUNTIME_DIR had another value at unlock. So the messages speak
+    /// about the address that was asked, and never claim that no broker holds keys.
+    /// </remarks>
+    private static async Task<(int ExitCode, string Message)> RunAsync(UserEnvironment user, TimeSpan timeout)
     {
-        var listener = await RunningBroker.FindAsync(channel, Timeout);
+        var channel = BrokerChannel.ForUser(user);
+        var address = BrokerAddress.ForUser(user).Location;
+        var listener = await RunningBroker.FindAsync(channel, timeout);
         switch (listener.Kind)
         {
             case ListenerKind.None:
-                return (ExitCodes.Success, "The broker is not running, so it holds no keys.");
+                return (ExitCodes.Success, $"No broker answers at {address}, so nothing was locked.");
+
+            case ListenerKind.Silent:
+                var reason = listener.Problem is null ? "" : $" ({listener.Problem})";
+                return (ExitCodes.InternalError,
+                    $"Nothing was locked: what is at {address} does not answer{reason}. If it is a broker of yours, it still "
+                    + $"holds its keys. {RunningBroker.HowToEnd}");
 
             case ListenerKind.Stranger:
                 return (ExitCodes.InternalError,
-                    "Something that is not tdkd-broker listens on the broker socket. If a broker of yours still runs, it "
-                    + "cannot be reached this way; end its process to wipe its keys.");
+                    $"Nothing was locked: something that is not tdkd-broker listens at {address}. If a broker of yours still "
+                    + $"runs, it cannot be reached this way. {RunningBroker.HowToEnd}");
 
             default:
-                var stopped = await RunningBroker.LockAsync(channel, Timeout)
-                    && await RunningBroker.WaitUntilFreeAsync(channel, Timeout);
+                var stopped = await RunningBroker.LockAsync(channel, timeout)
+                    && await RunningBroker.WaitUntilFreeAsync(channel, timeout);
                 return stopped
                     ? (ExitCodes.Success, "Locked: the keys are wiped and the broker has stopped.")
-                    : (ExitCodes.InternalError, "The broker did not stop when asked. End its process to wipe its keys.");
+                    : (ExitCodes.InternalError, $"The broker did not stop when asked. {RunningBroker.HowToEnd}");
         }
     }
 }
