@@ -29,6 +29,22 @@ internal sealed record Listener(ListenerKind Kind, BrokerStatus? Status = null, 
     public static Listener Stranger { get; } = new(ListenerKind.Stranger);
 }
 
+/// <summary>What became of a broker that was asked to wipe its keys and stop.</summary>
+internal enum StopOutcome
+{
+    /// <summary>Its keys are wiped, and nothing listens at its address any more.</summary>
+    Stopped,
+
+    /// <summary>
+    /// Nothing listens at its address any more, and nobody can tell why. It may have stopped, or it has lost the file of its
+    /// socket and goes on until it notices.
+    /// </summary>
+    Unconfirmed,
+
+    /// <summary>It refused, gave no answer in time, or keeps its address.</summary>
+    GoesOn,
+}
+
 /// <summary>
 /// Talks to whatever listens at the address of the broker, with the two calls any local process may make. Neither carries a
 /// secret, so a program that took over the address learns nothing from being asked.
@@ -36,6 +52,8 @@ internal sealed record Listener(ListenerKind Kind, BrokerStatus? Status = null, 
 internal static class RunningBroker
 {
     private const int MaxStatusBytes = 1024 * 1024;
+
+    private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(20);
 
     /// <summary>
     /// How a user ends a broker that does not listen to anybody. It has to be killed, because a process that hangs handles no
@@ -45,23 +63,33 @@ internal static class RunningBroker
         ? "To end it and wipe its keys, run this in PowerShell: Stop-Process -Force -Name tdkd-broker"
         : "To end it and wipe its keys, run: pkill -KILL -u \"$USER\" -x tdkd-broker";
 
+    /// <remarks>
+    /// A broker that is ending closes connections without an answer. So a listener that does this is asked again, until nobody
+    /// listens any more or the next broker answers.
+    /// </remarks>
     public static async Task<Listener> FindAsync(IBrokerChannel channel, TimeSpan timeout)
     {
         // Only the system can say that nobody listens. Whatever else goes wrong, something may be there.
         var nobodyListens = false;
         using var client = CreateClient(channel, timeout, () => nobodyListens = true);
+        using var deadline = new CancellationTokenSource(timeout);
         try
         {
-            using var request = CreateRequest(HttpMethod.Get, BrokerProtocol.StatusPath);
-            using var response = await client.SendAsync(request);
-            if (response.StatusCode != HttpStatusCode.OK || !SpeaksThisProtocol(response))
+            while (true)
             {
-                return Listener.Stranger;
+                try
+                {
+                    return await AskForStatusAsync(client, deadline.Token);
+                }
+                catch (HttpRequestException) when (nobodyListens)
+                {
+                    return Listener.None;
+                }
+                catch (HttpRequestException exception) when (IsLostAnswer(exception))
+                {
+                    await Task.Delay(Pause, deadline.Token);
+                }
             }
-
-            var status = JsonSerializer.Deserialize(
-                await response.Content.ReadAsByteArrayAsync(), ContractsJsonContext.Default.BrokerStatus);
-            return status is not null && IsComplete(status) ? new Listener(ListenerKind.Broker, status) : Listener.Stranger;
         }
         catch (OperationCanceledException)
         {
@@ -71,41 +99,83 @@ internal static class RunningBroker
         {
             return new Listener(ListenerKind.Silent, Problem: problem.Message);
         }
-        catch (Exception exception) when (exception is HttpRequestException or JsonException or IOException)
+        catch (Exception exception) when (exception is HttpRequestException or JsonException)
         {
-            return nobodyListens ? Listener.None : Listener.Stranger;
+            return Listener.Stranger;
         }
     }
 
-    /// <summary>Asks the broker to wipe its keys and stop. Returns true when it confirmed.</summary>
-    public static async Task<bool> LockAsync(IBrokerChannel channel, TimeSpan timeout)
+    /// <summary>Asks the broker to wipe its keys and stop, and waits until nothing listens at its address any more.</summary>
+    /// <remarks>
+    /// The broker can stop without the caller hearing that it will: a pipe of Windows drops what its client has not read yet
+    /// when the server closes it. So a lost answer means neither yes nor no, and the address decides. A broker that stops gives
+    /// it up only after its keys are wiped and no request uses one any more. Where nothing but its end can free the address, a
+    /// free one is therefore as good as the answer.
+    /// </remarks>
+    public static async Task<StopOutcome> StopAsync(IBrokerChannel channel, TimeSpan timeout)
     {
-        using var client = CreateClient(channel, timeout, () => { });
+        var outcome = await AskToStopAsync(channel, timeout);
+        return outcome != StopOutcome.GoesOn && await WaitUntilFreeAsync(channel, timeout) ? outcome : StopOutcome.GoesOn;
+    }
+
+    private static async Task<Listener> AskForStatusAsync(HttpClient client, CancellationToken cancellationToken)
+    {
+        using var request = CreateRequest(HttpMethod.Get, BrokerProtocol.StatusPath);
+        using var response = await client.SendAsync(request, cancellationToken);
+        if (response.StatusCode != HttpStatusCode.OK || !SpeaksThisProtocol(response))
+        {
+            return Listener.Stranger;
+        }
+
+        var status = JsonSerializer.Deserialize(
+            await response.Content.ReadAsByteArrayAsync(cancellationToken), ContractsJsonContext.Default.BrokerStatus);
+        return status is not null && IsComplete(status) ? new Listener(ListenerKind.Broker, status) : Listener.Stranger;
+    }
+
+    /// <returns>What becomes of the broker, provided that its address gets free.</returns>
+    private static async Task<StopOutcome> AskToStopAsync(IBrokerChannel channel, TimeSpan timeout)
+    {
+        var nobodyListens = false;
+        using var client = CreateClient(channel, timeout, () => nobodyListens = true);
         try
         {
             using var request = CreateRequest(HttpMethod.Post, BrokerProtocol.LockPath);
             using var response = await client.SendAsync(request);
-            return response.StatusCode == HttpStatusCode.NoContent && SpeaksThisProtocol(response);
+            return response.StatusCode == HttpStatusCode.NoContent && SpeaksThisProtocol(response)
+                ? StopOutcome.Stopped
+                : StopOutcome.GoesOn;
         }
-        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or IOException)
+        catch (OperationCanceledException)
         {
-            return false;
+            return StopOutcome.GoesOn;
+        }
+        catch (HttpRequestException exception) when (nobodyListens || IsLostAnswer(exception))
+        {
+            return channel.CanReplaceListener ? StopOutcome.Unconfirmed : StopOutcome.Stopped;
+        }
+        catch (HttpRequestException)
+        {
+            return StopOutcome.GoesOn;
         }
     }
+
+    /// <summary>True when the connection ended before the whole answer was read, whatever the answer would have been.</summary>
+    private static bool IsLostAnswer(HttpRequestException exception) =>
+        exception.HttpRequestError is HttpRequestError.ResponseEnded or HttpRequestError.Unknown;
 
     /// <summary>
     /// Waits until nothing listens at the address any more. A broker that was told to stop gives its address up only when no
     /// request uses a key any more. Returns false when that takes too long.
     /// </summary>
     /// <remarks>The broker has <see cref="BrokerDaemon.DrainTime"/> for that, so it gets that long on top.</remarks>
-    public static async Task<bool> WaitUntilFreeAsync(IBrokerChannel channel, TimeSpan timeout)
+    private static async Task<bool> WaitUntilFreeAsync(IBrokerChannel channel, TimeSpan timeout)
     {
         using var deadline = new CancellationTokenSource(timeout + BrokerDaemon.DrainTime);
         try
         {
             while (await AcceptsAsync(channel, deadline.Token))
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(20), deadline.Token);
+                await Task.Delay(Pause, deadline.Token);
             }
 
             return true;

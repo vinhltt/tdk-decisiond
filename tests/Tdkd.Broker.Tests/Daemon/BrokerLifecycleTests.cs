@@ -27,7 +27,11 @@ public sealed class BrokerLifecycleTests
 
         Assert.Equal((200, null), (forwarded.Status, forwarded.Error));
         Assert.Equal($"Bearer {world.Key.Value}", Assert.Single(upstream.Requests).Headers["Authorization"]);
-        Assert.Equal((204, BrokerProtocol.Version), (locked.Status, locked.Headers[BrokerProtocol.VersionHeader]));
+        if (locked is not null)
+        {
+            Assert.Equal((204, BrokerProtocol.Version), (locked.Status, locked.Headers[BrokerProtocol.VersionHeader]));
+        }
+
         Assert.Equal(ExitCodes.Success, exitCode);
         Assert.False(world.IsAddressTaken, "The address is still taken");
         Assert.Equal(

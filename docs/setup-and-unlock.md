@@ -62,6 +62,7 @@ What the command says is what it knows:
 | It says | Exit code | What it means |
 |---|---|---|
 | `Locked: the keys are wiped and the broker has stopped.` | 0 | No request uses a key any more. |
+| `No broker answers at <address> any more, but it did not confirm that its keys are wiped.` | 0 | Linux and macOS only. The broker ended while it was being asked, for example because its time was up, and its keys went with it. Or only its socket was removed: then it wipes its keys within 30 seconds. |
 | `No broker answers at <address>, so nothing was locked.` | 0 | No program listens at this address. A broker that you unlocked with another `XDG_RUNTIME_DIR` has another address, and this command does not see it. |
 | `Nothing was locked: …` or `The broker did not stop when asked.` | 70 | Something is at the address, but it does not behave like a working broker. It may be a broker of yours that hangs and still holds its keys. |
 
