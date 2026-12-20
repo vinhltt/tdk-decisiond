@@ -89,7 +89,7 @@ That is still no boundary against a program that targets the broker, and `tdkd s
 
 We have not tested a Mac where System Integrity Protection is on, which is how Macs are delivered. It may stop that program, but do not rely on it.
 
-The service (L2) is the boundary that L1 is not. It runs under the account `_tdkd`, and macOS refused every attempt of another account to read its memory, variables and files or to stop it. This is tested with System Integrity Protection off and with every program allowed to debug, which is the best case for an attacker. Root succeeded each time, so [the same conditions](#when-l2-holds) hold as on Linux, with these differences:
+The service (L2) is the boundary that L1 is not. It runs under the account `_tdkd`, and macOS refused every attempt of another account to read its memory, variables and files or to switch it off. This is tested with System Integrity Protection off and with every program allowed to debug, which is the best case for an attacker. Root succeeded each time, so [the same conditions](#when-l2-holds) hold as on Linux, with these differences:
 
 - **The programs are in `/opt/tdkd/bin`**, where only root can change them, because `/usr/local/bin` often belongs to the user who installed Homebrew. Commands for the service refuse to run from a place that other users can change. Call them with the whole path after `sudo`, because `sudo` looks through your own folders on macOS. A false broker in one of them would not refuse anything.
 - **What opens the vault is a plain file** that only the service and root can read. Turn on FileVault if somebody could copy the disk.
