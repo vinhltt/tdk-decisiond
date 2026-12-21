@@ -59,3 +59,12 @@ On macOS, write `sudo /opt/tdkd/bin/tdkd-broker` instead of `sudo tdkd-broker`. 
 `tdkd-broker lock` does not reach the service, so do not name it at L2. The user stops the service with `sudo systemctl stop tdkd-broker` on Linux, `sudo launchctl bootout system/tdkd-broker` on macOS, or `Stop-Service tdkd-broker` in that PowerShell on Windows.
 
 Choosing the profile of a directory works as without the service: the user runs `tdkd-broker profile bind <directory> <name>` without `sudo`.
+
+## When `tdkd` is missing
+
+Tell the user that `tdkd` is not installed, and name the install command of the official release for them to run in their own terminal. Never run it yourself, and never take the programs from anywhere else. The script checks the signature of the release before it installs anything:
+
+- Linux and macOS: `curl -fsSL https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.sh | sh`
+- Windows, in PowerShell: `irm https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.ps1 | iex`
+
+For the broker service, the user follows https://github.com/vinhltt/tdk-decisions/blob/main/docs/install-and-update.md#install-for-the-broker-service instead.
