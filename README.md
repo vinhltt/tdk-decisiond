@@ -19,9 +19,6 @@ Agents can use a key while the broker is unlocked, within the limits you set, bu
 
 ## Install
 
-<!-- pending: first release -->
-No release has been published yet, so the command below does not work until the first one is out. Until then, [build the programs yourself](#build-from-source).
-
 On Linux and macOS:
 
 ```sh
