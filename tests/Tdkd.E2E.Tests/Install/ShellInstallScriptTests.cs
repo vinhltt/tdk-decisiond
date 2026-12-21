@@ -329,6 +329,7 @@ public sealed class ShellInstallScriptTests : IDisposable
     [InlineData("getfacl")]
     public async Task A_check_that_cannot_be_carried_out_refuses_and_installs_nothing(string broken)
     {
+        Assert.SkipWhen(broken == "getfacl" && OperatingSystem.IsMacOS(), "The script reads access lists with ls -le on macOS");
         var tools = CreateToolsWithout(broken == "getfacl" ? "" : broken);
         WriteProgram(Path.Combine(tools, broken), "exit 1\n");
 
@@ -385,6 +386,7 @@ public sealed class ShellInstallScriptTests : IDisposable
     [InlineData("getfacl", "echo user::rwx")]
     public async Task A_tool_that_answers_nothing_or_too_much_has_not_answered(string tool, string commands)
     {
+        Assert.SkipWhen(tool == "getfacl" && OperatingSystem.IsMacOS(), "The script reads access lists with ls -le on macOS");
         var tools = CreateToolsWithout(tool == "getfacl" ? "" : tool);
         WriteProgram(Path.Combine(tools, tool), commands + "\n");
 

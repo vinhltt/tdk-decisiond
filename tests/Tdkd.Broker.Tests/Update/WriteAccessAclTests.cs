@@ -311,8 +311,10 @@ public sealed class WriteAccessAclTests : IDisposable
         Directory.CreateSymbolicLink(link, "/usr");
         try
         {
+            // The link is named where it really is, and /tmp leads to /private/tmp on macOS.
+            var real = Path.Combine(Directory.ResolveLinkTarget("/tmp", returnFinalTarget: true)?.FullName ?? "/tmp", Path.GetFileName(link));
             Assert.Null(WriteAccess.FindChangeable(link, UnixFile.CurrentUser));
-            Assert.Equal(link, WriteAccess.FindChangeable(link, Stranger));
+            Assert.Equal(real, WriteAccess.FindChangeable(link, Stranger));
         }
         finally
         {
