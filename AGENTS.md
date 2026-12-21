@@ -21,7 +21,8 @@ Releases ship through GitHub Releases with an install script and a signed `SHA25
     shell wrapper around `grep`, binary files can be skipped.
 - Tests use throwaway vaults and configs in a temp directory, and `SentinelKey` fake keys unless a test calls a real
   provider.
-- Outside tests, an agent runs only client commands (`tdkd status`, `models`, `decide`, `is`, `choose`, `score`).
+- Outside tests, an agent runs only client commands (`tdkd status`, `models`, `decide`, `is`, `choose`, `score`), and
+  `tdkd skill install` when the user asks for it.
   Every `tdkd-broker` command is for the user only. No flag or variable may bypass the broker's TTY checks.
 - Examples and fixtures use `sample` or `SAMPLE`.
 - C# files use PascalCase names; other files use kebab-case.
