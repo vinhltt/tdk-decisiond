@@ -28,10 +28,10 @@ How it counts:
 - The estimate stays when nobody can say what the request cost: after a timeout, after a connection that broke off, when the answer is too large, and when the provider answers without a number of tokens. It is taken back when there was no connection, and when the provider answers with an error and reports no tokens.
 - A client that leaves early does not save tokens. The broker reads the answer to its end and counts it. That ends early only when the keys are wiped, for example by `tdkd-broker lock`, and then the estimate stays.
 - Tokens count for the day, in UTC, on which the request was sent.
-- **After `tdkd-broker lock`, the count starts at zero again.** An unlock while the broker still runs takes the count over. An agent can lock your broker, but only you can unlock it, so it cannot get a new budget without you.
+- **After `tdkd-broker lock`, the count starts at zero again.** An unlock while the broker still runs [takes the count over](setup-and-unlock.md#unlock-again-while-the-broker-runs). An agent can lock your broker, but only you can unlock it, so it cannot get a new budget without you.
 - The [broker service](provision-l2.md) keeps its count on disk, so a restart does not reset it.
 
-**The token limit is approximate, the request limit is exact.** A token is usually several bytes, so the estimate is mostly too high. With many requests at once, or with a provider that reports no tokens, the limit is therefore reached early. It can also be too low, by what the provider adds to a request itself. Set `--requests-per-day` as well, because that number holds whatever a provider reports.
+**The token limit is approximate, the request limit is exact.** A token is usually several bytes, so the estimate is mostly too high. With many requests at once, or with a provider that reports no tokens, the limit is therefore reached early. It can also be too low, by what the provider adds to a request itself. Set `--requests-per-day` as well, because that number holds whatever a provider reports. Only an unlock that replaces a running broker [can miss a few of its last requests](setup-and-unlock.md#unlock-again-while-the-broker-runs).
 
 A review with many questions can use a whole budget at once. [Use tdkd with tdk-judge](tdk-judge.md#choose-a-budget) has an example with numbers.
 

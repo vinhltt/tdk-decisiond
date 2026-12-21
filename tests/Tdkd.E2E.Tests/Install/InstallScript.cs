@@ -36,6 +36,13 @@ internal sealed partial class InstallScript
         return new InstallScript(Text.Replace(question, $"'{folder}'"));
     }
 
+    /// <summary>A copy in which one piece of the text is another, so that a test can stand in for a tool of another system.</summary>
+    public InstallScript Replacing(string text, string replacement)
+    {
+        Assert.Equal(2, Text.Split(text).Length);
+        return new InstallScript(Text.Replace(text, replacement));
+    }
+
     public InstallScript CutAfter(int length) => new(Text[..length]);
 
     /// <summary>The shells that must be able to run the script; a test skips the ones this machine does not have.</summary>
@@ -45,7 +52,8 @@ internal sealed partial class InstallScript
     /// <param name="user">The temporary folder that takes the place of the user's own.</param>
     /// <param name="baseUrl">The local server, or null for GitHub.</param>
     public async Task<ProcessResult> RunAsync(
-        InstallUser user, string? baseUrl, string shell, IReadOnlyList<string> arguments, string? path = null)
+        InstallUser user, string? baseUrl, string shell, IReadOnlyList<string> arguments, string? path = null,
+        IReadOnlyDictionary<string, string?>? variables = null)
     {
         Assert.SkipUnless(IsInstalled(shell), $"This machine has no {shell}");
         var environment = new Dictionary<string, string?>
@@ -56,6 +64,11 @@ internal sealed partial class InstallScript
         if (path is not null)
         {
             environment["PATH"] = path;
+        }
+
+        foreach (var (name, value) in variables ?? new Dictionary<string, string?>())
+        {
+            environment[name] = value;
         }
 
         if (OperatingSystem.IsWindows())

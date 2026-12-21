@@ -1,4 +1,4 @@
-# tdk-decisiond
+# tdk-decisions
 
 Let a coding agent ask a decision model for a judgment without ever giving the agent your API key.
 
@@ -25,7 +25,7 @@ No release has been published yet, so the command below does not work until the 
 On Linux and macOS:
 
 ```sh
-curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.sh | sh
 ```
 
 The script checks the signature and the checksums of the release before it installs anything into `~/.local/bin`. [Install and update](docs/install-and-update.md) covers Windows, older versions, checking a download by hand and removing the programs.
@@ -116,8 +116,8 @@ Go further:
 You need a Linux machine, `git` and rootless Podman. The build runs in a container, and the finished programs are static, so they run on any Linux distribution of the same architecture.
 
 ```sh
-git clone https://github.com/vinhltt/tdk-decisiond.git
-cd tdk-decisiond
+git clone https://github.com/vinhltt/tdk-decisions.git
+cd tdk-decisions
 eng/ci/publish.sh linux-x64
 install -D -m 755 -t ~/.local/bin artifacts/linux-x64/tdkd artifacts/linux-x64/tdkd-broker
 ```

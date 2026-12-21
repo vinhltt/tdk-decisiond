@@ -69,14 +69,14 @@ internal sealed class Forwarder(
     /// <param name="body">The request body as the client sends it; read only after the route was accepted.</param>
     /// <param name="declaredLength">The length the client announced, if it did.</param>
     /// <param name="clientGone">Canceled when the client closes its connection.</param>
-    /// <param name="keysEnded">Canceled when the keys are wiped. Whatever still waits then ends at once.</param>
+    /// <param name="keyUse">Whether the keys may still be used. Whatever still waits when that is over ends at once.</param>
     /// <remarks>
     /// With a token limit, this reads the answer to its end even for a client that is gone, because nothing else says what the
     /// request cost. Otherwise a client could use any number of tokens by leaving early. It returns only after that, so whoever
     /// waits for it knows that nothing goes on behind it.
     /// </remarks>
     public async Task<ForwardOutcome> ForwardAsync(
-        ForwardCall call, Stream body, long? declaredLength, CancellationToken clientGone, CancellationToken keysEnded)
+        ForwardCall call, Stream body, long? declaredLength, CancellationToken clientGone, KeyUse keyUse)
     {
         // Without a record of what the keys are used for, they are not used.
         if (_auditFailed)
@@ -99,7 +99,7 @@ internal sealed class Forwarder(
         var route = match.Route!;
 
         byte[]? content;
-        using var noRequest = CancellationTokenSource.CreateLinkedTokenSource(clientGone, keysEnded);
+        using var noRequest = CancellationTokenSource.CreateLinkedTokenSource(clientGone, keyUse.Ended);
         try
         {
             content = declaredLength > limits.MaxRequestBytes
@@ -155,15 +155,17 @@ internal sealed class Forwarder(
             request.Content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
         }
 
-        // Nothing the client sent besides the body is passed on, so there is no client header to strip.
-        if (binding.KeySource is not null && !keys.TryAttach(binding.Id, binding.Auth.Name, request))
+        // Nothing the client sent besides the body is passed on, so there is no client header to strip. Whether the keys may be
+        // used is asked again, because the client can have taken any time to send the body.
+        if (!keyUse.IsAllowed()
+            || (binding.KeySource is not null && !keys.TryAttach(binding.Id, binding.Auth.Name, request)))
         {
             ledger.SetInputTokens(counted, 0);
             return Finish(Refused(BrokerErrorCodes.ProfileNotUnlocked));
         }
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
-            keysEnded, binding.Budget.InputTokensPerDay is null ? clientGone : CancellationToken.None);
+            keyUse.Ended, binding.Budget.InputTokensPerDay is null ? clientGone : CancellationToken.None);
         deadline.CancelAfter(limits.UpstreamTimeout);
         try
         {

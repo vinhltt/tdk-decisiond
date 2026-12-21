@@ -77,6 +77,18 @@ internal static class ProgramFiles
     /// <exception cref="CommandException">A file could not be replaced; the targets are what they were before.</exception>
     public static void Replace(IReadOnlyList<Replacement> replacements)
     {
+        // Before anything changes, so that the refusal names the folder and the programs stay as they are.
+        foreach (var target in replacements.Select(replacement => replacement.Target).Where(File.Exists))
+        {
+            if (!OperatingSystem.IsWindows() && IsRealFolder(PreviousName(target)))
+            {
+                throw new CommandException(
+                    $"{PreviousName(target)} is a folder, and the backup of {target} cannot be written there. Find out who made it and "
+                    + "move it away. The programs are unchanged.",
+                    ExitCodes.UnsafeEnvironment);
+            }
+        }
+
         var replaced = new Stack<(string Target, string? Previous)>();
         try
         {
@@ -89,7 +101,10 @@ internal static class ProgramFiles
                 }
                 else if (previous is not null)
                 {
-                    File.Copy(target, previous, overwrite: true);
+                    // What is at that name is deleted and not overwritten: a link there would lead the copy to another file, and a
+                    // second name of another file would let the copy change that file. The copy is a new file that must not exist.
+                    File.Delete(previous);
+                    File.Copy(target, previous);
                 }
 
                 replaced.Push((target, previous));
@@ -135,6 +150,10 @@ internal static class ProgramFiles
                 {
                     File.Delete(entry.Target);
                 }
+                else if (new FileInfo(entry.Previous).LinkTarget is not null)
+                {
+                    throw new IOException("the copy made a moment ago was replaced by a link");
+                }
                 else
                 {
                     File.Move(entry.Previous, entry.Target, overwrite: true);
@@ -156,6 +175,12 @@ internal static class ProgramFiles
     /// </summary>
     private static string PreviousName(string target) =>
         OperatingSystem.IsWindows() ? $"{target}.old-{Guid.NewGuid():N}" : target + ".old";
+
+    private static bool IsRealFolder(string path)
+    {
+        var info = new DirectoryInfo(path);
+        return info.Exists && info.LinkTarget is null;
+    }
 
     private static string[] PreviousFiles(string target)
     {

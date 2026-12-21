@@ -33,6 +33,7 @@ public sealed class UnixServiceRuntimeTests : IDisposable
         var refused = Assert.Throws<CommandException>(
             () => UnixServiceRuntime.ReadAllowedUsers(_directory.PathOf("allowed-users")));
 
+        Assert.Contains("No such file", refused.Message);
         Assert.Contains(ServicePlatform.AdministratorCommand("service install --user"), refused.Message);
     }
 }

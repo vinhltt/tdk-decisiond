@@ -3,6 +3,7 @@ using Tdkd.Broker.Daemon;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Protocol;
 using Tdkd.TestSupport.Sockets;
+using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.Broker.Tests.Daemon;
 
@@ -74,15 +75,75 @@ public sealed class LostAnswerTests : IAsyncDisposable
         Assert.DoesNotContain("did not stop", second.Terminal.Screen);
     }
 
+    /// <summary>
+    /// The broker that takes over then goes on from what it read before. A pipe of Windows can lose the whole answer as well:
+    /// the broker disconnects its end right after the answer, and Windows discards what the client has not read by then.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_last_status_that_is_cut_off_or_lost_costs_no_count(bool isLost)
+    {
+        await using var upstream = await FakeUpstream.StartAsync();
+        var first = await UnlockAsync(origin: upstream.Origin);
+        Assert.Equal(200, (await first.ForwardAsync()).Status);
+        string? heard = null;
+        var channel = new TestChannel(Address, Lock, async (connection, buffer) =>
+        {
+            if (heard is not null)
+            {
+                return 0;
+            }
+
+            if (isLost)
+            {
+                // What the client of a pipe finds when it reads only after the broker has gone.
+                await first.Run.WaitAsync(Patience, Cancellation);
+                heard = "";
+                return 0;
+            }
+
+            var count = await HearAsync(connection, buffer);
+            heard = Encoding.ASCII.GetString(buffer.Span[..count]);
+
+            // The head and the first byte of the status, as far as they came.
+            var head = buffer.Span[..count].IndexOf("\r\n\r\n"u8);
+            return head < 0 ? count : Math.Min(head + 5, count);
+        });
+
+        var second = await UnlockAsync(channel, upstream.Origin);
+
+        Assert.NotNull(heard);
+        if (!isLost)
+        {
+            // A socket keeps what was sent until it is read, so only on Windows can the answer be gone without the broker.
+            Assert.True(heard.Length > 0 || OperatingSystem.IsWindows(), "The answer to the lock was lost");
+            Assert.True(heard.Length == 0 || heard.StartsWith("HTTP/1.1 200", StringComparison.Ordinal), heard);
+        }
+
+        Assert.Equal(ExitCodes.Success, await first.Run.WaitAsync(Patience, Cancellation));
+        Assert.DoesNotContain("did not stop", second.Terminal.Screen);
+        Assert.Equal(1, Assert.Single(Assert.Single((await second.StatusAsync()).Profiles).Bindings).Budget.RequestsUsed);
+    }
+
     /// <summary>Whoever reads that the keys are wiped has to be able to rely on it.</summary>
     [Fact]
     public async Task A_lost_answer_does_not_show_that_a_broker_has_stopped()
     {
         using var goesOn = _world.Occupy(_ => Answer("204 No Content"));
-        var channel = new TestChannel(Address, Lock, LoseAnswer());
+        var isLost = false;
+        var lose = LoseAnswer();
+        var channel = new TestChannel(Address, Lock, async (connection, buffer) =>
+        {
+            var count = await lose(connection, buffer);
+            isLost = true;
+            return count;
+        });
 
-        Assert.Equal(StopOutcome.GoesOn, await RunningBroker.StopAsync(channel, TimeSpan.FromMilliseconds(200)));
+        // The same outcome follows when the time is up before there is an answer, so there has to be plenty of it.
+        Assert.Equal(StopOutcome.GoesOn, await RunningBroker.StopAsync(channel, Patience));
 
+        Assert.True(isLost);
         Assert.Contains(Lock, goesOn.ReceivedText);
     }
 
@@ -107,9 +168,12 @@ public sealed class LostAnswerTests : IAsyncDisposable
         using var service = _world.Occupy(
             _ => refuses ? Answer("403 Forbidden", $"{BrokerProtocol.ErrorHeader}: {BrokerErrorCodes.LockNotAllowed}") : null);
 
-        var outcome = await RunningBroker.StopAsync(Address, refuses ? Patience : TimeSpan.FromMilliseconds(500));
+        // One that does not answer is given all of the time, in which a slow machine has to get the request there.
+        var outcome = await RunningBroker.StopAsync(Address, refuses ? Patience : TimeSpan.FromSeconds(3));
 
         Assert.Equal(StopOutcome.GoesOn, outcome);
+        await service.StopAsync();
+        Assert.Contains(Lock, service.ReceivedText);
         Assert.Equal(1, service.Connections);
     }
 
@@ -147,9 +211,10 @@ public sealed class LostAnswerTests : IAsyncDisposable
         Assert.Equal(ListenerKind.Broker, (await RunningBroker.FindAsync(channel, Patience)).Kind);
     }
 
-    private Task<RunningTestBroker> UnlockAsync(IBrokerChannel? channel = null) => _world.UnlockAsync(
-        _world.Vault(_world.ProfileFor("http://127.0.0.1:9")),
-        adjust: environment => environment with { OpenChannel = _ => channel ?? Address });
+    private Task<RunningTestBroker> UnlockAsync(IBrokerChannel? channel = null, string origin = "http://127.0.0.1:9") =>
+        _world.UnlockAsync(
+            _world.Vault(_world.ProfileFor(origin)),
+            adjust: environment => environment with { OpenChannel = _ => channel ?? Address });
 
     private static string Answer(string status, params string[] headers) =>
         RecordingListener.Response(status, "", [$"{BrokerProtocol.VersionHeader}: {BrokerProtocol.Version}", .. headers]);

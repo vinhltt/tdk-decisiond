@@ -9,7 +9,7 @@ internal static class BindingChoice
 {
     /// <param name="provider">Value of <c>--provider</c>; null selects the profile's default.</param>
     /// <exception cref="ClientException">The profile has no such binding, or no default.</exception>
-    public static BindingStatus Find(UnlockedProfile profile, string? provider)
+    public static BindingStatus Find(UnlockedProfile profile, string? provider, BrokerGuidance guidance)
     {
         // With a single binding there is nothing to choose, even when the profile names no default.
         var name = provider ?? profile.DefaultBinding ?? (profile.Bindings.Count == 1 ? profile.Bindings[0].Name : null);
@@ -22,7 +22,7 @@ internal static class BindingChoice
             ? $"the profile {profile.Name} has no default provider"
             : $"the profile {profile.Name} has no provider or endpoint named {SafeText.OneLine(name)}";
         var known = profile.Bindings.Count == 0
-            ? "It has none yet; ask the user to add a key with 'tdkd-broker key add' and to unlock again"
+            ? $"It has none yet; {guidance.AddKey(profile.Name)}"
             : $"It has: {SafeText.OneLine(string.Join(", ", profile.Bindings.Select(binding => binding.Name)))}";
         throw new ClientException(ExitCodes.NotAllowed, $"{problem}. {known}");
     }

@@ -157,6 +157,9 @@ public sealed class VaultStoreTests : IDisposable
 
         var exception = VaultAssert.Fails(VaultError.Corrupted, () => Store.Open(Passphrase));
         Assert.Contains("do not belong together", exception.Message);
+
+        // An interrupted recovery leaves the same picture, and there is no backup to restore then.
+        Assert.Contains("If 'tdkd-broker recover' was interrupted, run it again", exception.Message);
     }
 
     [Fact]

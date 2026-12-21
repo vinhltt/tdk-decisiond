@@ -115,6 +115,40 @@ public sealed class UpdateFlowTests : IDisposable
             _terminal.Shown[^1].Contains("a broker of yours that hangs can look the same", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Root cannot reach it, or finds at its address a program that it does not trust. Only its user can unlock the next one.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Root_leaves_the_broker_of_the_user_alone_and_says_how_to_start_the_new_one(bool isAtAddress)
+    {
+        await using var world = new BrokerWorld();
+        using var other = isAtAddress ? world.Occupy(_ => "sample") : null;
+
+        var exitCode = await RunAsync(adjust: environment => environment with { User = world.User, IsRoot = true });
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        AssertInstalled(Own, "1.1.0");
+        Assert.Contains("If you unlocked a broker under your own account", _terminal.Shown[^1]);
+        Assert.Contains("run 'tdkd-broker lock' and then 'tdkd-broker unlock', without sudo", _terminal.Shown[^1]);
+        Assert.Equal(isAtAddress, world.IsAddressTaken);
+    }
+
+    [Fact]
+    public async Task Root_stops_a_broker_of_its_own()
+    {
+        await using var world = new BrokerWorld();
+        var broker = await world.UnlockAsync(world.Vault(world.ProfileFor("http://127.0.0.1:9")));
+
+        Assert.Equal(
+            ExitCodes.Success,
+            await RunAsync(adjust: environment => environment with { User = world.User, IsRoot = true }));
+
+        Assert.Equal(ExitCodes.Success, await broker.Run);
+        Assert.Contains("its keys are wiped. Run 'tdkd-broker unlock'", _terminal.Shown[^1]);
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
@@ -162,6 +196,29 @@ public sealed class UpdateFlowTests : IDisposable
 
         AssertInstalled(Own, "1.1.0");
         Assert.Contains("The programs are updated. sample failure", _terminal.Screen);
+    }
+
+    /// <summary>The programs are replaced by then, so whatever is wrong with the service must not stop the rest.</summary>
+    [Theory]
+    [InlineData(false, ExitCodes.Success)]
+    [InlineData(true, ExitCodes.InternalError)]
+    public async Task An_update_goes_on_when_nobody_can_tell_whether_the_service_runs(bool isAdministrator, int expected)
+    {
+        Exception[] failures = [new IOException("sample failure"), new UnauthorizedAccessException("sample failure"), new CommandException("sample failure")];
+        foreach (var failure in failures)
+        {
+            _service = ServiceIn(new ServiceState { IsInstalled = true, IsRunning = true });
+            _service.IsAdministrator = isAdministrator;
+            _service.StateFailure = failure;
+
+            Assert.Equal(expected, await RunAsync(new UpdateOptions(null, Force: true)));
+
+            AssertInstalled(Own, "1.1.0");
+            Assert.Empty(_service.Actions);
+            Assert.Contains("sample failure", _terminal.Screen);
+            Assert.Contains(_service.RestartCommand, _terminal.Screen);
+            Assert.Contains("No broker of yours answers", _terminal.Screen);
+        }
     }
 
     [Fact]
@@ -296,6 +353,8 @@ public sealed class UpdateFlowTests : IDisposable
 
         var refusal = await AssertRefusedAsync(ExitCodes.UnsafeEnvironment);
         Assert.Contains("chmod go-w", refusal.Message);
+        // The install script tells by them which program not to start.
+        Assert.Contains("Leave the owner and the rights of what is in it as they are", refusal.Message);
         Assert.DoesNotContain(_source.Asked, asked => asked != "latest");
     }
 
@@ -326,6 +385,91 @@ public sealed class UpdateFlowTests : IDisposable
         AssertInstalled(Own, "1.1.0");
         Assert.Equal(["tdkd-broker"], FilesIn(Service));
         Assert.Equal(SampleRelease.Program("tdkd-broker", "1.1.0"), File.ReadAllBytes(Path.Combine(Service, "tdkd-broker")));
+    }
+
+    /// <summary>Some systems have /usr/local somewhere else, and a program only learns its path without links.</summary>
+    [Fact]
+    public async Task A_folder_of_the_service_that_is_a_link_to_the_own_folder_is_updated_once()
+    {
+        Directory.CreateSymbolicLink(Service, Own);
+        _service = ServiceIn(new ServiceState { IsInstalled = true, IsRunning = true });
+
+        Assert.Equal(ExitCodes.Success, await RunAsync());
+
+        AssertInstalled(Own, "1.1.0");
+        Assert.Contains($"Installed version 1.1.0 in {Own}.", _terminal.Screen);
+        Assert.Equal(["restart"], _service.Actions);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_copy_of_the_service_that_is_newer_stays_and_is_named(bool isReadOnly)
+    {
+        Directory.CreateDirectory(Service);
+        Install(Service, "2.0.0");
+        File.SetUnixFileMode(Service, isReadOnly ? ReadOnlyFolder : Executable);
+        _service = ServiceIn(new ServiceState { IsInstalled = true, IsRunning = true });
+
+        var exitCode = await RunAsync();
+
+        File.SetUnixFileMode(Service, Executable);
+        Assert.Equal(ExitCodes.Success, exitCode);
+        AssertInstalled(Own, "1.1.0");
+        AssertInstalled(Service, "2.0.0");
+        Assert.Contains($"{Service} keeps version 2.0.0, because the newest release is 1.1.0", _terminal.Screen);
+        Assert.Contains($"Installed version 1.1.0 in {Own}.", _terminal.Screen);
+
+        // Its program is the same as before, so there is nothing to restart it for.
+        Assert.Empty(_service.Actions);
+        Assert.DoesNotContain("broker service", _terminal.Screen);
+        Assert.DoesNotContain("sudo", _terminal.Screen);
+    }
+
+    [Fact]
+    public async Task A_copy_of_the_service_goes_back_to_a_version_that_is_named()
+    {
+        Directory.CreateDirectory(Service);
+        File.SetUnixFileMode(Service, Executable);
+        Install(Service, "2.0.0");
+
+        Assert.Equal(ExitCodes.Success, await RunAsync(new UpdateOptions("1.1.0", Force: false)));
+
+        AssertInstalled(Own, "1.1.0");
+        AssertInstalled(Service, "1.1.0");
+    }
+
+    /// <summary>For example after a version that was named was installed only halfway.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task One_newer_program_keeps_its_folder_as_it_is(bool force)
+    {
+        Write(Path.Combine(Own, "tdkd"), SampleRelease.Program("tdkd", "2.0.0"));
+
+        Assert.Equal(ExitCodes.Success, await RunAsync(new UpdateOptions(null, force)));
+
+        Assert.Equal(SampleRelease.Program("tdkd", "2.0.0"), File.ReadAllBytes(Path.Combine(Own, "tdkd")));
+        Assert.Equal(SampleRelease.Program("tdkd-broker", "1.0.0"), File.ReadAllBytes(Path.Combine(Own, "tdkd-broker")));
+        Assert.Contains($"{Own} keeps version 2.0.0", _terminal.Screen);
+        Assert.Equal("Nothing was changed.", _terminal.Shown[^1]);
+        Assert.Equal(["latest"], _source.Asked);
+    }
+
+    /// <summary>Who can change the folder that a link leads to decides what the service starts.</summary>
+    [Fact]
+    public async Task A_program_of_the_service_behind_a_link_that_others_can_lead_elsewhere_is_refused()
+    {
+        var open = CreateFolder("open");
+        Write(Path.Combine(open, "tdkd-broker"), SampleRelease.Program("tdkd-broker", "1.0.0"));
+        File.SetUnixFileMode(open, Executable | UnixFileMode.OtherWrite);
+        Directory.CreateDirectory(Service);
+        File.SetUnixFileMode(Service, Executable);
+        File.CreateSymbolicLink(Path.Combine(Service, "tdkd-broker"), Path.Combine(open, "tdkd-broker"));
+
+        var refusal = await AssertRefusedAsync(ExitCodes.UnsafeEnvironment);
+
+        Assert.Contains(open, refusal.Message);
     }
 
     [Fact]
@@ -364,7 +508,7 @@ public sealed class UpdateFlowTests : IDisposable
     [Fact]
     public async Task A_second_update_at_the_same_time_is_refused_and_leftovers_of_a_killed_one_are_removed()
     {
-        using (StagingFolder.Create(Own))
+        using (StagingFolder.Create(Own, WriteAccess.RuleFor(isServiceFolder: false)))
         {
             await Assert.ThrowsAsync<CommandException>(() => RunAsync());
         }
@@ -374,6 +518,127 @@ public sealed class UpdateFlowTests : IDisposable
 
         Assert.Equal(ExitCodes.Success, await RunAsync());
         AssertInstalled(Own, "1.1.0");
+    }
+
+    [Fact]
+    public async Task A_staging_folder_that_is_a_link_is_refused_and_nothing_behind_it_is_touched()
+    {
+        var elsewhere = CreateFolder("elsewhere");
+        var victim = Path.Combine(elsewhere, "victim");
+        File.WriteAllText(victim, "keep");
+        Directory.CreateSymbolicLink(Path.Combine(Own, ".tdkd-update"), elsewhere);
+
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => RunAsync());
+
+        AssertStagingRefused(refusal, Path.Combine(Own, ".tdkd-update"));
+        Assert.Equal(["victim"], FilesIn(elsewhere));
+        Assert.Equal("keep", File.ReadAllText(victim));
+    }
+
+    [Fact]
+    public async Task A_staging_folder_that_others_can_write_to_is_refused_and_left_alone()
+    {
+        var staging = Directory.CreateDirectory(Path.Combine(Own, ".tdkd-update")).FullName;
+        File.WriteAllText(Path.Combine(staging, "tdkd"), "planted");
+        File.SetUnixFileMode(staging, Executable | UnixFileMode.OtherWrite);
+
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => RunAsync());
+
+        AssertStagingRefused(refusal, staging);
+        Assert.Equal(["tdkd"], FilesIn(staging));
+        Assert.Equal(SampleRelease.Program("tdkd", "1.0.0"), File.ReadAllBytes(Path.Combine(Own, "tdkd")));
+    }
+
+    [Fact]
+    public async Task A_staging_folder_that_is_a_plain_file_is_refused()
+    {
+        var staging = Path.Combine(Own, ".tdkd-update");
+        File.WriteAllText(staging, "planted");
+
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => RunAsync());
+
+        AssertStagingRefused(refusal, staging);
+        Assert.Equal("planted", File.ReadAllText(staging));
+    }
+
+    [Fact]
+    public async Task A_lock_file_that_is_a_link_is_refused_and_what_it_leads_to_is_not_opened()
+    {
+        var staging = Directory.CreateDirectory(Path.Combine(Own, ".tdkd-update"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
+        var victim = Path.Combine(CreateFolder("elsewhere"), "victim");
+        File.WriteAllText(victim, "keep");
+        File.CreateSymbolicLink(Path.Combine(staging, "lock"), victim);
+
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => RunAsync());
+
+        Assert.Equal(ExitCodes.UnsafeEnvironment, refusal.ExitCode);
+        Assert.Equal("keep", File.ReadAllText(victim));
+    }
+
+    [Fact]
+    public async Task A_link_in_place_of_a_backup_is_removed_and_what_it_led_to_is_not_written()
+    {
+        var victim = Path.Combine(CreateFolder("elsewhere"), "victim");
+        File.WriteAllText(victim, "keep");
+        File.CreateSymbolicLink(Path.Combine(Own, "tdkd-broker.old"), victim);
+
+        Assert.Equal(ExitCodes.Success, await RunAsync());
+
+        Assert.Equal("keep", File.ReadAllText(victim));
+        AssertInstalled(Own, "1.1.0");
+    }
+
+    [Fact]
+    public async Task A_folder_in_place_of_a_backup_is_refused_and_named_with_the_programs_unchanged()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Own, "tdkd-broker.old")).FullName;
+
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => RunAsync());
+
+        Assert.Equal(ExitCodes.UnsafeEnvironment, refusal.ExitCode);
+        Assert.Contains(folder, refusal.Message);
+        Assert.Equal(["tdkd", "tdkd-broker", "tdkd-broker.old"], FilesIn(Own));
+        Assert.All(["tdkd", "tdkd-broker"], name =>
+            Assert.Equal(SampleRelease.Program(name, "1.0.0"), File.ReadAllBytes(Path.Combine(Own, name))));
+    }
+
+    [Fact]
+    public async Task A_program_that_is_a_link_into_a_folder_others_can_write_to_is_refused_with_the_way_out()
+    {
+        var open = CreateFolder("open");
+        Write(Path.Combine(open, "tdkd-broker"), SampleRelease.Program("tdkd-broker", "1.0.0"));
+        File.SetUnixFileMode(open, Executable | UnixFileMode.OtherWrite);
+        File.Delete(Path.Combine(Own, "tdkd-broker"));
+        File.CreateSymbolicLink(Path.Combine(Own, "tdkd-broker"), Path.Combine(open, "tdkd-broker"));
+
+        var refusal = await AssertRefusedAsync(ExitCodes.UnsafeEnvironment);
+
+        Assert.Contains(open, refusal.Message);
+        Assert.Contains("install again with the install script", refusal.Message);
+        Assert.DoesNotContain("--system", refusal.Message);
+    }
+
+    [Fact]
+    public async Task A_refusal_for_the_folder_of_the_service_asks_for_the_system_install()
+    {
+        var path = Path.Combine(Own, "tdkd");
+        File.SetUnixFileMode(path, File.GetUnixFileMode(path) | UnixFileMode.OtherWrite);
+
+        var refusal = await Assert.ThrowsAsync<CommandException>(() => RunAsync(adjust: environment => environment with
+        {
+            ServiceFolder = Own,
+        }));
+
+        Assert.Contains("install again with the install script (with --system)", refusal.Message);
+        Assert.Contains("somebody may have replaced the tdkd-broker that is there", refusal.Message);
+    }
+
+    private static void AssertStagingRefused(CommandException refusal, string path)
+    {
+        Assert.Equal(ExitCodes.UnsafeEnvironment, refusal.ExitCode);
+        Assert.Contains(path, refusal.Message);
+        Assert.Contains("Find out who made it and move", refusal.Message);
+        Assert.Contains("install again with the install script", refusal.Message);
     }
 
     [Fact]
@@ -425,6 +690,7 @@ public sealed class UpdateFlowTests : IDisposable
         Platform = SampleRelease.Platform,
         ServiceFolder = Service,
         FindService = () => _service,
+        IsRoot = false,
     };
 
     private async Task AssertNotVerifiedAsync(Func<UpdateEnvironment, UpdateEnvironment>? adjust = null)

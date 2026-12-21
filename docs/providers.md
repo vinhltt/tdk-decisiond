@@ -16,7 +16,7 @@ tdkd-broker unlock
 | `vercel-ai-gateway` | Vercel AI Gateway | `https://ai-gateway.vercel.sh` | `typesafe-ai/jev-1.16.0` |
 | `cloudflare` | Cloudflare Workers AI | `https://api.cloudflare.com` | `@cf/cloudflare/clef-2` |
 
-**Only OpenRouter has been called with a real key**, from Linux x64 and arm64. The other five follow the documentation of their providers and are tested against a stand-in. If one of them does not work for you, please [open an issue](https://github.com/vinhltt/tdk-decisiond/issues).
+**Only OpenRouter has been called with a real key**, on Linux and macOS, each with x64 and arm64, and on Windows x64. The other five follow the documentation of their providers and are tested against a stand-in. If one of them does not work for you, please [open an issue](https://github.com/vinhltt/tdk-decisions/issues).
 
 Three providers have something special:
 

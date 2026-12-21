@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using Tdkd.Contracts;
 using Tdkd.E2E.Tests.MacOS;
@@ -136,8 +137,12 @@ internal sealed class SystemdHost : ServiceHost
     public override async Task<bool> RestartAsync(ServiceMachine machine) =>
         (await machine.RunAsRootAsync("systemctl", "restart", Unit)).ExitCode == ExitCodes.Success;
 
+    /// <summary>
+    /// Only the main process, and the service has no other. For all of them, systemd 255 also goes through the threads, and it
+    /// reports an error when it meets one that is still ending.
+    /// </summary>
     public override Task<ProcessResult> InterruptAsync(ServiceMachine machine) =>
-        machine.RunAsRootAsync("systemctl", "kill", "--signal=KILL", Unit);
+        machine.RunAsRootAsync("systemctl", "kill", "--kill-whom=main", "--signal=KILL", Unit);
 
     public override async Task<string> LogAsync(ServiceMachine machine) =>
         (await machine.RunAsRootAsync("journalctl", "--unit", Unit, "--no-pager", "--output=cat")).StandardOutput;
@@ -171,6 +176,9 @@ internal sealed class SystemdHost : ServiceHost
 internal sealed class LaunchdHost : ServiceHost
 {
     private const string Job = "system/tdkd-broker";
+
+    /// <summary>launchd starts the job only once in ten seconds, so a restart right after another one waits that long.</summary>
+    private static readonly TimeSpan RestartLimit = TimeSpan.FromSeconds(25);
 
     /// <summary>The kernel tells the groups of a process only to a program, and no tool of the system prints them.</summary>
     private const string GroupReader = """
@@ -237,7 +245,7 @@ internal sealed class LaunchdHost : ServiceHost
     {
         var before = await ProcessIdAsync(machine);
         await machine.RequireRootAsync("launchctl", "kickstart", "-k", Job);
-        for (var attempt = 0; attempt < 50; attempt++)
+        for (var waiting = Stopwatch.StartNew(); waiting.Elapsed < RestartLimit;)
         {
             if (await ProcessIdAsync(machine) is not 0 and var process && process != before)
             {

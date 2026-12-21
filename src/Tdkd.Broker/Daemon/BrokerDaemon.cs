@@ -35,6 +35,12 @@ internal sealed class BrokerDaemon
     /// </summary>
     public static readonly TimeSpan DrainTime = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// How much of that a client gets to read an answer that is ready. It is on the same computer, so one that needs longer does
+    /// not read at all, for example because the user has suspended it.
+    /// </summary>
+    private static readonly TimeSpan AnswerTime = TimeSpan.FromSeconds(1);
+
     private readonly DaemonParts _parts;
     private readonly WebApplication _server;
     private readonly IBrokerListener _listener;
@@ -101,14 +107,12 @@ internal sealed class BrokerDaemon
 
         var server = builder.Build();
         server.Run(handler.HandleAsync);
-        await server.StartAsync();
-        listener.HandOver();
-
         try
         {
+            await server.StartAsync();
             parts.Audit.Write(new AuditEntry { Time = parts.Clock.GetUtcNow(), Event = AuditEntry.Started });
         }
-        catch (IOException)
+        catch
         {
             // Nobody would stop a server whose start is reported as failed.
             await server.DisposeAsync();
@@ -152,7 +156,8 @@ internal sealed class BrokerDaemon
 
     private async Task ShutDownAsync(string reason)
     {
-        // The keys are wiped already. What still ran with one was canceled, and it ends before the address is free.
+        // The keys are wiped already, and what still ran with one was canceled. Everything here happens before the address is
+        // free, because whoever asked this broker to stop takes that as the sign that it has.
         await _keyUse.DisposeAsync();
         using var limit = new CancellationTokenSource(DrainTime);
         try
@@ -164,20 +169,26 @@ internal sealed class BrokerDaemon
             // Closing its connection ends the request below, and the end of the process does in any case.
         }
 
-        // Before the server stops: a broker that takes over waits until nothing answers at the address.
-        _listener.Release();
-        await _server.StopAsync(limit.Token);
-        await _server.DisposeAsync();
-        _listener.Dispose();
-
+        // The connections to the providers hold copies of what was sent on them.
         _parts.Clients.Dispose();
+
+        using (var answering = CancellationTokenSource.CreateLinkedTokenSource(limit.Token))
+        {
+            answering.CancelAfter(AnswerTime);
+            await _server.StopAsync(answering.Token);
+            await _server.DisposeAsync();
+        }
+
         try
         {
             _parts.Audit.Write(new AuditEntry { Time = _parts.Clock.GetUtcNow(), Event = AuditEntry.Stopped, Error = reason });
         }
         catch (IOException)
         {
-            // The keys are wiped and the socket is gone; a full disk must not keep the process alive.
+            // The keys are wiped; a full disk must not keep the address or the process alive.
         }
+
+        _listener.Release();
+        _listener.Dispose();
     }
 }

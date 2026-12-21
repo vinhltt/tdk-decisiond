@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Tdkd.Client.Tests.Transport;
 using Tdkd.Contracts;
+using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
 using Tdkd.Contracts.Upstream;
 using Tdkd.TestSupport.Upstream;
@@ -205,6 +206,56 @@ public sealed class DecisionCommandTests : IDisposable
         Assert.Equal(ExitCodes.ProfileNotUnlocked, result.ExitCode);
         Assert.Contains("Ask the user to run 'tdkd-broker unlock --profile sample-other' in their own terminal", result.Error);
         Assert.Empty(broker.Forwarded);
+    }
+
+    [Fact]
+    public async Task A_profile_that_the_service_does_not_have_is_added_by_an_administrator()
+    {
+        await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
+        _client.UseService();
+
+        var result = _client.Run("is", "--question", "Sample?", "--profile", "sample-other");
+
+        Assert.Equal((ExitCodes.ProfileNotUnlocked, ""), (result.ExitCode, result.Output));
+        Assert.Contains("the profile sample-other (from --profile) is not in the vault of the broker service", result.Error);
+        Assert.Contains(
+            $"'{ServicePaths.AdministratorCommandFor(_client.User.Os, "provision --profile sample-other --provider <provider>")}' in "
+            + Guidance.AdministratorTerminal(_client.User.Os),
+            result.Error);
+        Assert.DoesNotContain("unlock", result.Error);
+        Assert.Empty(service.Forwarded);
+    }
+
+    /// <summary>The service is installed, but the answer came from a broker of the user, and that one can be unlocked.</summary>
+    [Fact]
+    public async Task A_profile_that_a_broker_of_the_user_does_not_have_is_unlocked_on_a_machine_with_the_service_too()
+    {
+        await using var user = await FakeBroker.StartAsync(_client.UserSocket);
+        user.Status = user.Status with { Protection = ProtectionLevel.L2 };
+        _client.UseService();
+
+        var result = _client.Run("is", "--question", "Sample?", "--profile", "sample-other");
+
+        Assert.Equal(ExitCodes.ProfileNotUnlocked, result.ExitCode);
+        Assert.Contains("is not unlocked. Ask the user to run 'tdkd-broker unlock --profile sample-other'", result.Error);
+        Assert.DoesNotContain("provision", result.Error);
+    }
+
+    [Fact]
+    public async Task A_profile_without_a_provider_gets_its_key_where_the_broker_keeps_it()
+    {
+        await using var user = await FakeBroker.StartAsync(_client.UserSocket);
+        user.Status = FakeBroker.StatusWith(FakeBroker.ProfileWith("sample-dev"));
+        var ofUser = _client.Run("is", "--question", "Sample?");
+        await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
+        service.Status = user.Status;
+        _client.UseService();
+        var ofService = _client.Run("is", "--question", "Sample?");
+
+        Assert.Equal((ExitCodes.NotAllowed, ExitCodes.NotAllowed), (ofUser.ExitCode, ofService.ExitCode));
+        Assert.Contains("add a key with 'tdkd-broker key add' and to unlock again", ofUser.Error);
+        Assert.Contains("provision --profile sample-dev --provider <provider>'", ofService.Error);
+        Assert.DoesNotContain("unlock", ofService.Error);
     }
 
     [Fact]

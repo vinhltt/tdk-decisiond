@@ -14,12 +14,8 @@ internal sealed class WindowsServiceManager : IServiceManager
 {
     private readonly ServiceFiles _files = new(ServicePaths.For(OsFamily.Windows));
 
-    /// <summary>
-    /// Where the install script puts the programs for the whole computer. Asked from Windows, because a variable is only what
-    /// the caller says.
-    /// </summary>
-    public static string ProgramFolder { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "tdkd");
+    /// <summary>Where the install script puts the programs for the whole computer.</summary>
+    public static string ProgramFolder { get; } = ServicePaths.ProgramFolderFor(OsFamily.Windows);
 
     /// <summary>The step before the service: whoever has the programs only for one user does not have them where it needs them.</summary>
     public static string InstallPrograms =>
@@ -42,17 +38,22 @@ internal sealed class WindowsServiceManager : IServiceManager
     {
         try
         {
-            return InstalledService.Read() is not { } service
-                ? ServiceState.NotInstalled
-                : new ServiceState
-                {
-                    IsInstalled = true,
-                    IsRunning = service.IsRunning,
-                    HasFailed = service.HasFailed,
-                    StartsWithSystem = service.StartsWithSystem,
-                    Identity = File.Exists(_files.IdentityFile) ? IdentityProtection.Encrypted : IdentityProtection.None,
-                    Users = [.. ReadAllowedUsers().Select(account => WindowsAccounts.NameOf(account) ?? account.Value)],
-                };
+            if (InstalledService.Read() is not { } service)
+            {
+                return ServiceState.NotInstalled;
+            }
+
+            var users = ReadAllowedUsers(out var problem);
+            return new ServiceState
+            {
+                IsInstalled = true,
+                IsRunning = service.IsRunning,
+                HasFailed = service.HasFailed,
+                StartsWithSystem = service.StartsWithSystem,
+                Identity = File.Exists(_files.IdentityFile) ? IdentityProtection.Encrypted : IdentityProtection.None,
+                Users = [.. users.Select(account => WindowsAccounts.NameOf(account) ?? account.Value)],
+                UsersNotRead = problem,
+            };
         }
         catch (Win32Exception exception)
         {
@@ -168,20 +169,18 @@ internal sealed class WindowsServiceManager : IServiceManager
 
     public byte[] ReadIdentity() => ServiceIdentity.Read(_files.IdentityFile);
 
-    private List<SecurityIdentifier> ReadAllowedUsers()
+    /// <inheritdoc cref="AllowedUsers.Read"/>
+    private List<SecurityIdentifier> ReadAllowedUsers(out string? problem)
     {
+        var accounts = AllowedUsers.Read(_files.AllowedUsersFile, out problem);
         try
         {
-            return
-            [
-                .. AllowedUsers.Parse(File.ReadAllText(_files.AllowedUsersFile)).Order()
-                    .Select(account => new SecurityIdentifier(account)),
-            ];
+            return [.. accounts.Select(account => new SecurityIdentifier(account))];
         }
-        catch (Exception exception) when (
-            exception is IOException or UnauthorizedAccessException or FormatException or ArgumentException)
+        catch (ArgumentException exception)
         {
-            // The service refuses to start with such a list and says so. Here it means that nobody is allowed.
+            // An account of another system.
+            problem = $"{_files.AllowedUsersFile} is damaged: {exception.Message}";
             return [];
         }
     }
@@ -196,7 +195,7 @@ internal sealed class WindowsServiceManager : IServiceManager
 
     private List<(string Account, string Name)> ChooseUsers()
     {
-        if (ReadAllowedUsers() is { Count: > 0 } present)
+        if (ReadAllowedUsers(out _) is { Count: > 0 } present)
         {
             return [.. present.Select(Describe)];
         }

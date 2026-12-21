@@ -55,10 +55,7 @@ internal sealed class WindowsServiceRuntime : IServiceRuntime
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or FormatException or ArgumentException)
         {
-            throw new CommandException(
-                $"{path} does not say who may use the service. Write it again with "
-                + $"'{ServicePlatform.AdministratorCommand("service install --user <name>")}'.",
-                ExitCodes.InvalidUsage);
+            throw AllowedUsers.Unusable(path, exception);
         }
     }
 }

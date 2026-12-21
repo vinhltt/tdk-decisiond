@@ -68,7 +68,7 @@ What the command says is what it knows:
 
 In the last case, end the broker yourself. Its keys go with its memory. On Linux and macOS, run `pkill -KILL -u "$USER" -x tdkd-broker`, and on Windows, run `Stop-Process -Force -Name tdkd-broker` in PowerShell.
 
-The broker also locks on its own 12 hours after the unlock. That time is fixed and cannot be changed. `tdkd status` shows when it will happen. The time goes on while the computer sleeps: when it wakes up after that moment, the broker answers no question any more and stops within seconds. Setting the clock back does not give the keys more time, and setting it forward can end them early.
+The broker also locks on its own 12 hours after the unlock. That time is fixed and cannot be changed. `tdkd status` shows when it will happen. The time goes on while the computer sleeps: when it wakes up after that moment, the broker answers no question any more and stops within seconds. Setting the clock back does not give the keys more time, unless that happens in the few seconds in which the computer falls asleep or wakes up. Setting it forward can end them early.
 
 After a restart of the computer the broker is locked too. It never starts on its own, unless you run it [as a service](provision-l2.md).
 
@@ -81,7 +81,7 @@ After a restart of the computer the broker is locked too. It never starts on its
 
 Both were tried over SSH with systemd 255 and 262. A logout from a desktop, from macOS or from Windows has not been tried.
 
-The broker also stops when its socket disappears or is replaced, because nobody could use or lock it any more. It looks before every question and every few seconds, so it uses no key after that, and the keys and the process are gone within 30 seconds. That happens for example when you unlocked outside of your login session, and the system removes `/run/user/<your user id>` after you have logged out.
+The broker also stops when its socket disappears or is replaced, because nobody could use or lock it any more. It looks when a question arrives, again right before it sends the key, and every few seconds, so it uses no key after that, and the keys and the process are gone within 30 seconds. That happens for example when you unlocked outside of your login session, and the system removes `/run/user/<your user id>` after you have logged out.
 
 ## Unlock again while the broker runs
 
@@ -90,10 +90,10 @@ A running broker keeps the keys and limits it was unlocked with. After you chang
 The new broker replaces the old one:
 
 - If other profiles are unlocked at that moment, you are asked whether to unlock them again too. The answer is yours because another program could pretend to be the old broker and name a profile you did not want to open.
-- The requests and tokens counted today are carried over.
+- The requests and tokens counted today are carried over, with the questions that were asked until the old broker stopped. A few of the last ones can be missing when the old broker is of an earlier version, or when its answer gets lost. On Windows that happens more often, because a pipe drops what the new broker has not read yet when the old one stops.
 - The 12 hours start again.
 - If the old broker hangs, it gets no new questions, but it keeps its keys in memory until it goes on. Then it wipes them and stops within seconds. To be sure, end it before you unlock, with the command [above](#lock).
-- There is a short gap while the old broker stops. `tdkd` waits for the new one, so agents rarely notice. A question that still waits for a provider at that moment is ended at once, and `tdkd` sends it again through the new broker. The provider may have counted the first one already, so you can pay for such a question twice. Both count against the daily budget.
+- There is a short gap while the old broker stops. `tdkd` waits for the new one, so agents rarely notice. A question that still waits for a provider when a broker stops, restarts or crashes is ended, and `tdkd` sends it once more when a broker answers again. The provider may have counted the first one already, so you can pay for such a question twice. Both count against the daily budget.
 
 If two `unlock` commands run at the same time, the second one waits until the first one is done, and then replaces its broker. One broker is left, with the profiles of the second command, which tells you when that locks others again.
 

@@ -1,5 +1,6 @@
 using System.Text;
 using Tdkd.Broker.Platform;
+using Tdkd.TestSupport;
 
 namespace Tdkd.Broker.Tests.Platform;
 
@@ -19,6 +20,34 @@ public class AllowedUsersTests
     [InlineData("")]
     [InlineData("# nobody\n\n")]
     public void A_list_without_an_entry_admits_nobody(string text) => Assert.Empty(AllowedUsers.Parse(text));
+
+    [Fact]
+    public void A_list_that_cannot_be_read_is_not_taken_for_one_without_an_entry()
+    {
+        using var directory = new TemporaryDirectory();
+        var list = directory.PathOf("allowed-users");
+        Assert.Empty(AllowedUsers.Read(list, out var missing));
+        Assert.Contains(list, missing);
+
+        File.WriteAllText(list, "# nobody\n");
+        Assert.Empty(AllowedUsers.Read(list, out var none));
+        Assert.Null(none);
+
+        File.WriteAllText(list, "1001\n1000 # sample\n");
+        Assert.Equal(["1000", "1001"], AllowedUsers.Read(list, out var problem));
+        Assert.Null(problem);
+
+        File.WriteAllText(list, "1000\nsample\n");
+        Assert.Empty(AllowedUsers.Read(list, out var damaged));
+        Assert.Contains($"{list} is damaged", damaged);
+
+        if (!OperatingSystem.IsWindows() && !Environment.IsPrivilegedProcess)
+        {
+            File.SetUnixFileMode(list, UnixFileMode.None);
+            Assert.Empty(AllowedUsers.Read(list, out var closed));
+            Assert.Contains(list, closed);
+        }
+    }
 
     [Theory]
     [InlineData("sample")]

@@ -119,10 +119,24 @@ internal static class RunningBroker
     /// it up only after its keys are wiped and no request uses one any more. Where nothing but its end can free the address, a
     /// free one is therefore as good as the answer.
     /// </remarks>
-    public static async Task<StopOutcome> StopAsync(IBrokerChannel channel, TimeSpan timeout)
+    public static async Task<StopOutcome> StopAsync(IBrokerChannel channel, TimeSpan timeout) =>
+        (await StopAsync(channel, timeout, wantsStatus: false)).Outcome;
+
+    /// <summary>The same for a broker that takes over and goes on counting where the other one stops.</summary>
+    /// <returns>
+    /// The last status has everything that was counted. It is a claim like every other status. Null when the broker did not send
+    /// one, because it is of an older version or its answer was lost.
+    /// </returns>
+    public static Task<(StopOutcome Outcome, BrokerStatus? LastStatus)> TakeOverAsync(IBrokerChannel channel, TimeSpan timeout) =>
+        StopAsync(channel, timeout, wantsStatus: true);
+
+    private static async Task<(StopOutcome Outcome, BrokerStatus? LastStatus)> StopAsync(
+        IBrokerChannel channel, TimeSpan timeout, bool wantsStatus)
     {
-        var outcome = await AskToStopAsync(channel, timeout);
-        return outcome != StopOutcome.GoesOn && await WaitUntilFreeAsync(channel, timeout) ? outcome : StopOutcome.GoesOn;
+        var (outcome, status) = await AskToStopAsync(channel, timeout, wantsStatus);
+        return outcome != StopOutcome.GoesOn && await WaitUntilFreeAsync(channel, timeout)
+            ? (outcome, status)
+            : (StopOutcome.GoesOn, status);
     }
 
     private static async Task<Listener> AskForStatusAsync(HttpClient client, CancellationToken cancellationToken)
@@ -134,35 +148,58 @@ internal static class RunningBroker
             return Listener.Stranger;
         }
 
+        return await ReadStatusAsync(response, cancellationToken) is { } status
+            ? new Listener(ListenerKind.Broker, status)
+            : Listener.Stranger;
+    }
+
+    /// <returns>Null when a part is missing.</returns>
+    /// <exception cref="JsonException">The content is something else.</exception>
+    private static async Task<BrokerStatus?> ReadStatusAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
         var status = JsonSerializer.Deserialize(
             await response.Content.ReadAsByteArrayAsync(cancellationToken), ContractsJsonContext.Default.BrokerStatus);
-        return status is not null && IsComplete(status) ? new Listener(ListenerKind.Broker, status) : Listener.Stranger;
+        return status is not null && IsComplete(status) ? status : null;
     }
 
     /// <returns>What becomes of the broker, provided that its address gets free.</returns>
-    private static async Task<StopOutcome> AskToStopAsync(IBrokerChannel channel, TimeSpan timeout)
+    private static async Task<(StopOutcome Outcome, BrokerStatus? LastStatus)> AskToStopAsync(
+        IBrokerChannel channel, TimeSpan timeout, bool wantsStatus)
     {
         var nobodyListens = false;
         using var client = CreateClient(channel, timeout, () => nobodyListens = true);
         try
         {
             using var request = CreateRequest(HttpMethod.Post, BrokerProtocol.LockPath);
+            if (wantsStatus)
+            {
+                request.Headers.TryAddWithoutValidation(BrokerProtocol.FinalStatusHeader, "1");
+            }
+
             using var response = await client.SendAsync(request);
-            return response.StatusCode == HttpStatusCode.NoContent && SpeaksThisProtocol(response)
-                ? StopOutcome.Stopped
-                : StopOutcome.GoesOn;
+            if (!SpeaksThisProtocol(response))
+            {
+                return (StopOutcome.GoesOn, null);
+            }
+
+            return response.StatusCode switch
+            {
+                HttpStatusCode.NoContent => (StopOutcome.Stopped, null),
+                HttpStatusCode.OK when wantsStatus => (StopOutcome.Stopped, await ReadStatusAsync(response, CancellationToken.None)),
+                _ => (StopOutcome.GoesOn, null),
+            };
         }
-        catch (OperationCanceledException)
+        catch (Exception exception) when (exception is OperationCanceledException or JsonException)
         {
-            return StopOutcome.GoesOn;
+            return (StopOutcome.GoesOn, null);
         }
         catch (HttpRequestException exception) when (nobodyListens || IsLostAnswer(exception))
         {
-            return channel.CanReplaceListener ? StopOutcome.Unconfirmed : StopOutcome.Stopped;
+            return (channel.CanReplaceListener ? StopOutcome.Unconfirmed : StopOutcome.Stopped, null);
         }
         catch (HttpRequestException)
         {
-            return StopOutcome.GoesOn;
+            return (StopOutcome.GoesOn, null);
         }
     }
 

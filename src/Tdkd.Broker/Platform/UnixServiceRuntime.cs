@@ -75,10 +75,7 @@ internal abstract class UnixServiceRuntime(OsFamily os, string serviceManager) :
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FormatException)
         {
-            throw new CommandException(
-                $"{path} does not say who may use the service. Write it again with "
-                + $"'{ServicePlatform.AdministratorCommand("service install --user <name>")}'.",
-                ExitCodes.InvalidUsage);
+            throw AllowedUsers.Unusable(path, exception);
         }
     }
 

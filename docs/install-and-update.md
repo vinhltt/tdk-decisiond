@@ -10,7 +10,7 @@ No release has been published yet. The commands on this page work from the first
 Run this as your own user. You need `curl` and `openssl`.
 
 ```sh
-curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.sh | sh
 ```
 
 Both programs go into `~/.local/bin`. If that folder is not in your `PATH`, the script tells you what to add. Open a new terminal and check:
@@ -29,7 +29,7 @@ The Linux programs are static, so they also run on distributions without glibc, 
 Run this in PowerShell 7 or Windows PowerShell 5.1, as your own user:
 
 ```powershell
-irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps1 | iex
+irm https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.ps1 | iex
 ```
 
 Both programs go into `%LOCALAPPDATA%\tdkd\bin`, and the script adds that folder to your `PATH`. Open a new terminal afterwards.
@@ -39,11 +39,11 @@ Both programs go into `%LOCALAPPDATA%\tdkd\bin`, and the script adds that folder
 Add the version when you do not want the newest release, for example to keep several machines the same.
 
 ```sh
-curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | sh -s -- --version 1.0.0
+curl -fsSL https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.sh | sh -s -- --version 1.0.0
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps1))) -Version 1.0.0
+& ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.ps1))) -Version 1.0.0
 ```
 
 ## Install for the broker service
@@ -51,8 +51,10 @@ curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/ins
 The [broker service](provision-l2.md) needs the programs in a folder that only an administrator can change. On Linux and macOS, this installs them into `/usr/local/bin` (Linux) or `/opt/tdkd/bin` (macOS):
 
 ```sh
-curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | sudo sh -s -- --system
+/usr/bin/curl -q -fsSL https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.sh | /usr/bin/sudo /bin/sh -s -- --system
 ```
+
+Write the whole paths, as above, and run the command from a shell you trust. `sudo` on macOS looks for a program in your own folders first, and any program of yours could stand in for `curl`, `sudo` or `sh`. `-q` keeps `curl` from reading a `.curlrc` of yours, which `sudo` can still find through your `HOME`. The script cannot protect itself from what runs before it starts: your shell, and the `curl` that fetches it. Once it runs with `--system`, it looks for tools only in `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`.
 
 The script refuses a folder that another account could change, because whoever can replace the broker can take its keys. [What the install script checks](#what-the-install-script-checks) says which folders count.
 
@@ -61,7 +63,7 @@ On macOS, the script also writes `/etc/paths.d/tdkd`, so a new terminal window f
 On Windows, `-System` installs into `C:\Program Files\tdkd`, where only administrators can change the programs. Run it in a PowerShell that you started with "Run as administrator":
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps1))) -System
+& ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.ps1))) -System
 ```
 
 ## What the install script checks
@@ -71,26 +73,55 @@ You do not have to do anything for these checks. Nothing is installed when one o
 1. The signature of the checksum list, `SHA256SUMS`, against a public key that is part of the script. No option and no variable changes that key.
 2. The SHA-256 checksum of both programs against that list.
 3. The version that both programs print, against the version that was asked for. This catches an old release that is served under a new number.
-4. Who can change the install folder, on Linux, macOS and Windows, for your own folder as well as for `--system`. The script refuses it when another account could replace the programs there, and the message names the folder and the command that takes the access away. On Linux and macOS that covers the folder, every folder above it (the real place, when the folder is a link), and the access control list of each. A folder above that everybody may write to is fine when it has the sticky bit, as `/tmp` has, and a group that only you belong to is fine too. The same holds for `tdkd-broker update`. To repair a refusal, take the access away with `chmod go-w <folder>`, or with `setfacl -b <folder>` on Linux or `chmod -N <folder>` on macOS when the folder has an access control list. Without `getfacl`, the script cannot read such a list and asks you to install it or to remove the list.
-5. Whether the release is older than the programs that are installed. Without `--version` the script then refuses and names the version to ask for. With `--version` it goes back and says so.
+4. Who can change the install folder, for your own folder as well as for `--system`. The script refuses when another account could replace the programs there. The message names the folder and the command that repairs it. `tdkd-broker update` checks the same. See [Who may change the install folder](#who-may-change-the-install-folder).
+5. Whether the release is older than the programs that are installed. Without `--version` the script then refuses and names the version to ask for. With `--version` it goes back and says so. A program that others could have changed is not asked for its version and is replaced by any release.
 
 If the script is cut off between replacing the two programs, for example by a power failure, run it again: both programs are then replaced as a pair. A staging folder named `.tdkd-install.*` that an earlier run left in the install folder is removed by the next run once it is an hour old.
 
+If `tdkd-broker update` is cut off in the same way, run it again. On Windows, `tdkd-broker.exe` itself can be missing afterwards, because Windows cannot put a new file in the place of a running program in one step. Then run the install script again, the way you installed the programs. Your vault is not touched.
+
 Some things remain that the script cannot check:
 
+- **What runs before the script.** Your shell and `curl` start first, and the script cannot guard against them. For a system install, run the command from a shell you trust, with the whole paths shown for it above.
 - **The script itself** comes from GitHub over HTTPS and is not signed. If you would rather read it first, download it, read it and run the file.
-- **An older release.** Whoever controls the answer to "which release is the newest?" can name an older release that was really signed. When programs are installed, the script compares and refuses to go back on its own. A first installation cannot notice it. Compare the version with [the releases page](https://github.com/vinhltt/tdk-decisiond/releases), or name the version yourself. `tdkd-broker update` does not go back to an older version on its own either.
+- **An older release.** Whoever controls the answer to "which release is the newest?" can name an older release that was really signed. When programs are installed, the script compares and refuses to go back on its own. A first installation cannot notice it. Compare the version with [the releases page](https://github.com/vinhltt/tdk-decisions/releases), or name the version yourself. `tdkd-broker update` does not go back to an older version on its own either.
 - **A mirror.** The variable `TDKD_INSTALL_BASE_URL` makes the script load from another address. A mirror can offer only files that were signed with the same key, but it can offer old ones.
+
+## Who may change the install folder
+
+On Linux and macOS the install script and `tdkd-broker update` judge the folder, every folder above it, and every link on the way. This happens before anything in the folder is started, so a program that somebody else could have replaced never runs, least of all as root. The downloads stay in a staging folder inside the checked folder, not in `TMPDIR`.
+
+| On the way to the programs | Accepted when |
+|---|---|
+| Owner of a folder or link | It is you or root. With `--system`, only root. |
+| A folder that its group may write to | Nobody else is in that group, see below. |
+| A folder that everybody may write to | It is above the install folder and has the sticky bit, as `/tmp` has. |
+| An access control list | It lets nobody but you and root change the folder. |
+
+**When a group counts as yours:** it is your primary group in `/etc/passwd`, and neither `/etc/passwd` nor `/etc/group` shows anybody else in it. Many distributions give every user such a group. Groups such as `users` and `staff` do not count. Neither does the group of root, unless you are root and alone in it: on Fedora and Alpine, some system accounts have it as their primary group. On macOS no group counts, because those files do not show who is in a group.
+
+A check that cannot be carried out refuses as well, for example when a tool fails or a list cannot be read. Without `getfacl`, the script refuses a folder whose access control list shows as a plus sign in `ls -l`. The `ls` of busybox shows no plus sign, so there it refuses every folder that its group may write to.
+
+To repair a refusal, the owner of the folder or root runs one of these commands:
+
+- `chmod go-w <folder>` takes away what the mode allows others.
+- `setfacl -b <folder>` on Linux, or `chmod -N <folder>` on macOS, takes away the access control list.
+
+Then run the install script again, also when it was `tdkd-broker update` that refused. While others could write to the folder, somebody may have changed the programs in it. The script replaces both of them, and it does not start one that others could have changed. Anything else in the folder that you do not know deserves a look as well.
+
+The check believes what the file system reports. It cannot see access lists of the NFSv4 kind, which NFS and ZFS use. It also cannot see who really owns a file where the file system does not keep that, as on FAT, or on an external disk for which macOS ignores ownership. Do not install the programs in such a place when other people use the computer.
+
+On Windows the install script judges the install folder itself. It must belong to you, to the administrators or to the system, must not point to another place, and nobody else may have a right to change it. With `-System`, `Program Files` is judged as well, and your own account does not count as trusted either.
 
 ## Check a release by hand
 
 Do this when you want proof that does not depend on the install script. GitHub keeps a signed record of which workflow built each program, and the commands below accept only a program that the release workflow of this repository built from the tag of the version you installed. Replace `v1.0.0` with that version:
 
 ```sh
-gh attestation verify ~/.local/bin/tdkd-broker --repo vinhltt/tdk-decisiond \
-  --signer-workflow vinhltt/tdk-decisiond/.github/workflows/release.yml --source-ref refs/tags/v1.0.0
-gh attestation verify ~/.local/bin/tdkd --repo vinhltt/tdk-decisiond \
-  --signer-workflow vinhltt/tdk-decisiond/.github/workflows/release.yml --source-ref refs/tags/v1.0.0
+gh attestation verify ~/.local/bin/tdkd-broker --repo vinhltt/tdk-decisions \
+  --signer-workflow vinhltt/tdk-decisions/.github/workflows/release.yml --source-ref refs/tags/v1.0.0
+gh attestation verify ~/.local/bin/tdkd --repo vinhltt/tdk-decisions \
+  --signer-workflow vinhltt/tdk-decisions/.github/workflows/release.yml --source-ref refs/tags/v1.0.0
 ```
 
 The release workflow signs and publishes only a tag whose commit is on `main` and passed the CI of `main`. The record does not show that; the workflow enforces it.
@@ -125,6 +156,8 @@ sudo tdkd-broker update
 
 On macOS, write `sudo /opt/tdkd/bin/tdkd-broker update`.
 
+With `sudo`, the command does not stop a broker that you unlocked under your own account. Run `tdkd-broker lock` and then `tdkd-broker unlock`, without `sudo`, to start the new version.
+
 On Linux and macOS, the automatic restart of a real service by `update` has only been tested with a stand-in for the service so far. Check with `tdkd-broker service status` afterwards.
 
 On Windows, only the programs in `C:\Program Files\tdkd` update the service. Run this in a PowerShell that you started with "Run as administrator". If you also have the programs in your own folder, update those afterwards, as yourself.
@@ -133,7 +166,7 @@ On Windows, only the programs in `C:\Program Files\tdkd` update the service. Run
 & "C:\Program Files\tdkd\tdkd-broker.exe" update
 ```
 
-To install a certain version, name it. Without a version, neither `update` nor the install script goes back to an older release, so naming it is how you go back on purpose (the install script accepts `--version` for the same reason):
+To install a certain version, name it. Without a version, neither `update` nor the install script goes back to an older release, so naming it is how you go back on purpose (the install script accepts `--version` for the same reason). When the service runs a newer copy than the newest release, `update` leaves that copy as it is and says so:
 
 ```sh
 tdkd-broker update --version 1.0.0

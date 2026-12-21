@@ -1,4 +1,4 @@
-# tdk-decisiond agent instructions
+# tdk-decisions agent instructions
 
 ## What this repo is
 
@@ -28,8 +28,8 @@ Releases ship through GitHub Releases with an install script and a signed `SHA25
 
 ## Build and test
 
-- Host: exactly the .NET SDK in `global.json`, without a Native AOT toolchain. Run `dotnet build tdk-decisiond.slnx
-  -warnaserror` and `dotnet test tdk-decisiond.slnx --filter 'FullyQualifiedName!~E2E'` on the host.
+- Host: exactly the .NET SDK in `global.json`, without a Native AOT toolchain. Run `dotnet build tdk-decisions.slnx
+  -warnaserror` and `dotnet test tdk-decisions.slnx --filter 'FullyQualifiedName!~E2E'` on the host.
 - Native AOT publish, `age` interop tests and `gcore` run in the podman rootless dev image (`eng/Containerfile`)
   through `eng/dev.sh <cmd>`, run from the repo root.
 - Do not install toolchains on the host and do not use the Docker daemon.

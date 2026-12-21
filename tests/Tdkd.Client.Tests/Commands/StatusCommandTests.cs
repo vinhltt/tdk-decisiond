@@ -2,6 +2,7 @@ using Tdkd.Client.Protection;
 using Tdkd.Client.Tests.Transport;
 using Tdkd.Client.Transport;
 using Tdkd.Contracts;
+using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
 using Tdkd.Contracts.Upstream;
 using Tdkd.TestSupport;
@@ -86,6 +87,45 @@ public sealed class StatusCommandTests : IDisposable
 
         Assert.Equal(ExitCodes.Success, result.ExitCode);
         Assert.Contains("selected profile: sample-other, from --profile; not unlocked. Ask the user to run", result.Output);
+    }
+
+    [Fact]
+    public async Task A_selected_profile_that_the_service_does_not_have_is_not_to_be_unlocked()
+    {
+        await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
+        _client.UseService();
+
+        var result = _client.Run("status", "--profile", "sample-other");
+
+        Assert.Equal(ExitCodes.Success, result.ExitCode);
+        var line = result.Output.Split('\n').Single(line => line.StartsWith("selected profile: ", StringComparison.Ordinal));
+        Assert.StartsWith("selected profile: sample-other, from --profile; not in the vault of the broker service. ", line);
+        Assert.Contains(
+            ServicePaths.AdministratorCommandFor(_client.User.Os, "provision --profile sample-other --provider"), line);
+        Assert.DoesNotContain("unlock", line);
+    }
+
+    /// <summary>Only an administrator can replace the programs of the service.</summary>
+    [Fact]
+    public async Task A_newer_version_is_installed_with_the_command_for_the_broker_that_answers()
+    {
+        _client.NewerVersion = "9.9.9";
+        await using var user = await FakeBroker.StartAsync(_client.UserSocket);
+        var ofUser = UpdateLine();
+        await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);
+        _client.UseService();
+        var ofService = UpdateLine();
+
+        Assert.Equal(
+            "update: version 9.9.9 is available; ask the user to run 'tdkd-broker update' in their own terminal", ofUser);
+        Assert.Equal(
+            $"update: version 9.9.9 is available; ask the user to run "
+            + $"'{ServicePaths.AdministratorCommandFor(_client.User.Os, "update")}' in "
+            + Guidance.AdministratorTerminal(_client.User.Os),
+            ofService);
+
+        string UpdateLine() => _client.Run("status").Output.ReplaceLineEndings("\n").Split('\n')
+            .Single(line => line.StartsWith("update: ", StringComparison.Ordinal));
     }
 
     [Fact]

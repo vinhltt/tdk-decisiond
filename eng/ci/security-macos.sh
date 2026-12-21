@@ -39,7 +39,7 @@ copy="$(sudo mktemp -d /opt/tdkd-security-XXXXXX)"
 sudo chown "$(id -u)" "$copy"
 mkdir "$copy/programs" "$copy/control"
 mkdir -m 1777 "$copy/results"
-cp tdk-decisiond.slnx "$copy/"
+cp tdk-decisions.slnx "$copy/"
 cp -R tests/Tdkd.E2E.Tests/bin/Debug/net10.0 "$copy/tests"
 cp "$TDKD_BIN_DIR/tdkd" "$TDKD_BIN_DIR/tdkd-broker" "$copy/programs/"
 cp "$control/tdkd-broker" "$copy/control/"
@@ -57,6 +57,8 @@ settings=(
   "TDKD_BIN_DIR=$copy/programs"
   "TDKD_CONTROL_BIN_DIR=$copy/control"
   "TDKD_REQUIRE_SECURITY_TOOLS=1"
+  # Lets a test make the whole machine trust an authority. macOS allows that once without a question on the screen.
+  "TDKD_TRUST_TESTS=1"
   "TDKD_STANDARD_USER=$TDKD_STANDARD_USER"
 )
 

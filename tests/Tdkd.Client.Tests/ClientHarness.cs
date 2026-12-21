@@ -60,6 +60,24 @@ internal sealed class ClientHarness : IDisposable
     /// <summary>Called in every pause, for example to bring back a broker.</summary>
     public Func<Task> OnPause { get; set; } = () => Task.CompletedTask;
 
+    /// <summary>Looks for the service first and then for a broker of the user, like the program.</summary>
+    public void UseBothSockets() => Addresses =
+    [
+        new BrokerAddress(ProtectionLevel.L2, BrokerTransport.UnixSocket, ServiceSocket),
+        new BrokerAddress(ProtectionLevel.L1, BrokerTransport.UnixSocket, UserSocket),
+    ];
+
+    /// <summary>
+    /// Installs the broker service, which a test starts on <see cref="ServiceSocket"/>. The user who runs the tests stands for
+    /// its account.
+    /// </summary>
+    public void UseService()
+    {
+        UseBothSockets();
+        Trust = new BrokerTrust(CurrentUser, serviceUser: CurrentUser);
+        HasService = true;
+    }
+
     public string PathOf(params string[] parts) => _folder.PathOf(parts);
 
     public void WriteConfig(string json) => WriteFile(TdkdPaths.For(User).ConfigFile, json);

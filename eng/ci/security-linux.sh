@@ -40,7 +40,7 @@ copy="$(sudo mktemp --directory /opt/tdkd-security-XXXXXX)"
 sudo chown "$(id -u)" "$copy"
 mkdir "$copy/programs" "$copy/control"
 mkdir --mode=1777 "$copy/results"
-cp tdk-decisiond.slnx "$copy/"
+cp tdk-decisions.slnx "$copy/"
 cp -R tests/Tdkd.E2E.Tests/bin/Debug/net10.0 "$copy/tests"
 cp "$TDKD_BIN_DIR/tdkd" "$TDKD_BIN_DIR/tdkd-broker" "$copy/programs/"
 cp "$control/tdkd-broker" "$copy/control/"
@@ -85,4 +85,4 @@ elsewhere="$elsewhere&FullyQualifiedName!~.ReleaseCommitCheckTests"
 run_tests standard-user "$elsewhere&Category!=NeedsAdministrator" \
   sudo --non-interactive prlimit --core=unlimited \
   setpriv --reuid "$TDKD_STANDARD_USER" --regid "$TDKD_STANDARD_USER" --init-groups --reset-env
-run_tests administrator "Category=NeedsAdministrator"
+run_tests administrator "$elsewhere&Category=NeedsAdministrator"

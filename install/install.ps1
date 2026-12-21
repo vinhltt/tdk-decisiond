@@ -5,15 +5,15 @@ Installs tdkd and tdkd-broker on Windows, for the current user or for the whole 
 .DESCRIPTION
 In PowerShell 7 or Windows PowerShell 5.1:
 
-  irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps1 | iex
+  irm https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.ps1 | iex
 
 To install another version than the newest release:
 
-  & ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps1))) -Version 1.0.0
+  & ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.ps1))) -Version 1.0.0
 
 To install into Program Files for the broker service, in a PowerShell that was started with "Run as administrator":
 
-  & ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps1))) -System
+  & ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.ps1))) -System
 
 Nothing is installed before the signature of the checksum list, the checksums and the version of both programs were checked.
 The list names no version, so an old release could be served again under a new number; the programs themselves show which
@@ -46,7 +46,7 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
 6MHk8ZOi2EBToj5PdCussI7jOqcq4cjgR7NuTFEVvYrtNQmnLa6t32syaQ==
 -----END PUBLIC KEY-----
 '@
-    $releasesPage = 'https://github.com/vinhltt/tdk-decisiond/releases'
+    $releasesPage = 'https://github.com/vinhltt/tdk-decisions/releases'
     $versionPattern = '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+)?'
     $programs = 'tdkd', 'tdkd-broker'
 
@@ -222,6 +222,21 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
     function Get-InstalledVersion([string]$program) {
         $file = Join-Path $installFolder "$program.exe"
         if (-not [IO.File]::Exists($file)) {
+            return
+        }
+
+        # A program that someone else may change is not started: the administrator who runs -System would start it.
+        # It is replaced below all the same, which is the way back after the folder was open to others, so it does not stop the installation.
+        try {
+            if ($System) {
+                Assert-OnlyAdministratorsWrite $file
+            }
+            else {
+                Assert-OnlyThisUserWrites $file
+            }
+        }
+        catch {
+            [Console]::Error.WriteLine("tdkd: $file is not started and is replaced, because another account could have changed it, or it could not be examined.")
             return
         }
 
@@ -468,6 +483,17 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
         $Version = Find-Latest
     }
 
+    # The folder is judged before a program of it is started.
+    if ($System) {
+        Assert-OnlyAdministratorsWrite $programFiles
+        New-SystemFolder $installFolder
+        Assert-OnlyAdministratorsWrite $installFolder
+    }
+    else {
+        New-Item -ItemType Directory -Force $installFolder | Out-Null
+        Assert-OnlyThisUserWrites $installFolder
+    }
+
     Write-Host "Installing tdkd $Version for win-x64"
     Assert-NotOlder
     $list = Get-ReleaseFile 'SHA256SUMS' 64KB
@@ -482,14 +508,9 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
 
     $stagingFolder = Join-Path $installFolder ('.tdkd-install-' + [Guid]::NewGuid().ToString('N'))
     if ($System) {
-        Assert-OnlyAdministratorsWrite $programFiles
-        New-SystemFolder $installFolder
-        Assert-OnlyAdministratorsWrite $installFolder
         New-SystemFolder $stagingFolder
     }
     else {
-        New-Item -ItemType Directory -Force $installFolder | Out-Null
-        Assert-OnlyThisUserWrites $installFolder
         New-Item -ItemType Directory -Force $stagingFolder | Out-Null
     }
 
@@ -517,9 +538,16 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
         Write-Host "Added $installFolder to $(if ($System) { 'the PATH of this computer' } else { 'your PATH' }). Open a new terminal to use it."
     }
 
-    Write-Host 'Next, unless you have a vault already, run this yourself in a terminal: tdkd-broker setup'
-    if ($replacesBroker) {
-        Write-Host 'A broker that is unlocked still runs the old version until you run: tdkd-broker unlock'
+    if ($System) {
+        # The whole path: the name alone is looked up in the folders of the user first.
+        Write-Host "Next, unless the broker service is installed already, run this yourself in a terminal that you started as administrator: & '$installFolder\tdkd-broker.exe' service install"
+        Write-Host 'A service that is installed already still runs the old version until you restart it: Restart-Service tdkd-broker'
+    }
+    else {
+        Write-Host 'Next, unless you have a vault already, run this yourself in a terminal: tdkd-broker setup'
+        if ($replacesBroker) {
+            Write-Host 'A broker that is unlocked still runs the old version until you run: tdkd-broker unlock'
+        }
     }
 }
 

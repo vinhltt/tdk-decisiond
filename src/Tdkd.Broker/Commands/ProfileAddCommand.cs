@@ -65,10 +65,13 @@ internal static class ProfileAddCommand
 
         if (config is { DefaultProfile: null })
         {
-            config.SetDefaultProfile(name);
-            vault.Output.WriteLine(
-                $"{name} is now the default profile, because it is the first one. To change that:{Environment.NewLine}"
-                + "  tdkd-broker profile set-default <name>");
+            if (vault.TrySetDefaultProfile(
+                config, name, $"{name} is not the default profile yet", $"tdkd-broker profile set-default {name}"))
+            {
+                vault.Output.WriteLine(
+                    $"{name} is now the default profile, because it is the first one. To change that:{Environment.NewLine}"
+                    + "  tdkd-broker profile set-default <name>");
+            }
         }
         else if (config is not null && config.DefaultProfile != name)
         {

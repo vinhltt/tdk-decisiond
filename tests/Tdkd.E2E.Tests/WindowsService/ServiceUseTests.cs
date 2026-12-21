@@ -158,6 +158,32 @@ public sealed class ServiceUseTests
         Assert.Equal(3, upstream.Requests.Count);
     }
 
+    /// <summary>It opens every profile of its vault by itself, so there is nothing that the user could unlock.</summary>
+    [Fact]
+    public async Task The_agent_is_told_what_an_administrator_changes_in_the_service()
+    {
+        await using var upstream = await SystemOne.StartAsync();
+        var (machine, _) = await ServiceMachine.StartWithEndpointAsync(upstream.Origin);
+        await using var cleanup = machine;
+        string[] budget =
+            ["budget", "set", "--profile", ServiceMachine.Profile, "--provider", ServiceMachine.Endpoint, "--service"];
+        await machine.RequireBrokerAsync([.. budget, "--requests-per-day", "0"]);
+
+        var overBudget = await machine.AskAsync();
+        var unknownProfile = await machine.RunAsAgentAsync(
+            ServiceMachine.Client, "is", "--question", "Is this a sample?", "--profile", "sample-other");
+
+        Assert.Equal(
+            (ExitCodes.BudgetExhausted, ExitCodes.ProfileNotUnlocked), (overBudget.ExitCode, unknownProfile.ExitCode));
+        Assert.Contains($"& \"{ServiceMachine.Broker}\" {string.Join(' ', budget)}", overBudget.StandardError);
+        Assert.Contains(
+            $"& \"{ServiceMachine.Broker}\" provision --profile sample-other --provider", unknownProfile.StandardError);
+        Assert.DoesNotContain("unlock", overBudget.StandardError + unknownProfile.StandardError);
+
+        await machine.RequireBrokerAsync([.. budget, "--requests-per-day", "1"]);
+        await machine.RequireAnswerAsync();
+    }
+
     /// <summary>Windows asks the service to stop, which then wipes its keys, ends its requests and says that it was no failure.</summary>
     [Fact]
     public async Task The_service_stops_in_order()

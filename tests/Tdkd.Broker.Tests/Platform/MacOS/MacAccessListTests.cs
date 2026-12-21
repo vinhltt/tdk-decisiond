@@ -24,7 +24,9 @@ public class MacAccessListTests
     [InlineData($"user:{Id}:other:502:allow:sample_new_right", true)]
     [InlineData($"user:{Id}:sample:501:allow:read,write", false)]
     [InlineData($"user:{Id}:root:0:allow:write", false)]
-    [InlineData($"group:{Id}:wheel:0:allow:write", false)]
+    [InlineData($"group:{Id}:wheel:0:allow:write", true)]
+    [InlineData($"group:{Id}:wheel:0:allow:delete_child", true)]
+    [InlineData($"group:{Id}:wheel:0:deny:write", false)]
     [InlineData($"group:{Id}:sample:501:allow:write", true)]
     [InlineData($"group:{Id}:everyone:12:allow:append", true)]
     [InlineData($"user:{Id}:::allow:write", true)]
@@ -32,6 +34,20 @@ public class MacAccessListTests
     [InlineData("", false)]
     public void Only_an_entry_that_lets_somebody_else_change_the_file_counts(string entry, bool expected) =>
         Assert.Equal(expected, MacAccessList.AllowsChangeBy($"!#acl 1\n{entry}\n", User));
+
+    /// <summary>For a folder with secrets, reading is as bad as changing.</summary>
+    [Theory]
+    [InlineData($"group:{Id}:everyone:12:deny:read,write", false)]
+    [InlineData($"user:{Id}:other:502:allow:read", true)]
+    [InlineData($"group:{Id}:everyone:12:allow,file_inherit,directory_inherit:list,search,read", true)]
+    [InlineData($"user:{Id}:sample:501:allow:read", false)]
+    [InlineData($"user:{Id}:root:0:allow:read", false)]
+    [InlineData($"group:{Id}:wheel:0:allow:read", true)]
+    [InlineData($"group:{Id}:sample:501:allow:read", true)]
+    [InlineData("sample", true)]
+    [InlineData("", false)]
+    public void Any_right_of_somebody_else_counts_for_what_only_the_owner_may_read(string entry, bool expected) =>
+        Assert.Equal(expected, MacAccessList.AllowsAnythingTo($"!#acl 1\n{entry}\n", User));
 
     [Fact]
     public void One_bad_entry_among_harmless_ones_is_found() => Assert.True(MacAccessList.AllowsChangeBy(

@@ -52,7 +52,7 @@ internal static class SystemdUnit
 
             [Unit]
             Description=tdkd broker, which keeps provider keys and adds them to requests
-            Documentation=https://github.com/vinhltt/tdk-decisiond
+            Documentation=https://github.com/vinhltt/tdk-decisions
             # There is nothing to serve before the first key is stored with 'tdkd-broker provision'.
             ConditionPathExists={paths.DataDirectory}/{VaultStore.FileName}
             StartLimitIntervalSec=300

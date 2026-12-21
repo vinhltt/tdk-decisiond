@@ -28,7 +28,7 @@ internal sealed class DecisionRunner(ClientContext context)
         DecisionRequest request, ClientSession session, string? provider, CancellationToken cancellationToken)
     {
         var profile = await session.RequireProfileAsync(cancellationToken);
-        var binding = BindingChoice.Find(profile, provider);
+        var binding = BindingChoice.Find(profile, provider, session.Broker.Guidance);
         return await AskAsync(
             BindingChoice.AdapterFor(binding).Adapter,
             request with { Model = request.Model ?? BindingChoice.DefaultModel(binding) },

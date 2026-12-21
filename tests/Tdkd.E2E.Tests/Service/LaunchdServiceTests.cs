@@ -18,6 +18,7 @@ public class LaunchdServiceTests
     private const uint AdministratorsGroup = 80;
     private const string ProgramsParent = "/opt/tdkd";
     private const string PathFile = "/etc/paths.d/tdkd";
+    private const string SettingsParent = "/Library/Application Support";
 
     public LaunchdServiceTests() => MacRequirements.System();
 
@@ -113,11 +114,36 @@ public class LaunchdServiceTests
             Assert.True(
                 now == process,
                 $"{string.Join(' ', attempt)}: exit code {result.ExitCode}, {result.StandardError}. Process {process} became {now}");
+
+            // A job that was switched off goes on until the next start of the machine, so the process says nothing about that.
+            Assert.True(
+                await StartsWithSystemAsync(),
+                $"{string.Join(' ', attempt)}: exit code {result.ExitCode}, {result.StandardError}. {await SwitchesAsync()}");
         }
 
         // Nothing of it waits for the next start of the job either.
         Assert.True(await Host.RestartAsync(machine));
         Assert.Equal(ExitCodes.Success, (await machine.AskAsync()).ExitCode);
+
+        // The same command from root works, and the status shows it at once.
+        await machine.RequireRootAsync("launchctl", "disable", "system/tdkd-broker");
+        Assert.False(await StartsWithSystemAsync(), await SwitchesAsync());
+        await machine.RequireRootAsync("launchctl", "enable", "system/tdkd-broker");
+        Assert.True(await StartsWithSystemAsync(), await SwitchesAsync());
+
+        async Task<bool> StartsWithSystemAsync()
+        {
+            var status = await machine.RunAsAgentAsync(ServiceMachine.Broker, "service", "status");
+            return Regex.Match(status.StandardOutput, @"Starts with system:\s+(yes|no)\n").Groups[1].Value switch
+            {
+                "yes" => true,
+                "no" => false,
+                _ => throw new InvalidOperationException(status.StandardOutput + status.StandardError),
+            };
+        }
+
+        async Task<string> SwitchesAsync() => string.Join(
+            '\n', (await machine.RequireRootAsync("launchctl", "print-disabled", "system")).Split('\n').Where(line => line.Contains("tdkd")));
     }
 
     /// <summary>
@@ -199,6 +225,87 @@ public class LaunchdServiceTests
         }
     }
 
+    /// <summary>The agent would wait until the service is installed, and then lead it to a folder with an identity of its own.</summary>
+    [Fact]
+    public async Task An_agent_that_can_put_a_link_in_the_place_of_the_folder_stops_the_installation()
+    {
+        await using var machine = await ServiceMachine.StartAsync();
+        await using var list = await ListEntry.AddAsync(machine, "everyone allow add_file,add_subdirectory,delete_child", SettingsParent);
+        var planted = await machine.RunAsAgentAsync("ln", "-s", ProgramsParent, Host.Settings);
+
+        var behindLink = await machine.RunBrokerAsync(["service", "install"]);
+        var removed = await machine.RunAsAgentAsync("rm", Host.Settings);
+        var withoutLink = await machine.RunBrokerAsync(["service", "install"]);
+
+        Assert.True(planted.ExitCode == 0 && removed.ExitCode == 0, $"{planted.StandardError}{removed.StandardError}{await list.ShowAsync()}");
+        Assert.Contains($"{Host.Settings} is a link", behindLink.Screen);
+        Assert.Contains($"can change {SettingsParent}", withoutLink.Screen);
+        Assert.All([behindLink, withoutLink], refused =>
+        {
+            Assert.Equal(ExitCodes.UnsafeEnvironment, refused.ExitCode);
+            Assert.Contains("Nothing was changed.", refused.Screen);
+        });
+        Assert.False(await Host.HasAccountAsync(machine));
+        Assert.False(await machine.ExistsAsync(Host.ServiceFile));
+        Assert.False(await machine.ExistsAsync(Host.Settings));
+    }
+
+    /// <summary>macOS asks the list of a file before its mode, and a new file gets the entries that its folder passes on.</summary>
+    [Fact]
+    public async Task A_list_that_lets_everyone_read_does_not_reach_what_opens_the_vault()
+    {
+        const string entry = "everyone allow list,search,read,readattr,readextattr,readsecurity,file_inherit,directory_inherit";
+        var sample = $"{SettingsParent}/tdkd-sample";
+        await using var machine = await ServiceMachine.StartAsync();
+        await using var list = await ListEntry.AddAsync(machine, entry, SettingsParent);
+        string shown;
+        ProcessResult others;
+        try
+        {
+            await machine.RequireRootAsync("sh", "-c", $"umask 077 && mkdir '{sample}' && echo sample > '{sample}/file'");
+            others = await machine.RunAsAgentAsync("cat", $"{sample}/file");
+            shown = await machine.RequireRootAsync("ls", "-le", $"{sample}/file");
+        }
+        finally
+        {
+            await machine.RequireRootAsync("rm", "-rf", sample);
+        }
+
+        await machine.RequireBrokerAsync(["service", "install"]);
+        await machine.ProvisionAsync(SentinelKey.Create());
+        var files = await machine.RequireRootAsync("ls", "-leaR", Host.Data, Host.Runtime);
+        var identity = await machine.RunAsAgentAsync("cat", $"{Host.Data}/identity.key");
+        var status = await machine.RunAsAgentAsync(ServiceMachine.Broker, "service", "status");
+
+        // Such a file is open although its mode closes it, so the entry does what it says.
+        Assert.True((others.ExitCode, others.StandardOutput) == (0, "sample\n"), $"{others.StandardError}{shown}");
+        Assert.Contains("identity.key", files);
+        Assert.True(!files.Contains("everyone", StringComparison.Ordinal), files);
+        Assert.NotEqual(0, identity.ExitCode);
+        Assert.Contains("only the service can read", status.StandardOutput);
+
+        // Somebody opens the folder afterwards.
+        await machine.RequireRootAsync("chmod", "+a", entry, Host.Data);
+        var open = await machine.RunAsAgentAsync(ServiceMachine.Broker, "service", "status");
+        var refused = await machine.RunBrokerAsync(["key", "list", "--service"]);
+        var reinstalled = await machine.RunBrokerAsync(["service", "install"]);
+        var remedy = Regex.Match(open.StandardOutput, "^  sudo (chmod .+)$", RegexOptions.Multiline).Groups[1].Value;
+        Assert.True(remedy.Length > 0, open.StandardOutput + open.StandardError);
+        await machine.RequireRootAsync("sh", "-c", remedy);
+        var closed = await machine.RunAsAgentAsync(ServiceMachine.Broker, "service", "status");
+        var again = await machine.RunBrokerAsync(["key", "list", "--service"]);
+
+        Assert.Contains($"can read {Host.Data}", open.StandardOutput);
+        Assert.DoesNotContain("only the service can read", open.StandardOutput);
+        Assert.All([refused, reinstalled], result =>
+        {
+            Assert.Equal(ExitCodes.UnsafeEnvironment, result.ExitCode);
+            Assert.Contains("replace them at their providers", result.Screen);
+        });
+        Assert.Contains("only the service can read", closed.StandardOutput);
+        Assert.True(again.ExitCode == ExitCodes.Success, again.Screen);
+    }
+
     [Fact]
     public async Task The_install_script_puts_the_programs_where_the_service_runs_them()
     {
@@ -251,6 +358,20 @@ public class LaunchdServiceTests
         Assert.True(await Host.IsKnownToTheServiceManagerAsync(machine));
         Assert.NotEqual(0, (await machine.RunAsRootAsync("pgrep", "-U", ServiceHost.Account)).ExitCode);
         Assert.DoesNotContain("failed", status.StandardOutput);
+    }
+
+    /// <summary>One more entry in the access list of a folder of the system, for as long as a test needs it.</summary>
+    private sealed class ListEntry(ServiceMachine machine, string entry, string folder) : IAsyncDisposable
+    {
+        public static async Task<ListEntry> AddAsync(ServiceMachine machine, string entry, string folder)
+        {
+            await machine.RequireRootAsync("chmod", "+a", entry, folder);
+            return new ListEntry(machine, entry, folder);
+        }
+
+        public Task<string> ShowAsync() => machine.RequireRootAsync("ls", "-leOd", "/", "/Library", folder);
+
+        public async ValueTask DisposeAsync() => await machine.RequireRootAsync("chmod", "-a", entry, folder);
     }
 
     /// <summary>The published programs as a release on a local server, signed with a key of the test.</summary>
