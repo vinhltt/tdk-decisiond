@@ -15,20 +15,24 @@ namespace Tdkd.E2E.Tests.Windows;
 [SupportedOSPlatform("windows")]
 public sealed class RuntimeVariableTests
 {
-    private const long Gigabyte = 1L << 30;
-
     public RuntimeVariableTests() => Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
 
     /// <summary>
-    /// The garbage collector reserves 256 GB of addresses, or a few times its limit when it has one. Windows tells everybody how
-    /// many addresses a process has, also when the process lets nobody in.
+    /// When a program starts, its garbage collector reserves addresses for the heap: twice the memory of the machine and at most
+    /// 256 GB, or five times its limit when it has one. Windows tells everybody how many addresses a process has, also when the
+    /// process lets nobody in.
     /// </summary>
     [Fact]
     public async Task A_limit_for_the_garbage_collector_does_not_reach_the_broker()
     {
-        Assert.True(await FollowsLimitAsync(PublishedBinaries.UnprotectedBroker), "The variable does nothing at all");
+        var control = await AddressesAsync(PublishedBinaries.UnprotectedBroker);
+        var broker = await AddressesAsync(PublishedBinaries.Broker);
+        var measured = $"without the protection {control}; the broker {broker}";
 
-        Assert.False(await FollowsLimitAsync(PublishedBinaries.Broker));
+        // The limit leaves the heap 1.25 GB instead of twice the memory of the machine, and the rest of the process stays as it
+        // is. On a machine with more than a few GB of memory that takes away more than half of the addresses.
+        Assert.True(control.Limited < control.Usual / 2, $"The variable does nothing at all: {measured}");
+        Assert.True(Math.Abs(broker.Usual - broker.Limited) < broker.Usual / 10, $"The broker follows the variable: {measured}");
     }
 
     [Fact]
@@ -79,7 +83,7 @@ public sealed class RuntimeVariableTests
 
     private static Dictionary<string, string?> PortVariable(PipeServer port) => new() { ["DOTNET_DiagnosticPorts"] = port.Name };
 
-    private static async Task<bool> FollowsLimitAsync(string broker)
+    private static async Task<Addresses> AddressesAsync(string broker)
     {
         await using var upstream = await StartAsync();
         await using var user = new BrokerSandbox(broker);
@@ -88,9 +92,7 @@ public sealed class RuntimeVariableTests
         var usual = await AddressesAfterUnlockAsync(user, new Dictionary<string, string?>());
         var limited = await AddressesAfterUnlockAsync(
             user, new Dictionary<string, string?> { ["DOTNET_GCHeapHardLimit"] = "10000000" }); // 256 MB, in hexadecimal
-
-        Assert.True(usual > 200 * Gigabyte, $"The garbage collector reserves less than expected: {usual / Gigabyte} GB");
-        return usual - limited > 200 * Gigabyte;
+        return new Addresses(usual, limited);
     }
 
     private static async Task<long> AddressesAfterUnlockAsync(
@@ -107,5 +109,11 @@ public sealed class RuntimeVariableTests
         var upstream = await FakeUpstream.StartAsync();
         upstream.Respond = _ => SystemOne.Noul();
         return upstream;
+    }
+
+    /// <summary>The addresses of the daemon after an unlock without the variable, and after one with it.</summary>
+    private readonly record struct Addresses(long Usual, long Limited)
+    {
+        public override string ToString() => $"{Usual >> 20} MB without the variable and {Limited >> 20} MB with it";
     }
 }
