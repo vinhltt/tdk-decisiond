@@ -80,6 +80,6 @@ Compare the whole series with what is left today. `tdkd status` prints it for ea
 
 ## Reading the probability
 
-- A probability from one model is not comparable with one from another model. Providers calibrate differently. Always report `model` and `provider` with it, and never apply a threshold that was set for one model to another.
+- A probability from one model is not comparable with one from another model. Providers calibrate differently. Always report `model`, `provider` and `profile` with it, and never apply a threshold that was set for one model to another.
 - **The unsettled zone.** A noul with a probability of yes from 0.3 to 0.7 is not settled; report it as unsettled and not as yes or no. Above 0.7 reads as yes and below 0.3 as no. For a choice, when the top two probabilities differ by less than 0.15, report both options as a low separation. These are starting points; use the thresholds of the workflow that called you when it has its own, and do not fit them again to a handful of cases.
 - When `p` is absent, the provider did not report a probability. Say so; do not invent one.

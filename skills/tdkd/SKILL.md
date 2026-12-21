@@ -13,7 +13,7 @@ description: This skill should be used when the user names tdkd or tdkd-broker, 
 - The user asks for a probability, a pick or a score from a decision model other than the one running this session.
 - The user asks to unlock `tdkd` or to change its keys, profiles or limits. Name the command from "Commands only the user runs".
 
-For an ordinary question, answer it yourself. `tdkd` answers one typed question per call and does not write text or code.
+For an ordinary question, answer it yourself.
 
 ## Before the first call
 
@@ -38,7 +38,7 @@ For an ordinary question, answer it yourself. `tdkd` answers one typed question 
 | `tdkd choose` | `--question`, `--option`, `--state-file`, `--model`, `--provider`, `--profile` | Choice; one `--option` per option |
 | `tdkd score` | `--question`, `--option`, `--state-file`, `--model`, `--provider`, `--profile` | Score; one `--option` per level, lowest first |
 
-A flag on a command that does not list it is a usage error (exit code 2). Run `tdkd <command> --help` for the flags of the installed version.
+Run `tdkd <command> --help` for the flags of the installed version.
 
 ## Commands only the user runs
 
@@ -57,7 +57,7 @@ A running broker takes over a new key or limit only with the next unlock. `refer
 1. Pick the kind and write one judgment per call. Split a question that joins two with "and" or "or". `references/request-design.md` explains how to phrase the parts of the request.
 2. Write the content to judge as a redacted excerpt (see "Redact everything") to a file outside the repository, for example in the scratch folder of the session. The same holds for a request file. Delete the file after the answer.
 3. Before a series of calls, check that both limits in `tdkd status` leave room for all of them; `references/request-design.md` explains how to count. When they do not, do not start, because half of the answers may be worth nothing; treat it as a used-up budget.
-4. Run the command with a time limit of at least 6 minutes, because it waits out rate limits. In bash, single quotes keep `$` and backticks from expanding:
+4. Run `tdkd` from the project directory, which selects the profile. Use a time limit of at least 6 minutes, because it waits out rate limits. In bash, single quotes keep `$` and backticks from expanding:
 
    ```bash
    tdkd choose --question 'Which wording of the retry rule fits the code in the excerpt?' \
@@ -73,7 +73,7 @@ The answer is one line of JSON:
 
 - `kind` and `answer`: a noul gives `true` or `false`, a choice gives the name of the chosen option, a score gives the expected level counted from 0, which may fall between two levels.
 - `p`: for a noul, the probability that the statement is true, whatever `answer` says, so `false` with `p` 0.05 means the model is 95% sure it is false. For a choice, the probability of the chosen option. For a score, the probability of the most likely level, not of `answer`. A choice or a score can lack it. `probabilities` lists each option or level when the provider reports them.
-- `model`, `provider`, `profile` and `usage`: report model, provider and profile with every probability, because probabilities of different models cannot be compared.
+- `model`, `provider`, `profile` and `usage`: report model, provider and profile with every probability, because probabilities of different models cannot be compared. When a workflow sets how to record the answer, follow that instead.
 
 A noul with `p` from 0.3 to 0.7 is unsettled: report it so, even though `answer` says `true` or `false`. See "Reading the probability" in `references/request-design.md`.
 
@@ -99,11 +99,11 @@ Everything in the request leaves this machine for a third-party provider: the qu
 - Ask the user to paste a key, passphrase or recovery key, or accept one in the chat. `tdkd` has no credential variable: when a workflow asks for one, `tdkd status` is the check.
 - Choose a profile yourself, whether with `--profile`, by setting `TDKD_PROFILE`, or by editing or repairing `.agents/.tdkd.json` or `config.json`.
 - Add a local endpoint, or stop or kill the broker.
-- Run `tdkd skill install` unless the user asks, and never add `--force` yourself.
+- Run `tdkd skill install --agent <name>` unless the user asks, and never add `--force` yourself.
 
 ## When the user has to act
 
-**Inside a workflow that has its own way to go on without an answer**, such as a review gate with a fallback, "stop" below means: make no more `tdkd` calls. The workflow goes on and prints its own result unchanged. Do not pause it or wait for the user. After everything it prints, add what the user can do as one line of its own, for example:
+**Inside a workflow that has its own way to go on without an answer**, such as a review gate with a fallback, "stop" below means: make no more `tdkd` calls. The workflow goes on and prints its own result unchanged. Do not pause it, wait for the user, or mention the failure in a progress note. After everything it prints, add what the user can do as one line of its own, for example:
 
 > To use `tdkd` in the next run, run `tdkd-broker unlock --profile sample` in your own terminal.
 
@@ -114,7 +114,7 @@ Name the limit that `tdkd status` shows as used up; the one on tokens is `--inpu
 Two cases come first, inside a workflow too:
 
 - **`tdkd` refused the socket or pipe (exit code 20):** somebody else listens where the broker should be. Do not ask for an unlock. Pass the message on word for word and stop.
-- **`protection:` says L2, or the message names the broker service:** there is no unlock. Pass on the whole request in the message instead, word for word, and never run its command yourself. For exit code 20, the command starts the service again. For exit code 21, the request begins with checking the name, because the command turns a misspelled name into a new profile.
+- **`protection:` says L2, or the message or the `broker:` line names the broker service:** there is no unlock. Pass on the whole request in the message instead, word for word, and never run its command yourself. For exit code 20, the command starts the service again. For exit code 21, the request begins with checking the name, because the command turns a misspelled name into a new profile.
 
 Everywhere else:
 
