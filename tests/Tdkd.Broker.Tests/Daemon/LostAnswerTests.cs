@@ -75,31 +75,52 @@ public sealed class LostAnswerTests : IAsyncDisposable
         Assert.DoesNotContain("did not stop", second.Terminal.Screen);
     }
 
-    /// <summary>The broker that takes over then goes on from what it read before.</summary>
-    [Fact]
-    public async Task A_last_status_that_is_cut_off_costs_no_count()
+    /// <summary>
+    /// The broker that takes over then goes on from what it read before. A pipe of Windows can lose the whole answer as well:
+    /// the broker disconnects its end right after the answer, and Windows discards what the client has not read by then.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_last_status_that_is_cut_off_or_lost_costs_no_count(bool isLost)
     {
         await using var upstream = await FakeUpstream.StartAsync();
         var first = await UnlockAsync(origin: upstream.Origin);
         Assert.Equal(200, (await first.ForwardAsync()).Status);
-        var wasHeard = false;
+        string? heard = null;
         var channel = new TestChannel(Address, Lock, async (connection, buffer) =>
         {
-            if (wasHeard)
+            if (heard is not null)
             {
                 return 0;
             }
 
-            wasHeard = true;
+            if (isLost)
+            {
+                // What the client of a pipe finds when it reads only after the broker has gone.
+                await first.Run.WaitAsync(Patience, Cancellation);
+                heard = "";
+                return 0;
+            }
+
             var count = await HearAsync(connection, buffer);
-            var headers = buffer.Span[..count].IndexOf("\r\n\r\n"u8);
-            Assert.StartsWith("HTTP/1.1 200", Encoding.ASCII.GetString(buffer.Span[..count]));
-            return headers + 5;
+            heard = Encoding.ASCII.GetString(buffer.Span[..count]);
+
+            // The head and the first byte of the status, as far as they came.
+            var head = buffer.Span[..count].IndexOf("\r\n\r\n"u8);
+            return head < 0 ? count : Math.Min(head + 5, count);
         });
 
         var second = await UnlockAsync(channel, upstream.Origin);
 
-        Assert.True(wasHeard);
+        Assert.NotNull(heard);
+        if (!isLost)
+        {
+            // A socket keeps what was sent until it is read, so only on Windows can the answer be gone without the broker.
+            Assert.True(heard.Length > 0 || OperatingSystem.IsWindows(), "The answer to the lock was lost");
+            Assert.True(heard.Length == 0 || heard.StartsWith("HTTP/1.1 200", StringComparison.Ordinal), heard);
+        }
+
         Assert.Equal(ExitCodes.Success, await first.Run.WaitAsync(Patience, Cancellation));
         Assert.DoesNotContain("did not stop", second.Terminal.Screen);
         Assert.Equal(1, Assert.Single(Assert.Single((await second.StatusAsync()).Profiles).Bindings).Budget.RequestsUsed);
