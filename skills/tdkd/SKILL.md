@@ -38,7 +38,7 @@ For an ordinary question, answer it yourself.
 | `tdkd choose` | `--question`, `--option`, `--state-file`, `--model`, `--provider`, `--profile` | Choice; one `--option` per option |
 | `tdkd score` | `--question`, `--option`, `--state-file`, `--model`, `--provider`, `--profile` | Score; one `--option` per level, lowest first |
 
-A flag on a command that does not list it is a usage error (exit code 2). Run `tdkd <command> --help` for the flags of the installed version.
+Run `tdkd <command> --help` for the flags of the installed version.
 
 ## Commands only the user runs
 
@@ -73,7 +73,7 @@ The answer is one line of JSON:
 
 - `kind` and `answer`: a noul gives `true` or `false`, a choice gives the name of the chosen option, a score gives the expected level counted from 0, which may fall between two levels.
 - `p`: for a noul, the probability that the statement is true, whatever `answer` says, so `false` with `p` 0.05 means the model is 95% sure it is false. For a choice, the probability of the chosen option. For a score, the probability of the most likely level, not of `answer`. A choice or a score can lack it. `probabilities` lists each option or level when the provider reports them.
-- `model`, `provider`, `profile` and `usage`: report model, provider and profile with every probability, because probabilities of different models cannot be compared.
+- `model`, `provider`, `profile` and `usage`: report model, provider and profile with every probability, because probabilities of different models cannot be compared. When a workflow sets how to record the answer, follow that instead.
 
 A noul with `p` from 0.3 to 0.7 is unsettled: report it so, even though `answer` says `true` or `false`. See "Reading the probability" in `references/request-design.md`.
 
@@ -103,7 +103,7 @@ Everything in the request leaves this machine for a third-party provider: the qu
 
 ## When the user has to act
 
-**Inside a workflow that has its own way to go on without an answer**, such as a review gate with a fallback, "stop" below means: make no more `tdkd` calls. The workflow goes on and prints its own result unchanged. Do not pause it or wait for the user. After everything it prints, add what the user can do as one line of its own, for example:
+**Inside a workflow that has its own way to go on without an answer**, such as a review gate with a fallback, "stop" below means: make no more `tdkd` calls. The workflow goes on and prints its own result unchanged. Do not pause it, wait for the user, or mention the failure in a progress note. After everything it prints, add what the user can do as one line of its own, for example:
 
 > To use `tdkd` in the next run, run `tdkd-broker unlock --profile sample` in your own terminal.
 
