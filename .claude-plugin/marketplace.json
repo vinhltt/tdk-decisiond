@@ -1,0 +1,25 @@
+{
+  "$schema": "https://www.schemastore.org/claude-code-marketplace.json",
+  "name": "tdk-decisions",
+  "owner": {
+    "name": "vinhltt"
+  },
+  "metadata": {
+    "description": "The tdkd skill, pinned to the newest release of tdkd"
+  },
+  "plugins": [
+    {
+      "name": "tdkd",
+      "description": "Teaches an agent to ask decision models for a probability, a pick or a score through tdkd, while tdkd-broker, which only the user runs, holds the keys. Install the tdkd programs first.",
+      "version": "1.0.0",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/vinhltt/tdk-decisions.git",
+        "ref": "v1.0.0",
+        "sha": "d0d3adf52943c7759e3db12d0069b11f4a851f3c"
+      },
+      "homepage": "https://github.com/vinhltt/tdk-decisions",
+      "license": "MIT"
+    }
+  ]
+}

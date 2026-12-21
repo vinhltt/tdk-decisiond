@@ -17,7 +17,7 @@ For an ordinary question, answer it yourself.
 
 ## Before the first call
 
-1. Check that the command exists with `command -v tdkd` (`Get-Command tdkd` in PowerShell). When it is missing, tell the user that `tdkd` is not installed and stop. Do not install or build it, and do not look for a copy.
+1. Check that the command exists with `command -v tdkd` (`Get-Command tdkd` in PowerShell). When it is missing, pass on the install command from `references/errors.md` and stop. Do not install or build it, and do not look for a copy.
 2. Run `tdkd status`. Exit code 0 does not mean the broker is ready, so read the text. Any other exit code is a real failure: look it up in `references/errors.md`.
    - `broker:` says whether the broker is unlocked.
    - `protection:` and any `warning:` lines below it: pass each warning on to the user once per session. L2 means that the broker is a service, which nobody unlocks.

@@ -137,6 +137,29 @@ On macOS, write `shasum -a 256` instead of `sha256sum`.
 - **macOS:** the programs are signed ad hoc and are not notarized by Apple. Gatekeeper rejects a copy that is marked as downloaded with a browser, so macOS can refuse to open it. Install with the script, which checks the release signature itself. We have not tried a download with a real browser.
 - **Windows:** the programs have no Authenticode signature, so SmartScreen can warn about a copy you download with a browser. Install with the script. <!-- pending: windows -->
 
+## Install the skill
+
+The skill teaches an agent which `tdkd` commands to run and what to do with each answer and exit code. It describes the commands of one version, so install it in one of these ways only:
+
+- **From the programs**, which gives exactly the skill of the version you installed. `--agent` is `claude`, `codex` or `agents`, and `--global` writes it for all your projects:
+
+  ```sh
+  tdkd skill install --agent claude --global
+  ```
+
+- **From the marketplace of your agent.** The catalog of this repository names the newest release, so the skill matches the programs of that release:
+
+  ```sh
+  claude plugin marketplace add vinhltt/tdk-decisions
+  claude plugin install tdkd@tdk-decisions
+  ```
+
+  Codex: `codex plugin marketplace add vinhltt/tdk-decisions`, then `codex plugin add tdkd@tdk-decisions`. OMP: `omp plugin marketplace add vinhltt/tdk-decisions`, then `omp plugin install tdkd@tdk-decisions`.
+
+- **With `npx skills add vinhltt/tdk-decisions`**, which takes the skill of the main branch. It can describe commands that your version does not have yet.
+
+When you change the way, delete the copy of the other one first, so that the agent does not read two skills.
+
 ## Update
 
 `tdkd status` prints an `update:` line when a newer release exists. It asks GitHub at most once a day. To install it, run this in your own terminal:
@@ -178,6 +201,8 @@ Two more things to do after an update:
   ```sh
   tdkd skill install --agent claude --global --force
   ```
+
+  When the skill came from the marketplace, update it there instead: `claude plugin marketplace update tdk-decisions`, then `claude plugin update tdkd@tdk-decisions` (`codex plugin marketplace upgrade tdk-decisions` for Codex; `omp plugin marketplace update tdk-decisions`, then `omp plugin upgrade tdkd@tdk-decisions` for OMP).
 
 - **Install security updates soon.** OpenSSL and musl are part of the Linux programs. An update of your distribution does not fix them; only a new release of `tdkd` does.
 
@@ -225,6 +250,6 @@ Run the commands that fit your installation. The second step deletes your vault 
    Remove-Item -Recurse "C:\Program Files\tdkd"
    ```
 
-4. Delete the skill folders that `tdkd skill install` wrote: `.claude/skills/tdkd` or `.agents/skills/tdkd`, in a project or in your home folder.
+4. Delete the skill folders that `tdkd skill install` wrote: `.claude/skills/tdkd` or `.agents/skills/tdkd`, in a project or in your home folder. A skill from the marketplace goes with `claude plugin uninstall tdkd@tdk-decisions` or `omp plugin uninstall tdkd@tdk-decisions`; in Codex, remove it in `/plugins`.
 
 Deleting a vault does not revoke a key. Revoke keys you no longer need at their providers.

@@ -69,7 +69,7 @@ Run the `tdkd-broker` commands yourself, in your own terminal. Have your passwor
    {"kind":"noul","schema_version":1,"answer":true,"p":0.93,"model":"typesafe/jev-1.16","provider":"openrouter","profile":"sample-dev","usage":{"input_tokens":12,"output_tokens":3}}
    ```
 
-6. Teach your agent how to use `tdkd`. This example writes the skill for Claude Code in all your projects.
+6. Teach your agent how to use `tdkd`. This example writes the skill for Claude Code in all your projects; [Install the skill](docs/install-and-update.md#install-the-skill) has the marketplaces of Claude Code, Codex and OMP.
 
    ```sh
    tdkd skill install --agent claude --global

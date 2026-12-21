@@ -55,6 +55,8 @@ Releases ship through GitHub Releases with an install script and a signed `SHA25
   jobs a skipped test is a failure; a test for Linux alone also has the trait `OnlyOn=Linux`, which leaves it out on macOS.
 - `gh workflow run release.yml -f dry_run=true` builds a whole release that is signed with a throwaway key and published
   nowhere. Only a `v*` tag makes a release.
+- After a release, point the `tdkd` entry of `.claude-plugin/marketplace.json` at it in a PR to `main`: `ref` to the tag,
+  `sha` to its commit and `version` to its number. Claude Code, Codex and OMP install the skill from that entry.
 
 ## Commits
 
