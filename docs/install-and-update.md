@@ -2,9 +2,6 @@
 
 This page covers installing `tdkd` and `tdkd-broker`, checking a download, updating, and removing everything again.
 
-<!-- pending: first release -->
-No release has been published yet. The commands on this page work from the first release on. Until then, [build the programs from source](../README.md#build-from-source).
-
 ## Install on Linux and macOS
 
 Run this as your own user. You need `curl` and `openssl`.

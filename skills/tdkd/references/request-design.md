@@ -18,7 +18,7 @@ A request is one judgment about some content. Provider-independent, it has a `ki
 
 - Field names use snake case. An unknown field and a field that appears twice are errors, so a mistake is not silently ignored.
 - `state` is a JSON string, object or array. It must not be empty, so `{}` and `[]` are refused too. Use an object with named fields when the content has parts, for example `{"claim": "...", "excerpt": "..."}`.
-- `model` is an optional field with a model id; `tdkd decide` has no `--model` flag. Leave it out to use the default of the provider.
+- `model` is an optional field with a model id; `tdkd decide` has no `--model` flag. Leave it out to use `default_model` from `tdkd models`.
 - Send it with `tdkd decide` on standard input, or with `--request-file <path>`. The size limit is 10 MiB, far more than a question needs.
 - The Clef models of Cloudflare cut off the end of a long state without an error, so `tdkd` refuses a state that might be cut, with exit code 2. The message names the limit in bytes. Shorten the state to what the question needs; do not switch to another model.
 

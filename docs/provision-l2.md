@@ -28,8 +28,6 @@ After you typed your password for `sudo`, it stays valid in that terminal for a 
 
 1. Install the programs for the whole system. The service refuses programs in a folder that others could change. On Linux they go into `/usr/local/bin`, on macOS into `/opt/tdkd/bin`. If you built the programs from source, copy both there as root instead.
 
-   <!-- pending: first release -->
-
    ```sh
    /usr/bin/curl -q -fsSL https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.sh | /usr/bin/sudo /bin/sh -s -- --system
    ```
@@ -163,8 +161,6 @@ The service is a boundary only for an account without administrator rights. Run 
 Do the first three steps in a PowerShell that you started with "Run as administrator".
 
 1. Install the programs for the whole computer. They go into `C:\Program Files\tdkd`, where only administrators can change them.
-
-   <!-- pending: first release -->
 
    ```powershell
    & ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.ps1))) -System
