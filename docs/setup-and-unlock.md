@@ -90,7 +90,7 @@ A running broker keeps the keys and limits it was unlocked with. After you chang
 The new broker replaces the old one:
 
 - If other profiles are unlocked at that moment, you are asked whether to unlock them again too. The answer is yours because another program could pretend to be the old broker and name a profile you did not want to open.
-- The requests and tokens counted today are carried over, with the questions that were asked until the old broker stopped. A few of the last ones can be missing when the old broker is of an earlier version, or when its answer gets lost.
+- The requests and tokens counted today are carried over, with the questions that were asked until the old broker stopped. A few of the last ones can be missing when the old broker is of an earlier version, or when its answer gets lost. On Windows that happens more often, because a pipe drops what the new broker has not read yet when the old one stops.
 - The 12 hours start again.
 - If the old broker hangs, it gets no new questions, but it keeps its keys in memory until it goes on. Then it wipes them and stops within seconds. To be sure, end it before you unlock, with the command [above](#lock).
 - There is a short gap while the old broker stops. `tdkd` waits for the new one, so agents rarely notice. A question that still waits for a provider when a broker stops, restarts or crashes is ended, and `tdkd` sends it once more when a broker answers again. The provider may have counted the first one already, so you can pay for such a question twice. Both count against the daily budget.
