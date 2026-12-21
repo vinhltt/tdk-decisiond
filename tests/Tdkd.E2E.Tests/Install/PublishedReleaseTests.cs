@@ -50,12 +50,19 @@ public sealed class PublishedReleaseTests : IAsyncLifetime
         await AssertInstalledAsync();
     }
 
+    /// <summary>The folders of the user, so that what the programs write stays in the temporary one.</summary>
+    private Dictionary<string, string?> UserFolders => new()
+    {
+        [OperatingSystem.IsWindows() ? "LOCALAPPDATA" : "HOME"] = _user.Home,
+        ["XDG_STATE_HOME"] = null,
+    };
+
     [Fact]
     public async Task Update_needs_a_terminal_and_replaces_both_programs_in_one()
     {
         Assert.SkipUnless(PtyHarness.IsSupported, "No terminal harness on this system");
-        await InstallAsync("latest/download", "sh");
-        var environment = new Dictionary<string, string?> { ["HOME"] = _user.Home };
+        await InstallAsync("latest/download", InstallScript.Shells.First().Data);
+        var environment = UserFolders;
 
         var refused = await NoControllingTerminal.RunAsync(
             _user.Broker, ["update"], new ProcessOptions { Environment = environment });
@@ -72,7 +79,7 @@ public sealed class PublishedReleaseTests : IAsyncLifetime
         Assert.Contains("already installed", current.Screen);
         Assert.Equal(ExitCodes.Success, forced.ExitCode);
         Assert.Contains("tdkd-broker unlock", forced.Screen);
-        await AssertInstalledAsync();
+        await AssertInstalledAsync(replacedRunningBroker: true);
         Assert.DoesNotContain("changed", (await File.ReadAllTextAsync(_user.Client, TestContext.Current.CancellationToken))[^20..]);
     }
 
@@ -81,14 +88,7 @@ public sealed class PublishedReleaseTests : IAsyncLifetime
     {
         await InstallAsync("latest/download", InstallScript.Shells.First().Data);
 
-        var result = await ProcessRunner.RunAsync(_user.Client, ["status"], new ProcessOptions
-        {
-            Environment = new Dictionary<string, string?>
-            {
-                [OperatingSystem.IsWindows() ? "LOCALAPPDATA" : "HOME"] = _user.Home,
-                ["XDG_STATE_HOME"] = null,
-            },
-        });
+        var result = await ProcessRunner.RunAsync(_user.Client, ["status"], new ProcessOptions { Environment = UserFolders });
 
         Assert.Equal(ExitCodes.Success, result.ExitCode);
         Assert.DoesNotContain("update:", result.StandardOutput);
@@ -107,9 +107,19 @@ public sealed class PublishedReleaseTests : IAsyncLifetime
         Assert.True(result.ExitCode == 0, $"Exit code {result.ExitCode}\n{result.StandardOutput}\n{result.StandardError}");
     }
 
-    private async Task AssertInstalledAsync()
+    /// <param name="replacedRunningBroker">
+    /// The broker replaced itself while it ran. Windows lets a running program be renamed but not deleted, so there the old
+    /// broker may stay under another name until the next update removes it.
+    /// </param>
+    private async Task AssertInstalledAsync(bool replacedRunningBroker = false)
     {
-        Assert.Equal([_user.Client, _user.Broker], _user.InstalledFiles);
+        var installed = _user.InstalledFiles;
+        Assert.Equal([_user.Client, _user.Broker], installed.Take(2));
+        Assert.All(
+            installed.Skip(2),
+            leftover => Assert.True(
+                replacedRunningBroker && OperatingSystem.IsWindows() && leftover.StartsWith($"{_user.Broker}.old-", StringComparison.Ordinal),
+                $"Left in the install folder: {leftover}"));
         Assert.Equal(_newest, await SignedRelease.ReadVersionAsync(_user.Client));
         Assert.Equal(_newest, await SignedRelease.ReadVersionAsync(_user.Broker));
     }
