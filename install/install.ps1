@@ -5,15 +5,15 @@ Installs tdkd and tdkd-broker on Windows, for the current user or for the whole 
 .DESCRIPTION
 In PowerShell 7 or Windows PowerShell 5.1:
 
-  irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps1 | iex
+  irm https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.ps1 | iex
 
 To install another version than the newest release:
 
-  & ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps1))) -Version 1.0.0
+  & ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.ps1))) -Version 1.0.0
 
 To install into Program Files for the broker service, in a PowerShell that was started with "Run as administrator":
 
-  & ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps1))) -System
+  & ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.ps1))) -System
 
 Nothing is installed before the signature of the checksum list, the checksums and the version of both programs were checked.
 The list names no version, so an old release could be served again under a new number; the programs themselves show which
@@ -46,7 +46,7 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
 6MHk8ZOi2EBToj5PdCussI7jOqcq4cjgR7NuTFEVvYrtNQmnLa6t32syaQ==
 -----END PUBLIC KEY-----
 '@
-    $releasesPage = 'https://github.com/vinhltt/tdk-decisiond/releases'
+    $releasesPage = 'https://github.com/vinhltt/tdk-decisions/releases'
     $versionPattern = '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+)?'
     $programs = 'tdkd', 'tdkd-broker'
 

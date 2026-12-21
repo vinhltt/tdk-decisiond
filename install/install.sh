@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs tdkd and tdkd-broker on Linux and macOS.
 #
-#   curl -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.sh | sh
 #
 # Options go after "sh -s --":
 #
@@ -26,7 +26,7 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Hg/Has4mifYizK6DsqKDUBuFBWy
 6MHk8ZOi2EBToj5PdCussI7jOqcq4cjgR7NuTFEVvYrtNQmnLa6t32syaQ==
 -----END PUBLIC KEY-----'
 
-releases_page='https://github.com/vinhltt/tdk-decisiond/releases'
+releases_page='https://github.com/vinhltt/tdk-decisions/releases'
 
 newline='
 '

@@ -5,7 +5,7 @@
 #   eng/ci/check-openssl-release.sh [URL of THIRD-PARTY-LICENSES.txt]
 set -euo pipefail
 
-url="${1:-https://github.com/vinhltt/tdk-decisiond/releases/latest/download/THIRD-PARTY-LICENSES.txt}"
+url="${1:-https://github.com/vinhltt/tdk-decisions/releases/latest/download/THIRD-PARTY-LICENSES.txt}"
 
 warn() {
   echo "::warning title=OpenSSL::$*"

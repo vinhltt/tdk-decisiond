@@ -8,7 +8,7 @@ namespace Tdkd.Client.Tests.Update;
 
 public sealed class ReleaseUpdateCheckTests : IDisposable
 {
-    private const string Releases = "https://github.com/vinhltt/tdk-decisiond/releases";
+    private const string Releases = "https://github.com/vinhltt/tdk-decisions/releases";
 
     private readonly TemporaryDirectory _directory = new();
     private readonly StubHandler _gitHub = new() { Location = $"{Releases}/tag/v1.2.0" };
@@ -129,7 +129,7 @@ public sealed class ReleaseUpdateCheckTests : IDisposable
     [InlineData(Releases)]
     [InlineData($"{Releases}/tag/v1.3.0\u001b[31m")]
     [InlineData($"{Releases}/tag/v1.3.0-beta")]
-    [InlineData("https://sample.example/vinhltt/tdk-decisiond/releases/tag/v1.3.0")]
+    [InlineData("https://sample.example/vinhltt/tdk-decisions/releases/tag/v1.3.0")]
     public async Task Another_answer_of_GitHub_is_unknown(string? location)
     {
         _gitHub.Location = location;

@@ -107,7 +107,7 @@ While that command runs, your other programs can still read the token.
 
 ## Bitwarden Secrets Manager
 
-This version has no source of its own for Bitwarden; [issue 16](https://github.com/vinhltt/tdk-decisiond/issues/16) is about adding one. Use the source `env` together with `bws run`, which starts a program with your secrets in variables named after them:
+This version has no source of its own for Bitwarden; [issue 16](https://github.com/vinhltt/tdk-decisions/issues/16) is about adding one. Use the source `env` together with `bws run`, which starts a program with your secrets in variables named after them:
 
 ```sh
 (read -rs BWS_ACCESS_TOKEN && export BWS_ACCESS_TOKEN && bws run -- 'tdkd-broker unlock --key-env SAMPLE_OPENAI_KEY')

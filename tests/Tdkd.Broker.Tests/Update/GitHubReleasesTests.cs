@@ -8,7 +8,7 @@ namespace Tdkd.Broker.Tests.Update;
 
 public sealed class GitHubReleasesTests : IDisposable
 {
-    private const string Releases = "https://github.com/vinhltt/tdk-decisiond/releases";
+    private const string Releases = "https://github.com/vinhltt/tdk-decisions/releases";
     private const string File100 = $"{Releases}/download/v1.0.0/SHA256SUMS";
     private const string Storage = "https://release-assets.githubusercontent.com/sample?sig=x";
 
@@ -46,8 +46,8 @@ public sealed class GitHubReleasesTests : IDisposable
     [InlineData($"{Releases}?page=2")]
     [InlineData($"{Releases}/tag/v1.2.3-beta")]
     [InlineData($"{Releases}/tag/v1.2.3/../../x")]
-    [InlineData("https://sample.example/vinhltt/tdk-decisiond/releases/tag/v1.2.3")]
-    [InlineData("http://github.com/vinhltt/tdk-decisiond/releases/tag/v1.2.3")]
+    [InlineData("https://sample.example/vinhltt/tdk-decisions/releases/tag/v1.2.3")]
+    [InlineData("http://github.com/vinhltt/tdk-decisions/releases/tag/v1.2.3")]
     public async Task Another_answer_names_no_version(string location)
     {
         _handler.Redirects[$"{Releases}/latest"] = location;

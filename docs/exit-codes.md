@@ -22,7 +22,7 @@ Both programs tell you with the exit code what kind of problem there was, and pr
 | 63 | WrongUnlockSecret | tdkd-broker | Wrong passphrase or recovery key | Type it again. If you forgot the passphrase, use `tdkd-broker recover`. |
 | 64 | KeySourceRejected | tdkd-broker | A key source was rejected (helper hash mismatch, missing environment variable) | See [Key sources](key-sources.md). |
 | 65 | UnsafeEnvironment | tdkd-broker | The environment is unsafe, so the broker refuses to run | Read the message. Usually `--key-env` names a variable that no key may come from. |
-| 70 | InternalError | both | Internal error | Read the message. If it does not help, [open an issue](https://github.com/vinhltt/tdk-decisiond/issues) without your question, your settings or any key in it. |
+| 70 | InternalError | both | Internal error | Read the message. If it does not help, [open an issue](https://github.com/vinhltt/tdk-decisions/issues) without your question, your settings or any key in it. |
 | 130 | Interrupted | tdkd | Stopped by SIGINT, for example with Ctrl+C | Nothing is wrong. A request that was already sent may still count towards the budget and cost money, so think before you send it again. |
 | 143 | Terminated | tdkd | Stopped by SIGTERM, for example by a time limit | As for 130. Give the command more time if a time limit ended it: `tdkd` can wait for several minutes. |
 

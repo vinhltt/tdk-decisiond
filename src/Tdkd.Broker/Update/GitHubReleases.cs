@@ -14,7 +14,7 @@ namespace Tdkd.Broker.Update;
 /// </summary>
 internal sealed class GitHubReleases : IReleaseSource, IDisposable
 {
-    private const string Releases = "https://github.com/vinhltt/tdk-decisiond/releases";
+    private const string Releases = "https://github.com/vinhltt/tdk-decisions/releases";
     private const int MaxRedirects = 5;
 
     private static readonly string[] Hosts =

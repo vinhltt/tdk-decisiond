@@ -11,7 +11,7 @@ public static class RepositoryRoot
     {
         for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
         {
-            if (File.Exists(Path.Combine(folder.FullName, "tdk-decisiond.slnx")))
+            if (File.Exists(Path.Combine(folder.FullName, "tdk-decisions.slnx")))
             {
                 return folder.FullName;
             }

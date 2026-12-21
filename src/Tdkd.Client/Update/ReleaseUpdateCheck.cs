@@ -14,7 +14,7 @@ internal sealed class ReleaseUpdateCheck : IUpdateCheck
 {
     public const string CacheFileName = "newest-release";
 
-    private const string Releases = "https://github.com/vinhltt/tdk-decisiond/releases";
+    private const string Releases = "https://github.com/vinhltt/tdk-decisions/releases";
     private const int MaxCacheBytes = 64;
 
     private static readonly TimeSpan CheckInterval = TimeSpan.FromDays(1);

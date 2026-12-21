@@ -31,7 +31,7 @@ After you typed your password for `sudo`, it stays valid in that terminal for a 
    <!-- pending: first release -->
 
    ```sh
-   /usr/bin/curl -q -fsSL https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.sh | /usr/bin/sudo /bin/sh -s -- --system
+   /usr/bin/curl -q -fsSL https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.sh | /usr/bin/sudo /bin/sh -s -- --system
    ```
 
    Write the whole paths, as above, and run the command from a shell you trust. [Install and update](install-and-update.md#install-for-the-broker-service) says why.
@@ -167,7 +167,7 @@ Do the first three steps in a PowerShell that you started with "Run as administr
    <!-- pending: first release -->
 
    ```powershell
-   & ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisiond/releases/latest/download/install.ps1))) -System
+   & ([scriptblock]::Create((irm https://github.com/vinhltt/tdk-decisions/releases/latest/download/install.ps1))) -System
    ```
 
 2. Install the service. Always write the whole path in a PowerShell with administrator rights. The short name could find the copy in your own folder, which any program of yours can replace. The broker refuses such a copy, but a false one would not.

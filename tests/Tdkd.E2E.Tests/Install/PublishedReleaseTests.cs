@@ -8,7 +8,7 @@ namespace Tdkd.E2E.Tests.Install;
 [Collection(InstallsPrograms.Name)]
 public sealed class PublishedReleaseTests : IAsyncLifetime
 {
-    private const string Releases = "https://github.com/vinhltt/tdk-decisiond/releases";
+    private const string Releases = "https://github.com/vinhltt/tdk-decisions/releases";
 
     private readonly InstallUser _user = new();
     private string _newest = null!;

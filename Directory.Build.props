@@ -14,9 +14,9 @@
     <!-- Release builds pass -p:Version=X. The version option prints exactly this value, so no commit suffix is added. -->
     <Version Condition="'$(Version)' == ''">0.0.0-dev</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <Product>tdk-decisiond</Product>
-    <Company>tdk-decisiond contributors</Company>
-    <RepositoryUrl>https://github.com/vinhltt/tdk-decisiond</RepositoryUrl>
+    <Product>tdk-decisions</Product>
+    <Company>tdk-decisions contributors</Company>
+    <RepositoryUrl>https://github.com/vinhltt/tdk-decisions</RepositoryUrl>
   </PropertyGroup>
 
   <PropertyGroup>

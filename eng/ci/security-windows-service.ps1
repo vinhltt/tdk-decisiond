@@ -32,7 +32,7 @@ try {
 
     $copy = Join-Path $env:ProgramData "tdkd-service-$([guid]::NewGuid().ToString('N'))"
     New-Item -ItemType Directory $copy | Out-Null
-    Copy-Item tdk-decisiond.slnx $copy
+    Copy-Item tdk-decisions.slnx $copy
     Copy-Item -Recurse tests/Tdkd.E2E.Tests/bin/Debug/net10.0 "$copy/tests"
 
     $env:TDKD_BIN_DIR = $programs

@@ -30,7 +30,7 @@ foreach ($project in 'Tdkd.Client', 'Tdkd.Broker') {
 $copy = Join-Path $env:ProgramData "tdkd-security-$([guid]::NewGuid().ToString('N'))"
 $results = Join-Path $copy 'results'
 New-Item -ItemType Directory $copy, $results, "$copy/programs", "$copy/control", "$copy/install" | Out-Null
-Copy-Item tdk-decisiond.slnx $copy
+Copy-Item tdk-decisions.slnx $copy
 Copy-Item install/install.ps1 "$copy/install"
 Copy-Item -Recurse tests/Tdkd.E2E.Tests/bin/Debug/net10.0 "$copy/tests"
 Copy-Item "$env:TDKD_BIN_DIR/tdkd.exe", "$env:TDKD_BIN_DIR/tdkd-broker.exe" "$copy/programs"
