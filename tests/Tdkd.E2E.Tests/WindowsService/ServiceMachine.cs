@@ -330,7 +330,7 @@ internal sealed partial class ServiceMachine : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await RemoveEverythingAsync();
-        await DeleteAsync(_shared);
+        FolderDeletion.Delete(_shared);
         _directory.Dispose();
     }
 
@@ -362,29 +362,11 @@ internal sealed partial class ServiceMachine : IAsyncDisposable
         }
 
         await RunAsync("reg.exe", "delete", $@"HKLM\SYSTEM\CurrentControlSet\Services\EventLog\Application\{Service}", "/f");
-        await DeleteAsync(Settings);
-        await DeleteAsync(Programs);
+        FolderDeletion.Delete(Settings);
+        FolderDeletion.Delete(Programs);
     }
 
     public const int NoSuchService = 1060; // ERROR_SERVICE_DOES_NOT_EXIST
-
-    private static async Task DeleteAsync(string folder)
-    {
-        var waiting = Stopwatch.StartNew();
-        while (Directory.Exists(folder))
-        {
-            try
-            {
-                Directory.Delete(folder, recursive: true);
-            }
-            catch (Exception exception) when (
-                exception is IOException or UnauthorizedAccessException && waiting.Elapsed < TimeSpan.FromSeconds(15))
-            {
-                // Windows keeps the file of a program in use for a moment after the program ended.
-                await Task.Delay(200);
-            }
-        }
-    }
 
     /// <summary>A program of a user that holds the name of the pipe until it is disposed.</summary>
     internal sealed class Squatter(Process process) : IAsyncDisposable
