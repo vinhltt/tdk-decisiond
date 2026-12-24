@@ -55,7 +55,7 @@ public sealed class WindowsServiceUpdateTests : IDisposable
         if (_isPrepared)
         {
             _service.Uninstall(keepVault: false);
-            Directory.Delete(WindowsServiceManager.ProgramFolder, recursive: true);
+            FolderDeletion.Delete(WindowsServiceManager.ProgramFolder);
         }
 
         _key.Dispose();

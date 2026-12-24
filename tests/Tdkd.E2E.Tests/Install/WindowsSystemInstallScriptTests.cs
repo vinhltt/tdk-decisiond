@@ -77,10 +77,7 @@ public sealed class WindowsSystemInstallScriptTests : IAsyncLifetime
         }
         finally
         {
-            if (Directory.Exists(folder))
-            {
-                Directory.Delete(folder, recursive: true);
-            }
+            FolderDeletion.Delete(folder);
         }
     }
 
