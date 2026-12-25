@@ -36,10 +36,10 @@ internal sealed class BrokerDaemon
     public static readonly TimeSpan DrainTime = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// How much of that a client gets to read an answer that is ready. It is on the same computer, so one that needs longer does
-    /// not read at all, for example because the user has suspended it.
+    /// How long a client gets to read an answer that is ready. It is on the same computer, so one that needs longer does not read
+    /// at all, for example because the user has suspended it.
     /// </summary>
-    private static readonly TimeSpan AnswerTime = TimeSpan.FromSeconds(1);
+    public static readonly TimeSpan AnswerTime = TimeSpan.FromSeconds(1);
 
     private readonly DaemonParts _parts;
     private readonly WebApplication _server;
@@ -101,6 +101,7 @@ internal sealed class BrokerDaemon
                 }
 
                 connection.Items[typeof(BrokerPeer)] = peer;
+                connection.Items[RequestHandler.ConnectionClosedItem] = connection.ConnectionClosed;
                 return next(connection);
             });
         });

@@ -357,6 +357,7 @@ internal sealed class BrokerWorld : IAsyncDisposable
 internal sealed class RunningTestBroker(BrokerDaemon daemon, Task<int> run, ScriptedTerminal terminal, string address)
     : IAsyncDisposable
 {
+    private readonly string _address = address;
     private readonly HttpClient _client = LocalAddress.CreateClient(address);
 
     public BrokerDaemon Daemon { get; } = daemon;
@@ -397,24 +398,21 @@ internal sealed class RunningTestBroker(BrokerDaemon daemon, Task<int> run, Scri
         return JsonSerializer.Deserialize(answer.Body, ContractsJsonContext.Default.BrokerStatus)!;
     }
 
-    /// <returns>
-    /// Null when the broker ended before its answer was read, because a pipe of Windows drops the answer then. Elsewhere the
-    /// answer always arrives.
-    /// </returns>
-    public async Task<BrokerAnswer?> LockAsync()
+    /// <summary>
+    /// Over a connection of its own that is closed after the answer, as every caller of the lock does. The broker waits for that
+    /// before it stops.
+    /// </summary>
+    public async Task<BrokerAnswer> LockAsync()
     {
-        try
-        {
-            return await SendAsync(new HttpRequestMessage(HttpMethod.Post, BrokerProtocol.LockPath));
-        }
-        catch (HttpRequestException) when (OperatingSystem.IsWindows())
-        {
-            return null;
-        }
+        using var client = LocalAddress.CreateClient(_address);
+        return await SendOverAsync(client, new HttpRequestMessage(HttpMethod.Post, BrokerProtocol.LockPath), BrokerProtocol.Version);
     }
 
     /// <param name="version">Protocol version to claim; null sends none.</param>
-    public async Task<BrokerAnswer> SendAsync(HttpRequestMessage request, string? version = BrokerProtocol.Version)
+    public Task<BrokerAnswer> SendAsync(HttpRequestMessage request, string? version = BrokerProtocol.Version) =>
+        SendOverAsync(_client, request, version);
+
+    private static async Task<BrokerAnswer> SendOverAsync(HttpClient client, HttpRequestMessage request, string? version)
     {
         using (request)
         {
@@ -423,7 +421,7 @@ internal sealed class RunningTestBroker(BrokerDaemon daemon, Task<int> run, Scri
                 request.Headers.TryAddWithoutValidation(BrokerProtocol.VersionHeader, version);
             }
 
-            using var response = await _client.SendAsync(request, TestContext.Current.CancellationToken);
+            using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
             var headers = response.Headers.Concat(response.Content.Headers).ToDictionary(
                 header => header.Key, header => string.Join(",", header.Value), StringComparer.OrdinalIgnoreCase);
             return new BrokerAnswer(

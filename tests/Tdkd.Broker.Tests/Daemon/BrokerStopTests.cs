@@ -182,7 +182,7 @@ public sealed class BrokerStopTests : IAsyncDisposable
         var broker = await UnlockAsync();
         var answer = await broker.LockAsync();
 
-        Assert.True(answer is null or { Status: 204, Body: "" });
+        Assert.Equal((204, ""), (answer.Status, answer.Body));
         Assert.Equal(ExitCodes.Success, await broker.Run.WaitAsync(Patience, Token));
     }
 

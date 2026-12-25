@@ -9,7 +9,8 @@ namespace Tdkd.Broker.Tests.Daemon;
 
 /// <summary>
 /// What the broker program says about another broker when an answer of that one is lost. A pipe of Windows drops what its client
-/// has not read yet when the server closes it, and that is what a broker does right after it agreed to stop.
+/// has not read yet when the server closes it, so a broker that agreed to stop waits a moment for its caller to read the answer.
+/// One that reads later can still lose it.
 /// </summary>
 public sealed class LostAnswerTests : IAsyncDisposable
 {
@@ -20,6 +21,9 @@ public sealed class LostAnswerTests : IAsyncDisposable
     private const int AttemptsOfOneCall = 4;
 
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+
+    /// <summary>Longer than a broker takes to stop, and well within the time it gives its caller to read.</summary>
+    private static readonly TimeSpan LateRead = BrokerDaemon.AnswerTime / 4;
 
     private readonly BrokerWorld _world = new();
 
@@ -75,10 +79,7 @@ public sealed class LostAnswerTests : IAsyncDisposable
         Assert.DoesNotContain("did not stop", second.Terminal.Screen);
     }
 
-    /// <summary>
-    /// The broker that takes over then goes on from what it read before. A pipe of Windows can lose the whole answer as well:
-    /// the broker disconnects its end right after the answer, and Windows discards what the client has not read by then.
-    /// </summary>
+    /// <summary>The broker that takes over then goes on from what it read before.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -116,14 +117,39 @@ public sealed class LostAnswerTests : IAsyncDisposable
         Assert.NotNull(heard);
         if (!isLost)
         {
-            // A socket keeps what was sent until it is read, so only on Windows can the answer be gone without the broker.
-            Assert.True(heard.Length > 0 || OperatingSystem.IsWindows(), "The answer to the lock was lost");
-            Assert.True(heard.Length == 0 || heard.StartsWith("HTTP/1.1 200", StringComparison.Ordinal), heard);
+            Assert.StartsWith("HTTP/1.1 200", heard, StringComparison.Ordinal);
         }
 
         Assert.Equal(ExitCodes.Success, await first.Run.WaitAsync(Patience, Cancellation));
         Assert.DoesNotContain("did not stop", second.Terminal.Screen);
         Assert.Equal(1, Assert.Single(Assert.Single((await second.StatusAsync()).Profiles).Bindings).Budget.RequestsUsed);
+    }
+
+    /// <summary>The broker stops only after its caller has closed the connection, or has had the time to read.</summary>
+    [Fact]
+    public async Task The_last_status_reaches_a_caller_that_reads_it_a_moment_later()
+    {
+        await using var upstream = await FakeUpstream.StartAsync();
+        var first = await UnlockAsync(origin: upstream.Origin);
+        Assert.Equal(200, (await first.ForwardAsync()).Status);
+        var isLate = true;
+        var channel = new TestChannel(Address, Lock, async (connection, buffer) =>
+        {
+            if (isLate)
+            {
+                isLate = false;
+                await Task.Delay(LateRead, Cancellation);
+            }
+
+            return await connection.ReadAsync(buffer, Cancellation);
+        });
+
+        var (outcome, status) = await RunningBroker.TakeOverAsync(channel, Patience);
+
+        Assert.Equal(StopOutcome.Stopped, outcome);
+        Assert.NotNull(status);
+        Assert.Equal(1, Assert.Single(Assert.Single(status.Profiles).Bindings).Budget.RequestsUsed);
+        Assert.Equal(ExitCodes.Success, await first.Run.WaitAsync(Patience, Cancellation));
     }
 
     /// <summary>Whoever reads that the keys are wiped has to be able to rely on it.</summary>
