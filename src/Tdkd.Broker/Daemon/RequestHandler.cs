@@ -22,6 +22,9 @@ internal sealed class RequestHandler(
         typeof(RequestHandler).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
         ?? "0.0.0";
 
+    /// <summary>The key of the connection item that tells when the caller has closed the connection.</summary>
+    public static readonly object ConnectionClosedItem = new();
+
     /// <summary>Well below the time in which the caller expects an answer.</summary>
     private static readonly TimeSpan LastCountTime = TimeSpan.FromSeconds(1);
 
@@ -149,20 +152,45 @@ internal sealed class RequestHandler(
         if (Header(context, BrokerProtocol.FinalStatusHeader) is null)
         {
             context.Response.StatusCode = StatusCodes.Status204NoContent;
-            return;
+        }
+        else
+        {
+            try
+            {
+                // What still runs can be counted until it has ended, which is at once, because it was canceled.
+                await keyUse.Unused.WaitAsync(LastCountTime);
+            }
+            catch (TimeoutException)
+            {
+                // The caller waits too. What is counted by now is better than nothing.
+            }
+
+            await WriteStatusAsync(context);
         }
 
+        await LetTheCallerReadAsync(context);
+    }
+
+    /// <summary>
+    /// Stopping closes the connection, and a pipe of Windows then drops what its client has not read yet. The caller closes the
+    /// connection once it has the answer, so the broker stops only then, or when the caller has had the time to read.
+    /// </summary>
+    private static async Task LetTheCallerReadAsync(HttpContext context)
+    {
+        // Once the answer is complete, the request is no longer aborted when the caller leaves, but the connection still ends.
+        var items = context.Features.Get<IConnectionItemsFeature>()?.Items;
+        var callerLeft = items?.TryGetValue(ConnectionClosedItem, out var item) == true && item is CancellationToken closed
+            ? closed
+            : CancellationToken.None;
         try
         {
-            // What still runs can be counted until it has ended, which is at once, because it was canceled.
-            await keyUse.Unused.WaitAsync(LastCountTime);
+            await context.Response.CompleteAsync();
+            await Task.Delay(BrokerDaemon.AnswerTime, callerLeft);
         }
-        catch (TimeoutException)
+        catch (OperationCanceledException)
         {
-            // The caller waits too. What is counted by now is better than nothing.
+            // The caller has closed the connection.
         }
-
-        await WriteStatusAsync(context);
     }
 
     private Task WriteStatusAsync(HttpContext context)

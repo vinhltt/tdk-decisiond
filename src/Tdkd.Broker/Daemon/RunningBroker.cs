@@ -115,9 +115,10 @@ internal static class RunningBroker
     /// <summary>Asks the broker to wipe its keys and stop, and waits until nothing listens at its address any more.</summary>
     /// <remarks>
     /// The broker can stop without the caller hearing that it will: a pipe of Windows drops what its client has not read yet
-    /// when the server closes it. So a lost answer means neither yes nor no, and the address decides. A broker that stops gives
-    /// it up only after its keys are wiped and no request uses one any more. Where nothing but its end can free the address, a
-    /// free one is therefore as good as the answer.
+    /// when the server closes it, and a broker waits only a moment for its caller to read, or not at all when it is of an earlier
+    /// version. So a lost answer means neither yes nor no, and the address decides. A broker that stops gives it up only after
+    /// its keys are wiped and no request uses one any more. Where nothing but its end can free the address, a free one is
+    /// therefore as good as the answer.
     /// </remarks>
     public static async Task<StopOutcome> StopAsync(IBrokerChannel channel, TimeSpan timeout) =>
         (await StopAsync(channel, timeout, wantsStatus: false)).Outcome;
