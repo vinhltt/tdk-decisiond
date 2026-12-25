@@ -23,7 +23,7 @@ public sealed class LostAnswerTests : IAsyncDisposable
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
     /// <summary>Longer than a broker takes to stop, and well within the time it gives its caller to read.</summary>
-    private static readonly TimeSpan LateRead = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan LateRead = BrokerDaemon.AnswerTime / 4;
 
     private readonly BrokerWorld _world = new();
 
