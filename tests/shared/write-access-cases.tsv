@@ -1,5 +1,5 @@
 # Cases that the install script and WriteAccess must judge in the same way. Columns, separated by a tab:
-#   id | user (uid:gid) | /etc/passwd lines separated by ";" ("-" is an empty file, UNREADABLE a file the user may not read)
+#   id | user (uid:gid of the process, which newgrp and sg change) | /etc/passwd lines separated by ";" ("-" is an empty file, UNREADABLE a file the user may not read)
 #   | /etc/group lines, likewise | owner uid of the folder | group id of the folder | mode in octal
 #   | access entries as setfacl takes them, with an explicit mask ("-" for none) | verdict: accept or refuse
 # The folder is the last one of the install path; the folders above it are fine.
@@ -16,6 +16,8 @@ root-acl-user-0	0:0	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/samp
 root-acl-another-user	0:0	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	0	0	0755	u:1000:rwx,m::rwx	refuse
 root-acl-another-user-limited-by-the-mask	0:0	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	0	0	0755	u:1000:rwx,m::r-x	accept
 user-own-private-group	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1000	0775	-	accept
+user-group-of-the-shell-changed-by-newgrp	1000:1002	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1000	0775	-	accept
+user-group-of-the-shell-changed-by-newgrp-is-the-one-of-the-folder	1000:1002	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1002	0775	-	refuse
 user-primary-group-shared-with-another-account	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1000::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1000	0775	-	refuse
 user-shared-group-users	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	100	0775	-	refuse
 user-shared-group-with-members	1000:1000	root:x:0:0:root:/root:/bin/sh;sample:x:1000:1000::/home/sample:/bin/sh;other:x:1001:1001::/home/other:/bin/sh	root:x:0:;sample:x:1000:;other:x:1001:;users:x:100:;shared:x:1002:sample,other	1000	1002	0775	-	refuse

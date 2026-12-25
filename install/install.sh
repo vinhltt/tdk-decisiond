@@ -160,8 +160,12 @@ private_group() {
   # The members of a group are kept in the directory service of macOS and not in these files, so no group counts as private.
   [ "$kernel" = Darwin ] && return 0
   [ -r /etc/passwd ] && [ -r /etc/group ] || return 0
-  my_gid="$(id -g)" || fail "could not ask who you are. Nothing was installed."
   my_uid="$(id -u)" || fail "could not ask who you are. Nothing was installed."
+  # The primary group of this account in /etc/passwd, where the first line for a number counts, as in the C library. id -g would
+  # name the group that newgrp or sg gave this shell instead.
+  my_gid="$(awk -F: -v me="$my_uid" '$3 == me { print $4; exit }' /etc/passwd)" ||
+    fail "could not read /etc/passwd, so the groups cannot be judged. Nothing was installed."
+  [ -n "$my_gid" ] || return 0
   # Only a group that this account is the primary group of in /etc/passwd can be private, and nobody else may be in it by
   # /etc/passwd or /etc/group. The group of root is no exception: it is private to root when root is alone in it. An account
   # that is not listed there (LDAP, SSSD) may have a group like "users", whose members the files do not show.
