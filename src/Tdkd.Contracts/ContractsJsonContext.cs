@@ -12,4 +12,5 @@ namespace Tdkd.Contracts;
 [JsonSerializable(typeof(BrokerError))]
 [JsonSerializable(typeof(BrokerStatus))]
 [JsonSerializable(typeof(UserConfig))]
+[JsonSerializable(typeof(RateLimits))]
 public sealed partial class ContractsJsonContext : JsonSerializerContext;

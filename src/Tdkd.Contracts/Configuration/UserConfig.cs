@@ -4,8 +4,8 @@ using Tdkd.Contracts.Upstream;
 namespace Tdkd.Contracts.Configuration;
 
 /// <summary>
-/// <c>config.json</c>: the broker writes project mappings and lists of models, the client reads all of it. It is plain text that an agent can
-/// edit, so it never holds a secret, a key binding or the origin of an endpoint that has a key.
+/// <c>config.json</c>: the broker writes project mappings, lists of models and limits for batches, the client reads all of it. It is plain text that
+/// an agent can edit, so it never holds a secret, a key binding or the origin of an endpoint that has a key.
 /// </summary>
 /// <remarks>The properties with defaults have setters because the source generator overwrites init-only defaults.</remarks>
 public sealed record UserConfig
@@ -27,6 +27,44 @@ public sealed record UserConfig
     /// The models that a profile asks one after the other, at most one list for each profile. Older clients ignore it.
     /// </summary>
     public IReadOnlyList<ModelOrder> ModelOrder { get; set; } = [];
+
+    /// <summary>How fast a batch may ask any provider. Older clients ignore this field and the two below.</summary>
+    public RateLimits RateLimits { get; set; } = new();
+
+    /// <summary>Settings by the name of a provider, a declared endpoint or a <see cref="LocalEndpoint"/>, in every profile.</summary>
+    public IReadOnlyDictionary<string, ProviderSettings> Providers { get; set; } = new Dictionary<string, ProviderSettings>();
+
+    /// <summary>Settings by the name of a profile.</summary>
+    public IReadOnlyDictionary<string, ProfileSettings> Profiles { get; set; } = new Dictionary<string, ProfileSettings>();
+}
+
+/// <summary>
+/// How fast one batch may ask. A field that is missing takes its value from the next level: from the provider in a profile to the
+/// provider in general, then to the top of the file, and then to the default.
+/// </summary>
+public sealed record RateLimits
+{
+    public const int DefaultMaxParallel = 2;
+    public const int LargestMaxParallel = 64;
+    public const int DefaultRequestsPerMinute = 0;
+    public const int LargestRequestsPerMinute = 100_000;
+
+    /// <summary>Requests that run at the same time, 1 to <see cref="LargestMaxParallel"/>.</summary>
+    public int? MaxParallel { get; init; }
+
+    /// <summary>Requests that start in any 60 seconds, up to <see cref="LargestRequestsPerMinute"/>. Zero stands for no limit.</summary>
+    public int? RequestsPerMinute { get; init; }
+}
+
+public sealed record ProviderSettings
+{
+    public RateLimits RateLimits { get; set; } = new();
+}
+
+public sealed record ProfileSettings
+{
+    /// <summary>Settings by the name of a provider or an endpoint, for this profile alone.</summary>
+    public IReadOnlyDictionary<string, ProviderSettings> Providers { get; set; } = new Dictionary<string, ProviderSettings>();
 }
 
 /// <param name="Path">Absolute directory path.</param>

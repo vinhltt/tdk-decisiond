@@ -35,6 +35,8 @@ internal sealed class UserConfigFile
 
     public IReadOnlyList<ModelOrder> ModelOrders => _config.ModelOrder;
 
+    public IReadOnlyDictionary<string, ProfileSettings> Profiles => _config.Profiles;
+
     /// <summary>Returns the defaults when the file does not exist; the first change creates it.</summary>
     /// <exception cref="CommandException">The file is damaged. It is never overwritten in that state.</exception>
     public static UserConfigFile Load(string path)
@@ -55,7 +57,9 @@ internal sealed class UserConfigFile
             var root = JsonNode.Parse(content, documentOptions: ReadOptions) as JsonObject;
             var config = root.Deserialize(ContractsJsonContext.Default.UserConfig);
             if (root is null || config is null || config.Projects.Any(project => project is null)
-                || config.ModelOrder.Any(order => order is null || order.Models.Any(choice => choice is null)))
+                || config.ModelOrder.Any(order => order is null || order.Models.Any(choice => choice is null))
+                || HasEmptyEntry(config.Providers)
+                || config.Profiles.Values.Any(profile => profile is null || HasEmptyEntry(profile.Providers)))
             {
                 throw Damaged(path, "does not hold the settings of this program");
             }
@@ -154,6 +158,94 @@ internal sealed class UserConfigFile
         if (orders.Count == 0)
         {
             _root.Remove(field);
+        }
+
+        Save();
+        return true;
+    }
+
+    /// <summary>Limits how fast a batch may ask. Changes one level and leaves the others alone.</summary>
+    /// <param name="profile">Null for a level that counts in every profile.</param>
+    /// <param name="provider">Null, together with the profile, for the level that counts for every provider.</param>
+    /// <param name="limits">A number that is null stays as it is.</param>
+    /// <returns>Both numbers of the level after the change.</returns>
+    public RateLimits SetRateLimits(string? profile, string? provider, RateLimits limits)
+    {
+        var level = _root;
+        foreach (var name in PathTo(profile, provider))
+        {
+            if (level[name] is not JsonObject next)
+            {
+                level[name] = next = [];
+            }
+
+            level = next;
+        }
+
+        Set(nameof(RateLimits.MaxParallel), limits.MaxParallel);
+        Set(nameof(RateLimits.RequestsPerMinute), limits.RequestsPerMinute);
+        Save();
+        return level.Deserialize(ContractsJsonContext.Default.RateLimits)!;
+
+        void Set(string property, int? value)
+        {
+            if (value is { } number)
+            {
+                level[NameOf(property)] = number;
+            }
+        }
+    }
+
+    /// <summary>Removes the limits of one level, and every object around them that is empty then.</summary>
+    /// <returns>False when the level had no limits; the file stays as it is then.</returns>
+    public bool RemoveRateLimits(string? profile, string? provider) => Remove(PathTo(profile, provider));
+
+    /// <summary>Removes everything that counts for one profile alone, apart from its list of models.</summary>
+    /// <returns>False when there was nothing; the file stays as it is then.</returns>
+    public bool RemoveProfileSettings(string profile) => Remove([NameOf(nameof(UserConfig.Profiles)), profile]);
+
+    private static bool HasEmptyEntry(IReadOnlyDictionary<string, ProviderSettings> providers) =>
+        providers.Values.Any(provider => provider is null);
+
+    /// <summary>The names of the objects around the limits of a level, from the outside to the inside.</summary>
+    private static List<string> PathTo(string? profile, string? provider)
+    {
+        List<string> path = [];
+        if (profile is not null)
+        {
+            path.AddRange([NameOf(nameof(UserConfig.Profiles)), profile]);
+        }
+
+        if (provider is not null)
+        {
+            path.AddRange([NameOf(nameof(UserConfig.Providers)), provider]);
+        }
+
+        path.Add(NameOf(nameof(UserConfig.RateLimits)));
+        return path;
+    }
+
+    private bool Remove(IReadOnlyList<string> path)
+    {
+        List<JsonObject> around = [_root];
+        foreach (var name in path.SkipLast(1))
+        {
+            if (around[^1][name] is not JsonObject next)
+            {
+                return false;
+            }
+
+            around.Add(next);
+        }
+
+        if (!around[^1].Remove(path[^1]))
+        {
+            return false;
+        }
+
+        for (var depth = path.Count - 1; depth > 0 && around[depth].Count == 0; depth--)
+        {
+            around[depth - 1].Remove(path[depth - 1]);
         }
 
         Save();

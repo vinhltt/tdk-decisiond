@@ -17,6 +17,7 @@ public class BrokerCommandLineTests
             "endpoint add", "endpoint rm", "endpoint list",
             "model allow", "model rm", "model list",
             "budget set",
+            "rate-limit set", "rate-limit rm",
             "profile add", "profile rm", "profile list", "profile bind", "profile set-default", "profile set-provider",
             "profile set-models",
             "vault change-passphrase", "vault accept-rollback",
@@ -43,6 +44,12 @@ public class BrokerCommandLineTests
     [InlineData("key add --profile sample-dev --provider openrouter --source sample")]
     [InlineData("endpoint add sample-gw --profile sample-dev --origin https://sample.example --format sample --auth-header x-api-key")]
     [InlineData("budget set --profile sample-dev --provider openrouter --requests-per-day many")]
+    [InlineData("rate-limit set --max-parallel 0")]
+    [InlineData("rate-limit set --max-parallel 65")]
+    [InlineData("rate-limit set --max-parallel 2.5")]
+    [InlineData("rate-limit set --requests-per-minute -1")]
+    [InlineData("rate-limit set --requests-per-minute 100001")]
+    [InlineData("rate-limit set --requests-per-minute none")]
     public void Wrong_usage_has_its_own_exit_code(string commandLine)
     {
         var (exitCode, output, error) = Run(commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries));
@@ -62,6 +69,10 @@ public class BrokerCommandLineTests
     [InlineData("key compare openrouter {0} --profile sample-dev")]
     [InlineData("key list {0}")]
     [InlineData("budget set --profile sample-dev --provider openrouter --requests-per-day {0}")]
+    [InlineData("rate-limit set --max-parallel {0}")]
+    [InlineData("rate-limit set --max-parallel 2 --requests-per-minute {0}")]
+    [InlineData("rate-limit set {0} --max-parallel 2")]
+    [InlineData("rate-limit rm {0}")]
     public void A_key_passed_as_an_argument_is_refused_and_not_repeated(string template)
     {
         var sentinel = SentinelKey.Create();
