@@ -1,7 +1,6 @@
 using Tdkd.Contracts;
 using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
-using Tdkd.TestSupport;
 using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.Client.Tests.Transport;
@@ -121,27 +120,38 @@ public sealed class UpstreamOutcomeTests : IDisposable
     public async Task A_reason_cannot_drive_the_terminal_or_fake_a_second_line()
     {
         await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
-        broker.Forward = _ => new FakeResponse(400, """{"error":"a\u001b[2Jb\ntdkd: c\u202e"}""");
+        broker.Forward = _ => new FakeResponse(400, "a\u001b[2Jb\ntdkd: c\u202e");
 
         var error = _client.Run(Ask).Error;
 
-        Assert.EndsWith(": a [2Jb tdkd: c", error.TrimEnd());
+        Assert.Contains("HTTP 400: a [2Jb tdkd: c. The provider", error);
         Assert.Single(error.TrimEnd().Split('\n'));
     }
 
-    [Theory]
-    [InlineData(401)]
-    [InlineData(402)]
-    [InlineData(403)]
-    public async Task A_key_that_an_upstream_quotes_in_a_credential_error_is_not_shown(int status)
+    [Fact]
+    public async Task A_long_body_is_cut_and_an_empty_one_is_named()
     {
-        var sentinel = SentinelKey.Create();
         await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
-        broker.Forward = _ => new FakeResponse(status, $$"""{"error":"Incorrect key: {{sentinel.Value}}"}""");
+        broker.Forward = _ => new FakeResponse(500, new string('x', 2001));
+        var ofLong = _client.Run(Ask).Error;
+        broker.Forward = _ => new FakeResponse(500, "");
+        var ofEmpty = _client.Run(Ask).Error;
 
-        var result = _client.Run(Ask);
+        Assert.Contains($"HTTP 500: {new string('x', 2000)}.... The provider failed", ofLong);
+        Assert.Contains("HTTP 500 and an empty body. The provider failed", ofEmpty);
+    }
 
-        Assert.False(sentinel.IsIn(result.Output + result.Error), "The key was repeated");
+    [Theory]
+    [InlineData(401, "The provider does not accept the key")]
+    [InlineData(402, "The account has no credit left or reached its limit")]
+    [InlineData(403, "The provider refuses this key or this model")]
+    public async Task The_body_of_a_credential_error_is_shown_as_it_came(int status, string advice)
+    {
+        const string Body = """{"error":"Incorrect key: sk-sa...mple","hint":"sample hint"}""";
+        await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
+        broker.Forward = _ => new FakeResponse(status, Body);
+
+        Assert.StartsWith($"tdkd: openrouter answered with HTTP {status}: {Body}. {advice}. ", _client.Run(Ask).Error);
     }
 
     [Theory]

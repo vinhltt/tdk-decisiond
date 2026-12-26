@@ -69,7 +69,11 @@ internal static class ClefStateLimit
             throw new ClientException(
                 ExitCodes.InvalidUsage,
                 $"the state is {length} bytes long. The provider cuts off the end of a state that is too long for this model "
-                + $"without an error, and by its documentation at most {room} bytes are sure to fit. Shorten the state");
+                + $"without an error, and by its documentation at most {room} bytes are sure to fit")
+            {
+                Kind = FailureKind.StateTooLong,
+                Advice = "Shorten the state",
+            };
         }
     }
 }

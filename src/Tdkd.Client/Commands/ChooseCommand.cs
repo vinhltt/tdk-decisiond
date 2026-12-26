@@ -13,6 +13,7 @@ internal static class ChooseCommand
         var model = ClientOptions.Model();
         var provider = ClientOptions.Provider();
         var profile = ClientOptions.Profile();
+        var noFallback = ClientOptions.NoFallback();
 
         var command = new Command("choose", "Ask which of several options fits best")
         {
@@ -22,18 +23,18 @@ internal static class ChooseCommand
             model,
             provider,
             profile,
+            noFallback,
         };
         command.SetAction((parsed, cancellationToken) => AnswerOutput.AskAndPrintAsync(
             context,
             parsed,
-            ClientOptions.RequestFrom(
+            () => ClientOptions.RequestFrom(
                 DecisionKind.Choice,
                 parsed.GetRequiredValue(question),
                 parsed.GetRequiredValue(options),
                 parsed.GetValue(stateFile),
                 parsed.GetValue(model)),
-            parsed.GetValue(provider),
-            parsed.GetValue(profile),
+            new DecisionTarget(parsed.GetValue(provider), parsed.GetValue(profile), parsed.GetValue(noFallback)),
             cancellationToken));
         return command;
     }

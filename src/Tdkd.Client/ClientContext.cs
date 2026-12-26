@@ -28,6 +28,9 @@ internal sealed record ClientContext
 
     public required IUpdateCheck Updates { get; init; }
 
+    /// <summary>Tells how long a command has been running.</summary>
+    public required TimeProvider Clock { get; init; }
+
     /// <summary>Waits between two attempts.</summary>
     public required Func<TimeSpan, CancellationToken, Task> Delay { get; init; }
 
@@ -45,6 +48,7 @@ internal sealed record ClientContext
             HasService = hasService,
             Host = host,
             Updates = new ReleaseUpdateCheck(),
+            Clock = TimeProvider.System,
             Delay = Task.Delay,
         };
     }

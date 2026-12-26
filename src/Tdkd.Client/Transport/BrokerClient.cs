@@ -107,28 +107,31 @@ internal sealed class BrokerClient : IDisposable
     /// When a broker ends without an answer, the provider may already work on the call and charge it. So this client sends a
     /// call a second time only once, however many brokers come and go meanwhile.
     /// </remarks>
+    /// <param name="window">No call is sent again after its end. The caller checks it before the first time.</param>
     /// <exception cref="ClientException">The broker refused or could not complete the call.</exception>
     public async Task<UpstreamResponse> ForwardAsync(
-        string profile, string binding, UpstreamRequest upstream, CancellationToken cancellationToken)
+        string profile, string binding, UpstreamRequest upstream, SendWindow window, CancellationToken cancellationToken)
     {
+        BrokerNotRunningException lost;
         try
         {
-            return await ForwardOnceAsync(profile, binding, upstream, cancellationToken);
+            return await ForwardOnceAsync(profile, binding, upstream, window, cancellationToken);
         }
-        catch (BrokerNotRunningException) when (!_foundNoBroker && !_hasForwardedAgain)
+        catch (BrokerNotRunningException exception) when (!_foundNoBroker && !_hasForwardedAgain && window.IsOpen)
         {
             _hasForwardedAgain = true;
+            lost = exception;
         }
 
         // A broker that is stopping still takes connections and closes them, and the only other attempt would be lost on it. It
         // reports no status any more, so whoever does is the next broker.
         await _delay(WaitsForNewBroker[0], cancellationToken);
         await GetStatusAsync(failures: 1, cancellationToken);
-        return await ForwardOnceAsync(profile, binding, upstream, cancellationToken);
+        return window.IsOpen ? await ForwardOnceAsync(profile, binding, upstream, window, cancellationToken) : throw lost;
     }
 
     private Task<UpstreamResponse> ForwardOnceAsync(
-        string profile, string binding, UpstreamRequest upstream, CancellationToken cancellationToken) =>
+        string profile, string binding, UpstreamRequest upstream, SendWindow window, CancellationToken cancellationToken) =>
         SendAsync(
             () => new HttpRequestMessage(HttpMethod.Post, BrokerProtocol.ForwardPath)
             {
@@ -148,9 +151,13 @@ internal sealed class BrokerClient : IDisposable
             () => new ClientException(
                 ExitCodes.UpstreamFailed,
                 "the broker did not answer in time: either the broker hangs or the upstream is slow. The question may still cost "
-                + "money. Try again later"),
+                + "money")
+            {
+                Kind = FailureKind.BrokerUnusable,
+                Advice = "Try again later",
+            },
             cancellationToken,
-            (profile, binding));
+            new ForwardTarget(profile, binding, window));
 
     private async ValueTask<Stream> ConnectAsync(CancellationToken cancellationToken)
     {
@@ -190,7 +197,7 @@ internal sealed class BrokerClient : IDisposable
         TimeSpan timeout,
         Func<ClientException> onTimeout,
         CancellationToken cancellationToken,
-        (string Profile, string Binding)? target = null,
+        ForwardTarget? target = null,
         int failures = 0)
     {
         for (; ; failures++)
@@ -222,6 +229,10 @@ internal sealed class BrokerClient : IDisposable
             }
 
             await _delay(waits[failures], cancellationToken);
+            if (target is { Window.IsOpen: false })
+            {
+                throw lost;
+            }
         }
     }
 
@@ -231,13 +242,16 @@ internal sealed class BrokerClient : IDisposable
         { InnerException: BrokerNotRunningException absent } => absent,
         { InnerException: ClientException refused } => throw refused,
         { HttpRequestError: HttpRequestError.ConfigurationLimitExceeded } => throw new ClientException(
-            ExitCodes.UpstreamFailed, $"the response is larger than {MaxResponseBytes / (1024 * 1024)} MiB", exception),
+            ExitCodes.UpstreamFailed, $"the response is larger than {MaxResponseBytes / (1024 * 1024)} MiB", exception)
+        {
+            Kind = FailureKind.UnusableAnswer,
+        },
         { HttpRequestError: HttpRequestError.InvalidResponse } => throw Mismatch(),
         _ => NotRunning(": it closed the connection", IsConnectedToService),
     };
 
     private async Task<UpstreamResponse> ReadAsync(
-        HttpResponseMessage response, (string Profile, string Binding)? target, CancellationToken cancellationToken)
+        HttpResponseMessage response, ForwardTarget? target, CancellationToken cancellationToken)
     {
         var body = await response.Content.ReadAsByteArrayAsync(cancellationToken);
         if (HeaderOf(response, BrokerProtocol.VersionHeader) != BrokerProtocol.Version)
@@ -276,7 +290,7 @@ internal sealed class BrokerClient : IDisposable
         _ => null,
     };
 
-    private ClientException BrokerRefusal(string code, string? message, (string Profile, string Binding)? target)
+    private ClientException BrokerRefusal(string code, string? message, ForwardTarget? target)
     {
         var exitCode = BrokerErrorCodes.Find(code)?.ExitCode ?? ExitCodes.InternalError;
         if (exitCode == ExitCodes.ProtocolMismatch)
@@ -287,14 +301,21 @@ internal sealed class BrokerClient : IDisposable
         var problem = $"the broker refused the request: {SafeText.OneLine(message ?? code).TrimEnd('.')} ({SafeText.OneLine(code)})";
         var advice = (exitCode, target) switch
         {
-            (ExitCodes.ProfileNotUnlocked, var (profile, _)) => $". {Guidance.OfferProfile(profile)}",
-            (ExitCodes.BudgetExhausted, var (profile, binding)) => $". {Guidance.StopOnBudget(profile, binding)}",
-            _ => "",
+            (ExitCodes.ProfileNotUnlocked, { } call) => Guidance.OfferProfile(call.Profile),
+            (ExitCodes.BudgetExhausted, { } call) => Guidance.StopOnBudget(call.Profile, call.Binding),
+            _ => null,
         };
-        return new ClientException(exitCode, problem + advice);
+        return new ClientException(exitCode, problem) { Kind = FailureKind.BrokerError, BrokerCode = code, Advice = advice };
     }
 
     private ClientException Mismatch() => new(
         ExitCodes.ProtocolMismatch,
-        $"the program on the broker's socket does not speak this version of the protocol. {Guidance.InstallSameVersion()}");
+        "the program on the broker's socket does not speak this version of the protocol")
+    {
+        Kind = FailureKind.BrokerUnusable,
+        Advice = Guidance.InstallSameVersion(),
+    };
+
+    /// <summary>Whom a call is for, and until when it may be sent.</summary>
+    private sealed record ForwardTarget(string Profile, string Binding, SendWindow Window);
 }

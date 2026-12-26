@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.Text.Json;
 using Tdkd.Client.Decisions;
+using Tdkd.Client.Transport;
 using Tdkd.Contracts;
 
 namespace Tdkd.Client.Commands;
@@ -9,17 +10,18 @@ namespace Tdkd.Client.Commands;
 internal static class AnswerOutput
 {
     /// <summary>Asks and prints the answer as one line of JSON. A no and a low score are successful answers too.</summary>
+    /// <param name="readRequest">Reads what to judge. Its time counts as a part of the command.</param>
     public static async Task<int> AskAndPrintAsync(
         ClientContext context,
         ParseResult parsed,
-        DecisionRequest request,
-        string? provider,
-        string? profile,
+        Func<DecisionRequest> readRequest,
+        DecisionTarget target,
         CancellationToken cancellationToken)
     {
-        var answer = await new DecisionRunner(context).RunAsync(request, provider, profile, cancellationToken);
-        parsed.InvocationConfiguration.Output.WriteLine(
-            JsonSerializer.Serialize(answer, DecisionJsonContext.Default.DecisionAnswer));
+        var window = new SendWindow(context.Clock);
+        var streams = parsed.InvocationConfiguration;
+        var answer = await new DecisionRunner(context, window, streams.Error).RunAsync(readRequest(), target, cancellationToken);
+        streams.Output.WriteLine(JsonSerializer.Serialize(answer, DecisionJsonContext.Default.DecisionAnswer));
         return ExitCodes.Success;
     }
 }

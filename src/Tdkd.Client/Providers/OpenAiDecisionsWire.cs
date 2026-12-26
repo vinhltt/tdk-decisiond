@@ -76,23 +76,18 @@ internal sealed class OpenAiDecisionsWire(string question)
         };
     }
 
-    public static UpstreamError ReadError(JsonElement response)
+    public static UpstreamErrorKind ReadError(JsonElement response)
     {
         if (WireJson.Find(response, "error") is not { } error)
         {
-            return UpstreamError.Unknown;
+            return UpstreamErrorKind.Other;
         }
 
         var type = WireJson.FindCode(error, "type");
         var code = WireJson.FindCode(error, "code") ?? type;
-        if (code == RefusedByPolicy)
-        {
-            return new UpstreamError(UpstreamErrorKind.Refusal, code);
-        }
-
-        return AccountLimits.FirstOrDefault(known => known == code || known == type) is { } limit
-            ? new UpstreamError(UpstreamErrorKind.AccountLimit, limit)
-            : new UpstreamError(UpstreamErrorKind.Other, code);
+        return code == RefusedByPolicy ? UpstreamErrorKind.Refusal
+            : AccountLimits.Any(known => known == code || known == type) ? UpstreamErrorKind.AccountLimit
+            : UpstreamErrorKind.Other;
     }
 
     private static string TypeOf(DecisionKind kind) => kind switch

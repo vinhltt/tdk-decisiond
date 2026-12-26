@@ -14,19 +14,20 @@ internal static class DecideCommand
         };
         var provider = ClientOptions.Provider();
         var profile = ClientOptions.Profile();
+        var noFallback = ClientOptions.NoFallback();
 
         var command = new Command("decide", "Send one request as JSON, from standard input or a file, and print the answer as JSON")
         {
             requestFile,
             provider,
             profile,
+            noFallback,
         };
         command.SetAction((parsed, cancellationToken) => AnswerOutput.AskAndPrintAsync(
             context,
             parsed,
-            RequestInput.ParseRequest(ReadRequest(context, parsed.GetValue(requestFile))),
-            parsed.GetValue(provider),
-            parsed.GetValue(profile),
+            () => RequestInput.ParseRequest(ReadRequest(context, parsed.GetValue(requestFile))),
+            new DecisionTarget(parsed.GetValue(provider), parsed.GetValue(profile), parsed.GetValue(noFallback)),
             cancellationToken));
         return command;
     }
