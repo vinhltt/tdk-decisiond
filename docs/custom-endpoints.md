@@ -95,4 +95,5 @@ Know these rules:
 
 - The address must be on this machine. `tdkd` calls it directly, without budget, model list or audit log.
 - It is used only when `--provider` names it.
+- A [batch](providers.md#send-many-questions-as-one-batch) asks it 2 questions at a time. A server that can do more gets more with `tdkd-broker rate-limit set --provider sample-local --max-parallel 8`, or with [the same setting in this file](providers.md#limit-how-fast-a-batch-asks). `tdkd status` shows it below the endpoint.
 - **It is looked up before an endpoint of the same name in the vault.** An agent can edit this file, so it can point a name at a program of its own, which then sees the question and invents the answer. It never receives a key this way. A built-in provider cannot be replaced like this.

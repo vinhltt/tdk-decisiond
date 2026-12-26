@@ -85,7 +85,7 @@ tdkd-broker lock
 
 `tdkd` speaks to TypeSafe, OpenRouter, OpenAI, Gemini (Beta), Vercel AI Gateway and Cloudflare Workers AI, and to [endpoints of your own](docs/custom-endpoints.md). [Providers](docs/providers.md) has their names, default models and what each one receives. Only OpenRouter has been called with a real key so far.
 
-A profile can have a [list of models](docs/profiles.md#give-a-profile-a-list-of-models). When the first one gives no answer, `tdkd` asks the next one and says so in the answer.
+A profile can have a [list of models](docs/profiles.md#give-a-profile-a-list-of-models). When the first one gives no answer, `tdkd` asks the next one and says so in the answer. To ask many questions, [send them as one batch](docs/providers.md#send-many-questions-as-one-batch), which keeps to the rate limits you set.
 
 ## Documentation
 

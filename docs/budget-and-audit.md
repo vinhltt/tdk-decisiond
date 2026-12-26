@@ -24,7 +24,7 @@ With a [list of models](profiles.md#give-a-profile-a-list-of-models), a used-up 
 How it counts:
 
 - Each profile and provider has its own count.
-- A request is counted before it is sent, so a failed one counts too. `tdkd` tries up to three times more after a rate limit, and each try counts. With a list of models, so does each request to another model, at the provider that gets it.
+- A request is counted before it is sent, so a failed one counts too. `tdkd` tries up to three times more after a rate limit, and each try counts. With a list of models, so does each request to another model, at the provider that gets it. In a [batch](providers.md#send-many-questions-as-one-batch), each question counts, and each new try after a rate limit. When the budget is used up in the middle of a batch, the questions that are left are not sent.
 - With a token limit, the broker books an estimate before it sends a request: one token for each byte of the request. When the answer says how many input tokens it was, that number replaces the estimate. So requests that are still running already count, and `tdkd status` includes them.
 - A request goes out as long as the count is below the limit. The one that reaches the limit is still sent, and the next one is refused.
 - The estimate stays when nobody can say what the request cost: after a timeout, after a connection that broke off, when the answer is too large, and when the provider answers without a number of tokens. It is taken back when there was no connection, and when the provider answers with an error and reports no tokens.

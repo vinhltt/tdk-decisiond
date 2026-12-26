@@ -34,7 +34,9 @@
 
 One question is one request, and a review asks many. A red-team review asks three questions about each finding: whether the evidence holds, whether it matters, and what to do about it. In our test, 6 findings took 18 requests. A full review with 27 to 37 findings therefore needs 81 to 111.
 
-When one answer is missing, `tdk-judge` treats the whole consultation as unavailable, although the other requests are spent. The skill therefore tells the agent to compare the number of questions with what is left of today's budget, and not to start when it is too small. So set the limit for whole reviews: 111 for each one you expect in a day, and some more for other questions. This is enough for three:
+A missing answer does not void the consultation when `tdk-judge` asks with [`tdkd decide-batch`](providers.md#send-many-questions-as-one-batch): it shows the answers it got, says how many of how many there are, and marks the others as missing. A missing answer is never counted as a no. An older `tdk-judge`, which asks one question at a time, treats the whole consultation as unavailable when one answer is missing.
+
+Half a consultation is still worth less than a whole one, so the skill tells the agent to compare the number of questions with what is left of today's budget, and not to start when it is too small. So set the limit for whole reviews: 111 for each one you expect in a day, and some more for other questions. This is enough for three:
 
 ```sh
 tdkd-broker budget set --profile sample-dev --provider openrouter --requests-per-day 400
@@ -42,6 +44,16 @@ tdkd-broker unlock --profile sample-dev
 ```
 
 `tdkd status` shows how much of it is used today.
+
+## Choose how fast it asks
+
+A review sends its questions as one batch. Without a setting, that asks 2 questions at a time, which is right for most accounts. If you use a free model of OpenRouter, whose name ends in `:free`, tell `tdkd` about the limit of 20 requests per minute:
+
+```sh
+tdkd-broker rate-limit set --provider openrouter --requests-per-minute 20
+```
+
+A batch ends after nine minutes at the latest, so about 160 questions fit in it at that rate. [Limit how fast a batch asks](providers.md#limit-how-fast-a-batch-asks) has the other settings.
 
 ## Keep the judge to one model
 
@@ -51,7 +63,7 @@ If the profile has a [list of models](profiles.md#give-a-profile-a-list-of-model
 Judge: use `tdkd` with `--no-fallback`.
 ```
 
-You can also name the model yourself, for example with `--provider openrouter` and `--model typesafe/jev-1.16`. If that model gives no answer, the review goes on without the judge.
+You can also name the model yourself, for example with `--provider openrouter` and `--model typesafe/jev-1.16`. If that model gives no answer, the review goes on without the judge. A batch never asks another model than the first one, so `tdkd decide-batch` needs no such option and does not have it.
 
 ## Check that it works
 
@@ -77,4 +89,4 @@ The review goes on without the judge and uses its own fallback. At the end, the 
 
 We ran red-team reviews with TDK 1.146.0, Claude Code and OpenRouter, with the line above written into the conversation and with `--judge`. The agent accepted `tdkd` as the judge in every run. The run with an unlocked broker showed the complete table. The runs with a locked broker went on with the fallback and asked for the unlock at the end. In one run, the limit on requests was reached in the middle: the review used its fallback, made up no answers, and asked for a higher limit at the end.
 
-Not tested: a profile with a list of models, a review with more than 6 findings, the other review steps of TDK, `/tdk-judge` on its own, the line in your personal instructions and the judge without `--judge`, the skill installed with `--global`, and a limit on tokens that runs out in the middle.
+Not tested: a batch, a profile with a list of models, a review with more than 6 findings, the other review steps of TDK, `/tdk-judge` on its own, the line in your personal instructions and the judge without `--judge`, the skill installed with `--global`, and a limit on tokens that runs out in the middle.
