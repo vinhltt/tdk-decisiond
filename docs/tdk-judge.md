@@ -47,7 +47,7 @@ tdkd-broker unlock --profile sample-dev
 
 ## Choose how fast it asks
 
-A review sends its questions as one batch. Without a setting, that asks 2 questions at a time, which is right for most accounts. If you use a free model of OpenRouter, whose name ends in `:free`, tell `tdkd` about the limit of 20 requests per minute:
+A review sends its questions as one batch. Without a setting, that asks 2 questions at a time and waits out a rate limit by itself, which is right for most accounts. If reviews still come back with answers missing because of a rate limit, tell `tdkd` the limit of your provider, for example 20 requests per minute:
 
 ```sh
 tdkd-broker rate-limit set --provider openrouter --requests-per-minute 20
@@ -89,4 +89,6 @@ The review goes on without the judge and uses its own fallback. At the end, the 
 
 We ran red-team reviews with TDK 1.146.0, Claude Code and OpenRouter, with the line above written into the conversation and with `--judge`. The agent accepted `tdkd` as the judge in every run. The run with an unlocked broker showed the complete table. The runs with a locked broker went on with the fallback and asked for the unlock at the end. In one run, the limit on requests was reached in the middle: the review used its fallback, made up no answers, and asked for a higher limit at the end.
 
-Not tested: a batch, a profile with a list of models, a review with more than 6 findings, the other review steps of TDK, `/tdk-judge` on its own, the line in your personal instructions and the judge without `--judge`, the skill installed with `--global`, and a limit on tokens that runs out in the middle.
+We also sent a batch of 39 short questions to a free model of OpenRouter, without a review. All of them were answered, in 14 seconds with 2 questions at a time and in 5 seconds with 6. The provider limited no request in either run.
+
+Not tested: a review that uses a batch, a batch that meets the rate limit of a real provider, a profile with a list of models, a review with more than 6 findings, the other review steps of TDK, `/tdk-judge` on its own, the line in your personal instructions and the judge without `--judge`, the skill installed with `--global`, and a limit on tokens that runs out in the middle.

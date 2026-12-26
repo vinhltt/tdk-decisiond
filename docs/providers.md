@@ -168,7 +168,7 @@ Know these limits of the limits:
 - They hold for one batch. Two batches at the same time know nothing of each other, and neither do single commands such as `tdkd is`.
 - They only make a batch wait. What a day can cost is limited by the [daily budget](budget-and-audit.md#limit-requests-and-tokens).
 
-OpenRouter allows 20 requests per minute for its free models, whose names end in `:free`. Set `--requests-per-minute 20` when you use one.
+OpenRouter names a limit of 20 requests per minute for its free models, whose names end in `:free`. It does not always apply it: in our test, 39 questions to such a model were answered in 14 seconds. So start without a limit per minute, and set `--requests-per-minute 20` when the summary of your batches reports `rate_limited`.
 
 ## Read the probability
 
