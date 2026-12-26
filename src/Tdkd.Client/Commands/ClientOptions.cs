@@ -29,6 +29,12 @@ internal static class ClientOptions
         Description = "Ask only the first model in the list of the profile, and no other one when it gives no answer",
     };
 
+    public static Option<string> RequestFile(string content) => new("--request-file")
+    {
+        Description = $"File with {content}; standard input is read when this is omitted",
+        HelpName = "path",
+    };
+
     public static Option<string> Question() => new("--question")
     {
         Description = "What to judge, as one question or statement",

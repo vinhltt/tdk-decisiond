@@ -50,6 +50,11 @@ internal static class BrokerCommandLine
             {
                 BudgetSetCommand.Create(environment),
             },
+            new Command("rate-limit", "Manage how fast tdkd decide-batch may ask")
+            {
+                RateLimitSetCommand.Create(environment),
+                RateLimitRemoveCommand.Create(environment),
+            },
             new Command("profile", "Manage profiles")
             {
                 ProfileAddCommand.Create(environment),

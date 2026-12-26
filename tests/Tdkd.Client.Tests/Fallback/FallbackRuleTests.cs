@@ -36,6 +36,8 @@ public class FallbackRuleTests
         [FailureKind.UnusableAnswer] = (NextStep.AskNext, "unusable_answer"),
         [FailureKind.UpstreamStatus] = (NextStep.AskNext, "upstream_failed"), // Without a known status.
         [FailureKind.OutOfTime] = (NextStep.AskNext, "timeout"),
+        [FailureKind.EndpointTimeout] = (NextStep.AskNext, "timeout"),
+        [FailureKind.EndpointUnreachable] = (NextStep.AskNext, "unreachable"),
         [FailureKind.StateTooLong] = (NextStep.Skip, "state_too_long"),
         [FailureKind.ProviderNotAvailable] = (NextStep.Skip, "provider_not_available"),
         [FailureKind.ModelNotAllowed] = (NextStep.Skip, "model_not_allowed"),

@@ -18,8 +18,8 @@ internal static class ProfileRemoveCommand
             """
             Shows what the profile holds and asks before it removes anything.
 
-            Its list of models in your config.json is removed as well. With --service it stays, because every user of the service
-            has their own.
+            Its list of models and its limits for batches in your config.json are removed as well. With --service they stay,
+            because every user of the service has their own.
 
             This only removes the keys from the vault. A key keeps working until you revoke it at its provider.
             """)
@@ -68,8 +68,9 @@ internal static class ProfileRemoveCommand
         if (config is null)
         {
             vault.Output.WriteLine(
-                $"A list of models of {name} in the settings of a user stays there. Each user removes their own, without administrator "
-                + $"rights:{Environment.NewLine}  tdkd-broker profile set-models {name} --none");
+                $"A list of models and batch limits of {name} in the settings of a user stay there. Each user removes their own, "
+                + $"without administrator rights:{Environment.NewLine}  tdkd-broker profile set-models {name} --none{Environment.NewLine}"
+                + $"  tdkd-broker rate-limit rm --profile {name} --provider <name>");
             return;
         }
 
@@ -90,6 +91,15 @@ internal static class ProfileRemoveCommand
             $"tdkd-broker profile set-models {name} --none"))
         {
             vault.Output.WriteLine($"Removed the list of models of {name} as well.");
+        }
+
+        // The same holds for the limits.
+        if (config.Profiles.ContainsKey(name) && vault.TryChangeSettings(
+            () => config.RemoveProfileSettings(name),
+            $"The batch limits of {name} are still in the settings",
+            $"tdkd-broker rate-limit rm --profile {name} --provider <name>"))
+        {
+            vault.Output.WriteLine($"Removed the batch limits of {name} as well.");
         }
 
         foreach (var project in config.Projects.Where(project => project.Profile == name))

@@ -24,7 +24,7 @@ internal enum DecisionKind
 internal sealed class DecisionKindConverter() : JsonStringEnumConverter<DecisionKind>(namingPolicy: null, allowIntegerValues: false);
 
 /// <summary>The request JSON of <c>tdkd decide</c>: one judgment, independent of any provider.</summary>
-internal sealed record DecisionRequest
+internal record DecisionRequest
 {
     public required DecisionKind Kind { get; init; }
 

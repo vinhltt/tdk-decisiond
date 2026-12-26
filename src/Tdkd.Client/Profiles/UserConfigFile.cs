@@ -12,9 +12,12 @@ internal static class UserConfigFile
     public static UserConfig Load(string path)
     {
         UserConfig? config;
+        string? repeated;
         try
         {
-            config = JsonSerializer.Deserialize(File.ReadAllText(path), ContractsJsonContext.Default.UserConfig);
+            var text = File.ReadAllText(path);
+            config = JsonSerializer.Deserialize(text, ContractsJsonContext.Default.UserConfig);
+            repeated = config is null ? null : FindRepeatedLimit(text);
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -27,6 +30,11 @@ internal static class UserConfigFile
         catch (JsonException exception)
         {
             throw Invalid(path, $"is invalid: {SafeText.OneLine(exception.Message)}", exception);
+        }
+        catch (InvalidOperationException exception)
+        {
+            // A name or text with half a surrogate pair is valid JSON, and this is noticed only when it is read.
+            throw Invalid(path, "is invalid: it holds a text that is not valid Unicode", exception);
         }
 
         if (config is null || config.SchemaVersion != UserConfig.CurrentSchemaVersion)
@@ -45,9 +53,128 @@ internal static class UserConfigFile
             throw Invalid(path, "has an empty entry in \"local_endpoints\"");
         }
 
-        return ProblemIn(config.ModelOrder) is { } problem
-            ? throw Invalid(path, $"has a mistake in \"model_order\": {problem}")
+        if (ProblemIn(config.ModelOrder) is { } problem)
+        {
+            throw Invalid(path, $"has a mistake in \"model_order\": {problem}");
+        }
+
+        if (repeated is not null)
+        {
+            throw Invalid(
+                path,
+                $"has a mistake in \"{SafeText.OneLine(repeated)}\": the name appears twice, so nobody can tell which one counts");
+        }
+
+        return (ProblemIn("rate_limits", config.RateLimits) ?? ProblemIn("providers", config.Providers) ?? ProblemIn(config.Profiles))
+            is var (place, mistake)
+            ? throw Invalid(path, $"has a mistake in \"{place}\": {mistake}")
             : config;
+    }
+
+    /// <summary>Finds a name that appears twice in the parts with limits. The serializer silently takes the last one.</summary>
+    /// <returns>The names that lead to it, or null.</returns>
+    private static string? FindRepeatedLimit(string text)
+    {
+        using var document = JsonDocument.Parse(text);
+        foreach (var part in (string[])["rate_limits", "providers", "profiles"])
+        {
+            var found = document.RootElement.EnumerateObject().Where(field => field.NameEquals(part)).ToList();
+            if (found.Count > 1)
+            {
+                return part;
+            }
+
+            if (found is [var only] && FindRepeatedName(only.Value, part) is { } place)
+            {
+                return place;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? FindRepeatedName(JsonElement value, string place)
+    {
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var field in value.EnumerateObject())
+        {
+            var inner = $"{place}.{field.Name}";
+            if (!names.Add(field.Name))
+            {
+                return inner;
+            }
+
+            if (FindRepeatedName(field.Value, inner) is { } repeated)
+            {
+                return repeated;
+            }
+        }
+
+        return null;
+    }
+
+    private static (string Place, string Problem)? ProblemIn(string place, RateLimits limits) => limits switch
+    {
+        { MaxParallel: < 1 or > RateLimits.LargestMaxParallel } =>
+            (place, $"max_parallel is {limits.MaxParallel}, but it needs 1 to {RateLimits.LargestMaxParallel}"),
+        { RequestsPerMinute: < 0 or > RateLimits.LargestRequestsPerMinute } => (
+            place,
+            $"requests_per_minute is {limits.RequestsPerMinute}, but it needs 0 to {RateLimits.LargestRequestsPerMinute}, where 0 "
+            + "stands for no limit"),
+        _ => null,
+    };
+
+    private static (string Place, string Problem)? ProblemIn(string place, IReadOnlyDictionary<string, ProviderSettings> providers)
+    {
+        foreach (var (name, settings) in providers)
+        {
+            if (!EntryName.IsValid(name))
+            {
+                return (place, $"\"{SafeText.OneLine(name)}\" is not the name of a provider or endpoint; a name has {EntryName.Rule}");
+            }
+
+            // The serializer accepts null here.
+            if (settings is null)
+            {
+                return (place, $"the entry {name} is empty");
+            }
+
+            if (ProblemIn($"{place}.{name}.rate_limits", settings.RateLimits) is { } problem)
+            {
+                return problem;
+            }
+        }
+
+        return null;
+    }
+
+    private static (string Place, string Problem)? ProblemIn(IReadOnlyDictionary<string, ProfileSettings> profiles)
+    {
+        const string Place = "profiles";
+        foreach (var (name, settings) in profiles)
+        {
+            if (!EntryName.IsValid(name))
+            {
+                return (Place, $"\"{SafeText.OneLine(name)}\" is not a profile name; a name has {EntryName.Rule}");
+            }
+
+            if (settings is null)
+            {
+                return (Place, $"the entry {name} is empty");
+            }
+
+            if (ProblemIn($"{Place}.{name}.providers", settings.Providers) is { } problem)
+            {
+                return problem;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

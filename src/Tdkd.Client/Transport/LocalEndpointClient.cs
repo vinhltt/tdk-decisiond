@@ -67,11 +67,11 @@ internal sealed class LocalEndpointClient : IDisposable
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            throw Failed("does not answer in time", exception);
+            throw Failed("does not answer in time", FailureKind.EndpointTimeout, exception);
         }
         catch (HttpRequestException exception)
         {
-            throw Failed("cannot be reached or broke off the connection", exception);
+            throw Failed("cannot be reached or broke off the connection", FailureKind.EndpointUnreachable, exception);
         }
     }
 
@@ -107,8 +107,11 @@ internal sealed class LocalEndpointClient : IDisposable
         }
     }
 
-    private ClientException Failed(string problem, Exception cause) => new(
+    private ClientException Failed(string problem, FailureKind kind, Exception cause) => new(
         ExitCodes.UpstreamFailed,
         $"the local endpoint {_http.BaseAddress!.GetLeftPart(UriPartial.Authority)} {problem}. Ask the user whether it is running",
-        cause);
+        cause)
+    {
+        Kind = kind,
+    };
 }

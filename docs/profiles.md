@@ -88,7 +88,7 @@ The list applies at once, without an unlock. The [broker service](provision-l2.m
 
 The command does not open the vault, so it cannot tell whether the profile has these providers and allows these models. `tdkd status` shows the list of the selected profile and, while the profile is unlocked, which entries are skipped and why. `tdkd models` shows the same as JSON.
 
-Removing the profile with `profile rm` removes its list too. After `key rm` or `endpoint rm`, the list stays as it is. The command tells you when an entry still names what you removed; `tdkd` skips that entry. With `--service`, none of them touches a list, because every user of the service has their own.
+Removing the profile with `profile rm` removes its list too, and its [limits for batches](providers.md#limit-how-fast-a-batch-asks). After `key rm` or `endpoint rm`, the list and the limits stay as they are. The command tells you when an entry still names what you removed; `tdkd` skips an entry of a list. With `--service`, none of them touches a list or a limit, because every user of the service has their own.
 
 ## Undo a binding
 
@@ -108,7 +108,7 @@ To use another profile for the folder, run `tdkd-broker profile bind` again with
 
 ## A profile is not a boundary
 
-The rules above are there for convenience. An agent in one project can name any other profile that is unlocked, and it can edit `config.json`, with the lists of models in it, and `.agents/.tdkd.json`. A profile that is not unlocked cannot be used by anybody. So unlock only the profiles you need now:
+The rules above are there for convenience. An agent in one project can name any other profile that is unlocked, and it can edit `config.json`, with the lists of models and the limits for batches in it, and `.agents/.tdkd.json`. A profile that is not unlocked cannot be used by anybody. So unlock only the profiles you need now:
 
 ```sh
 tdkd-broker unlock --profile sample-dev

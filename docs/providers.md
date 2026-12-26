@@ -89,6 +89,87 @@ tdkd decide --request-file request.json
 }
 ```
 
+## Send many questions as one batch
+
+`tdkd decide-batch` asks one model up to 500 questions. Each line of the input is a request as for `tdkd decide`, with an `id` that is unique in the batch:
+
+```sh
+tdkd decide-batch --request-file questions.jsonl
+```
+
+```json
+{"id":"q-1","kind":"noul","question":"The client retries on timeouts.","state":"The client waits 30 seconds and then sends the request again."}
+{"id":"q-2","kind":"noul","question":"The client gives up after one try.","state":"The client waits 30 seconds and then sends the request again."}
+```
+
+It prints one line for each question as soon as there is an answer, so the order can be another one:
+
+```json
+{"id":"q-2","answer":{"kind":"noul","schema_version":1,"answer":false,"p":0.04,"model":"typesafe/jev-1.16","provider":"openrouter","profile":"sample-dev"}}
+{"id":"q-1","error":{"exit_code":40,"reason":"upstream_failed","message":"openrouter answered with HTTP 500 and an empty body. The provider failed. Try again later"}}
+```
+
+- An `id` has 1 to 64 letters, digits, dots, underscores or dashes. The whole input has at most 10 MiB.
+- The input is checked first. If one line is wrong, the message names it, and nothing is sent.
+- **One model answers all questions**, so that you can compare the answers. Name the same `model` in every request or in none. With a [list of models](profiles.md#give-a-profile-a-list-of-models), only the first entry is asked, whatever happens.
+- An `error` means that there is no judgment. It is never a no. [Exit codes](exit-codes.md#with-a-batch) lists the reasons.
+- The command sends no question later than 480 seconds after it started, and ends within 540 seconds. Give it a time limit of ten minutes.
+- Each question is one request of your [daily budget](budget-and-audit.md#limit-requests-and-tokens), and so is each new try after a rate limit.
+
+## Limit how fast a batch asks
+
+Providers limit how many requests you may send in a minute. When a batch meets such a limit, all of its questions pause: for 5 seconds the first time, then for 15, 30 and 60, or for as long as the provider asks when that is longer. After the pause, one question goes first, and the others follow when it is answered. The batch gives up when the pause does not fit in its time, or after six pauses in a row without an answer.
+
+It is faster not to meet the limit at all. Without a setting, a batch asks 2 questions at a time, with no limit per minute. You can change both numbers:
+
+```sh
+tdkd-broker rate-limit set --max-parallel 2
+tdkd-broker rate-limit set --provider openrouter --requests-per-minute 20
+tdkd-broker rate-limit set --profile sample-dev --provider openrouter --max-parallel 4
+```
+
+- **`--max-parallel`** is how many questions wait for an answer at the same time, 1 to 64.
+- **`--requests-per-minute`** is how many requests start in any 60 seconds, up to 100000. `0` stands for no limit.
+
+There are three levels: every provider (without a name), one provider, and one provider in one profile. For each of the two numbers, the most exact level that has it counts. After the commands above, a batch with the profile `sample-dev` asks OpenRouter 4 questions at a time, because the profile says so, and starts 20 requests per minute, because the provider says so. `tdkd status` shows both numbers for each provider, and where they come from:
+
+```text
+batch limits: 4 at a time (profile), 20 requests per minute (provider)
+```
+
+`root` stands there for the level of every provider, and `default` for a number that you have not set.
+
+To remove the numbers of one level, name it in the same way:
+
+```sh
+tdkd-broker rate-limit rm --profile sample-dev --provider openrouter
+```
+
+The limits count from the next batch on, without an unlock. They are stored in your own `config.json` ([where it is on your system](setup-and-unlock.md#where-the-files-are)), which you can also edit:
+
+```json
+{
+  "schema_version": 1,
+  "rate_limits": { "max_parallel": 2 },
+  "providers": {
+    "openrouter": { "rate_limits": { "requests_per_minute": 20 } },
+    "sample-local": { "rate_limits": { "max_parallel": 8 } }
+  },
+  "profiles": {
+    "sample-dev": { "providers": { "openrouter": { "rate_limits": { "max_parallel": 4 } } } }
+  }
+}
+```
+
+The name of a provider can also be an [endpoint of your own](custom-endpoints.md), with or without a key. Write a name exactly as `tdkd status` shows it. A name that your vault does not have, such as `OpenRouter` with capital letters, does no harm, but its limits do not count. `tdkd` stops with exit code 22 when a number is out of range, when an entry is empty, when a name is not valid, or when it appears twice.
+
+Know these limits of the limits:
+
+- They hold for one batch. Two batches at the same time know nothing of each other, and neither do single commands such as `tdkd is`.
+- They only make a batch wait. What a day can cost is limited by the [daily budget](budget-and-audit.md#limit-requests-and-tokens).
+
+OpenRouter names a limit of 20 requests per minute for its free models, whose names end in `:free`. It does not always apply it: in our test, 39 questions to such a model were answered in 14 seconds. So start without a limit per minute, and set `--requests-per-minute 20` when the summary of your batches reports `rate_limited`.
+
 ## Read the probability
 
 `p` is the probability the model gives its answer. For `tdkd is`, it is always the probability that the statement is true, also when the answer is `false`.
@@ -146,9 +227,9 @@ Read the terms of your provider on how long requests are kept and whether they a
 ## When a call fails
 
 - The broker waits up to 60 seconds for an answer.
-- After a rate limit (HTTP 429 or 529), `tdkd` waits and tries up to three times more, unless the provider asks for a pause of more than 30 seconds. Each try counts towards the budget. When the provider says that your credit or your quota is used up, `tdkd` does not try again, because only you can change that.
+- After a rate limit (HTTP 429 or 529), `tdkd` waits and tries up to three times more, unless the provider asks for a pause of more than 30 seconds. Then it stops at once and tells you how long the provider wants you to wait. A [batch](#limit-how-fast-a-batch-asks) waits longer. Each try counts towards the budget. When the provider says that your credit or your quota is used up, `tdkd` does not try again, because only you can change that.
 - After HTTP 408 or 409, `tdkd` does not try again by itself. The provider may have worked on the request already and charge it.
-- `tdkd` sends no request later than 270 seconds after it started, whether it is another try or the next model of a list.
+- `tdkd` sends no request later than 270 seconds after it started, whether it is another try or the next model of a list. For a batch, it is 480 seconds.
 - An error is shown as the provider sent it, in one line and up to 2000 characters. Some providers quote a part of your key in it. That part then appears in your terminal, and in the transcript of an agent that ran the command. The broker [withholds an answer with the whole key](threat-model.md#what-the-broker-does-at-both-levels).
 - HTTP 403 can be about the key or only about the model. For example, your account at a gateway may not be allowed to use the models of one company, while other models work with the same key.
 - TypeSafe and Cloudflare document no error code for a refusal. If one of them rejects a request because of its content, `tdkd` cannot tell that from any other rejected request, and with a list it asks the next model.

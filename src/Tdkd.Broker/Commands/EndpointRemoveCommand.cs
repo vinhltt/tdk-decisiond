@@ -67,6 +67,6 @@ internal static class EndpointRemoveCommand
             vault.Output.WriteLine(aboutDefault);
         }
 
-        vault.TellAboutModelOrder(configPath, profile, binding);
+        vault.TellAboutSettings(configPath, profile, binding);
     }
 }

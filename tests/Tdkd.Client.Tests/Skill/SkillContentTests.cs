@@ -171,6 +171,15 @@ public partial class SkillContentTests
     }
 
     [Fact]
+    public void The_limits_for_batches_are_changed_only_by_the_user()
+    {
+        var errors = Read("references/errors.md");
+
+        Assert.Contains("tdkd-broker rate-limit set", Section(errors, "More commands for the user"));
+        Assert.Contains("the limits for batches", Section(Read("SKILL.md"), "Never"));
+    }
+
+    [Fact]
     public void Commands_of_the_broker_are_never_in_a_runnable_example()
     {
         foreach (var file in Directory.EnumerateFiles(Folder, "*.md", SearchOption.AllDirectories))

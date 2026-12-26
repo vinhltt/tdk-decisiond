@@ -15,6 +15,7 @@ Both programs tell you with the exit code what kind of problem there was, and pr
 | 41 | UpstreamAuthRejected | tdkd | The upstream rejected the credentials or the account, so the user has to act (401, 402, 403, or 429 for a used-up credit or quota) | Read what the provider answered. Check the key, the credit, the limits and the rights of your account at the provider. A 403 can also be [about the model alone](providers.md#when-a-call-fails). |
 | 42 | UpstreamRequestRejected | tdkd | The upstream rejected the request itself (a 4xx that is not listed above); the same request fails again | Read the reason in the message and change the request. If the reason is the model, choose another one. |
 | 43 | ModelRefused | tdkd | The model or a content filter refused to answer, so there is no judgment | Do not read this as a no. Do not reword the question to get past the refusal; decide without the model. |
+| 44 | BatchIncomplete | tdkd | Only some of the questions of a batch were answered | Use the answers you have. The line of each other question says [why it has none](#with-a-batch). |
 | 50 | ProtocolMismatch | tdkd | The client and the broker speak different protocol versions | Run `tdkd-broker update`, then unlock again. For the broker service, run the command in the message; the service starts again by itself. |
 | 60 | NoTerminal | tdkd-broker | No controlling terminal | Run the command yourself in a terminal window. |
 | 61 | SignatureInvalid | tdkd-broker | A signature or checksum is invalid | Do not install that file. Try again later, and report it if it stays that way. |
@@ -24,7 +25,7 @@ Both programs tell you with the exit code what kind of problem there was, and pr
 | 65 | UnsafeEnvironment | tdkd-broker | The environment is unsafe, so the broker refuses to run | Read the message. Usually `--key-env` names a variable that no key may come from. |
 | 70 | InternalError | both | Internal error | Read the message. If it does not help, [open an issue](https://github.com/vinhltt/tdk-decisions/issues) without your question, your settings or any key in it. |
 | 130 | Interrupted | tdkd | Stopped by SIGINT, for example with Ctrl+C | Nothing is wrong. A request that was already sent may still count towards the budget and cost money, so think before you send it again. |
-| 143 | Terminated | tdkd | Stopped by SIGTERM, for example by a time limit | As for 130. Give the command more time if a time limit ended it: `tdkd` can wait for several minutes. |
+| 143 | Terminated | tdkd | Stopped by SIGTERM, for example by a time limit | As for 130. Give the command more time if a time limit ended it: `tdkd` can wait for several minutes, and a batch takes up to nine. Lines that a batch printed already are complete answers. |
 
 ## With a list of models
 
@@ -33,6 +34,35 @@ When a profile has a [list of models](profiles.md#give-a-profile-a-list-of-model
 - **A later model answered:** the code is 0. The lines on standard error are about the models before it.
 - **No model gave an answer:** the code is that of the first entry. The last line says that no model in the list gave an answer, and the lines above it give the reason for each model. Read all of them before you act, because the code tells only the first.
 - **One model stopped the list:** the code and the last message are about that model. This is always so for code 43, and for code 40 when the certificate was not valid or the answer was withheld.
+
+## With a batch
+
+[`tdkd decide-batch`](providers.md#send-many-questions-as-one-batch) prints a line for every question, and the exit code sums them up:
+
+- **Every question was answered:** the code is 0.
+- **Some were answered:** the code is 44.
+- **None was answered:** the code is that of the first question, in the order of the input, that failed by itself. A question that was not sent because of another one does not count.
+- **The input is wrong:** the code is 2, the message names the line, and nothing was sent.
+
+Each line without an answer has the `exit_code` that `tdkd decide` would have ended with, a `reason` and a `message`. These are the reasons:
+
+| `reason` | What happened | Does the batch go on? |
+|---|---|---|
+| `upstream_failed`, `timeout`, `unreachable` | HTTP 408, 409 or 5xx, no answer in time, or no connection. The question may still cost money, so it is not sent again | Yes |
+| `request_rejected` | HTTP 400, 404, 422 or another 4xx | Yes |
+| `unusable_answer` | The answer is too large, cannot be read or contradicts itself | Yes |
+| `refused` | The model or a content filter refused to answer. This is not a no | Yes |
+| `rate_limited` | The provider limits the rate, and waiting did not help or would take too long | No |
+| `out_of_time` | The time was up: the question could not be sent, or sent again, within 480 seconds after the start, or had no answer after 540. If it was sent, it may still cost money, and the message says so | No |
+| `unauthorized`, `account_limit`, `forbidden` | HTTP 401, 402 or 403, or a code for a used-up credit or quota | No |
+| `budget` | Your [daily budget](budget-and-audit.md#limit-requests-and-tokens) for the provider is used up | No |
+| `provider_not_available`, `model_not_allowed` | The profile does not have the provider or does not allow the model | No |
+| `broker_locked`, `profile_not_unlocked`, `profile_not_found`, `profile_invalid` | You have to unlock, or to correct a setting | No |
+| `upstream_tls_failed`, `upstream_response_withheld` | The certificate of the server is not valid, or the broker withheld the answer. Look at it before you ask again | No |
+| `broker_unusable`, `protocol_mismatch`, `invalid_request`, `request_too_large`, `internal_error` | Something is wrong with the broker or between the two programs | No |
+| `not_sent` | The batch stopped at another question | |
+
+When the batch does not go on, questions that are already running still get their answers. The last line on standard error says how many questions were answered and counts the reasons of the others.
 
 ## For agents
 

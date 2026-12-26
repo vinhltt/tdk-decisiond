@@ -73,7 +73,7 @@ internal static class KeyRemoveCommand
 
         if (binding.Endpoint is null)
         {
-            vault.TellAboutModelOrder(configPath, profile, binding);
+            vault.TellAboutSettings(configPath, profile, binding);
         }
     }
 }

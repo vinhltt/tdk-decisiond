@@ -519,6 +519,57 @@ public sealed class ForwardingTests
         Assert.InRange(int.Parse(answer.Headers["Retry-After"], CultureInfo.InvariantCulture), 3500, 3600);
     }
 
+    /// <summary>OpenRouter limits its free models by the minute and names the end of that minute only here.</summary>
+    [Fact]
+    public async Task The_end_of_a_rate_limit_is_passed_on_as_seconds_when_the_upstream_names_no_pause()
+    {
+        var answer = await AskLimitedAsync(429, DateTimeOffset.UtcNow.AddMinutes(10));
+
+        Assert.InRange(int.Parse(answer.Headers["Retry-After"], CultureInfo.InvariantCulture), 550, 600);
+        Assert.DoesNotContain("X-RateLimit-Reset", answer.Headers.Keys, StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("30", "30")]
+    [InlineData("0", "600")]
+    [InlineData("sample", "600")]
+    public async Task A_pause_that_the_upstream_names_counts_before_the_end_of_its_rate_limit(string retryAfter, string expected)
+    {
+        var answer = await AskLimitedAsync(429, DateTimeOffset.UtcNow.AddMinutes(10), retryAfter);
+
+        Assert.InRange(
+            int.Parse(expected, CultureInfo.InvariantCulture) - int.Parse(answer.Headers["Retry-After"], CultureInfo.InvariantCulture),
+            0,
+            50);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("sample")]
+    [InlineData("-1")]
+    [InlineData("1e13")]
+    [InlineData("1767000000")] // A time in seconds, which is long past when it is read as milliseconds.
+    [InlineData("1000")]
+    [InlineData("253402300800000")] // After the last day that a date can have.
+    [InlineData("99999999999999999999")]
+    public async Task An_end_of_a_rate_limit_that_is_no_time_to_come_is_ignored(string reset)
+    {
+        var answer = await AskLimitedAsync(429, reset);
+
+        Assert.Equal(429, answer.Status);
+        Assert.DoesNotContain("Retry-After", answer.Headers.Keys, StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(200)]
+    [InlineData(503)]
+    public async Task The_end_of_a_rate_limit_counts_only_when_the_request_was_limited(int status)
+    {
+        var answer = await AskLimitedAsync(status, DateTimeOffset.UtcNow.AddMinutes(10));
+
+        Assert.DoesNotContain("Retry-After", answer.Headers.Keys, StringComparer.OrdinalIgnoreCase);
+    }
+
     [Theory]
     [InlineData(BrokerProtocol.ProfileHeader)]
     [InlineData(BrokerProtocol.BindingHeader)]
@@ -577,6 +628,25 @@ public sealed class ForwardingTests
         });
         await Task.Yield();
         return $"http://127.0.0.1:{port}";
+    }
+
+    private static Task<BrokerAnswer> AskLimitedAsync(int status, DateTimeOffset reset, string? retryAfter = null) =>
+        AskLimitedAsync(status, reset.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture), retryAfter);
+
+    /// <param name="reset">What the upstream sends as the end of its rate limit.</param>
+    private static async Task<BrokerAnswer> AskLimitedAsync(int status, string reset, string? retryAfter = null)
+    {
+        await using var upstream = await FakeUpstream.StartAsync();
+        var headers = new Dictionary<string, string> { ["X-RateLimit-Reset"] = reset };
+        if (retryAfter is not null)
+        {
+            headers["Retry-After"] = retryAfter;
+        }
+
+        upstream.Respond = _ => new FakeResponse(status, "{}") { Headers = headers };
+        await using var world = new BrokerWorld();
+        var broker = await world.UnlockAsync(world.Vault(world.ProfileFor(upstream.Origin)));
+        return await broker.ForwardAsync();
     }
 
     private static byte[] Encode(string text, string form)

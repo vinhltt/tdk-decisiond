@@ -20,6 +20,7 @@ internal static class ClientCommandLine
             StatusCommand.Create(context),
             ModelsCommand.Create(context),
             DecideCommand.Create(context),
+            DecideBatchCommand.Create(context),
             IsCommand.Create(context),
             ChooseCommand.Create(context),
             ScoreCommand.Create(context),

@@ -155,6 +155,7 @@ A key in the vault (`local-vault`) has none of the limits in this section. [Key 
 
 - It can select another profile. Every unlocked profile can be reached by name anyway, so a profile is not a boundary between projects. Unlock only what you need.
 - It can change the [list of models](profiles.md#give-a-profile-a-list-of-models) of a profile, and the change stays. Your content can then go to any provider whose key is in an unlocked profile. An agent can do the same for one question with `--provider`. The allowed models and the budgets still hold, because the broker checks them.
+- It can change the [limits for batches](providers.md#limit-how-fast-a-batch-asks), so that a batch asks faster. The provider then refuses more requests, and each of them counts towards the budget. These limits protect nothing: what stops an agent that asks too much is the budget, which the broker checks.
 - It can add or change a [local endpoint](custom-endpoints.md#a-model-on-this-machine-without-a-key). `tdkd` looks there first when `--provider` names one, so a false entry can receive a question and invent the answer. It never gets a key, and it cannot take the name of a built-in provider.
 
 ### Installing
@@ -168,7 +169,7 @@ It is not rotated and grows until you move it away. At L1 it belongs to you, so 
 
 ### A key in the wrong place
 
-A key is protected only when you type it at the prompt that asks for it. `tdkd-broker profile set-models` cannot know that a word is a key and not a name, so a key given there as a provider or a model can end up in `config.json` as plain text. A key that is used as a model id is also sent to the provider and written into the [audit log](budget-and-audit.md#the-audit-log). Replace such a key at its provider, and delete it from these files.
+A key is protected only when you type it at the prompt that asks for it. `tdkd-broker profile set-models` and `tdkd-broker rate-limit set` cannot know that a word is a key and not a name, so a key given there as a profile, a provider or a model can end up in `config.json` as plain text. A key that is used as a model id is also sent to the provider and written into the [audit log](budget-and-audit.md#the-audit-log). Replace such a key at its provider, and delete it from these files.
 
 ## How these statements are checked
 

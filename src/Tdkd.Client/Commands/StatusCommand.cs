@@ -50,7 +50,7 @@ internal static class StatusCommand
         try
         {
             session = new ClientSession(context, profileOption);
-            WriteProfiles(output, context.User.Os, session.Selected, broker);
+            WriteProfiles(output, context.User.Os, session, broker);
             WriteModelOrder(output, context.User.Os, session, broker);
         }
         catch (ClientException exception)
@@ -64,7 +64,7 @@ internal static class StatusCommand
             output.WriteLine($"built-in providers: {string.Join(", ", ProviderNames.All)}");
             foreach (var endpoint in session?.LocalEndpoints ?? [])
             {
-                WriteLocalEndpoint(output, endpoint);
+                WriteLocalEndpoint(output, endpoint, session!);
             }
         }
 
@@ -116,9 +116,9 @@ internal static class StatusCommand
         }
     }
 
-    private static void WriteProfiles(TextWriter output, OsFamily os, SelectedProfile? selected, ConnectedBroker? broker)
+    private static void WriteProfiles(TextWriter output, OsFamily os, ClientSession session, ConnectedBroker? broker)
     {
-        if (selected is null)
+        if (session.Selected is not { } selected)
         {
             output.WriteLine(
                 "selected profile: none; pass --profile, or ask the user to run 'tdkd-broker profile bind' for this directory");
@@ -143,6 +143,7 @@ internal static class StatusCommand
             foreach (var binding in profile.Bindings)
             {
                 output.WriteLine($"    {Describe(binding, isDefault: binding.Name == profile.DefaultBinding)}");
+                output.WriteLine($"      batch limits: {session.LimitsFor(binding.Name, profile.Name)}");
             }
         }
     }
@@ -190,10 +191,15 @@ internal static class StatusCommand
     private static string Usage(long used, long? limit, string unit) => string.Create(
         CultureInfo.InvariantCulture, $"{used}{(limit is null ? "" : $" of {limit}")} {unit}");
 
-    private static void WriteLocalEndpoint(TextWriter output, LocalEndpoint endpoint)
+    private static void WriteLocalEndpoint(TextWriter output, LocalEndpoint endpoint, ClientSession session)
     {
-        var note = ProviderNames.IsBuiltIn(endpoint.Name) ? "; ignored, because the name belongs to a provider" : "";
+        var isIgnored = ProviderNames.IsBuiltIn(endpoint.Name);
+        var note = isIgnored ? "; ignored, because the name belongs to a provider" : "";
         output.WriteLine($"local endpoint: {SafeText.OneLine(endpoint.Name)}, {WireFormats.NameOf(endpoint.Format)}, "
             + $"{SafeText.OneLine(endpoint.Origin)}, no key{note}");
+        if (!isIgnored)
+        {
+            output.WriteLine($"  batch limits: {session.LimitsFor(endpoint.Name, session.Selected?.Name)}");
+        }
     }
 }

@@ -125,6 +125,7 @@ internal sealed class ClientHarness : IDisposable
         Clock = Clock,
         Delay = async (pause, _) =>
         {
+            ArgumentOutOfRangeException.ThrowIfLessThan(pause, TimeSpan.Zero); // Like the delay of the program.
             Pauses.Add(pause);
             Clock.Advance(pause);
             await OnPause();

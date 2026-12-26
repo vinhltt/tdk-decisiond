@@ -43,6 +43,8 @@ public sealed class VaultProtectionTests : IDisposable
         "profile bind . sample-dev",
         "profile set-default sample-dev",
         "profile set-models sample-dev openrouter",
+        "rate-limit set --max-parallel 2",
+        "rate-limit rm",
     ];
 
     public static TheoryData<string> CommandsOfTheService { get; } =

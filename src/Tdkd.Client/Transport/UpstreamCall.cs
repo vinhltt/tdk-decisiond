@@ -47,11 +47,7 @@ internal static class UpstreamCall
             }
 
             var failure = UpstreamFailure.Of(upstream, response, readError);
-            var mayPass = failure is
-            {
-                Kind: FailureKind.UpstreamStatus,
-                Status: UpstreamStatus.TooManyRequests or UpstreamStatus.Overloaded,
-            };
+            var mayPass = IsBusy(failure);
             var asked = response.RetryAfter ?? TimeSpan.Zero;
             if (!mayPass || attempt == Backoff.Length || asked > LongestPause)
             {
@@ -73,4 +69,14 @@ internal static class UpstreamCall
             }
         }
     }
+
+    /// <summary>
+    /// Whether the upstream only asks for some patience. An account without credit or quota can have the same status, but waiting
+    /// does not help it.
+    /// </summary>
+    public static bool IsBusy(ClientException failure) => failure is
+    {
+        Kind: FailureKind.UpstreamStatus,
+        Status: UpstreamStatus.TooManyRequests or UpstreamStatus.Overloaded,
+    };
 }
