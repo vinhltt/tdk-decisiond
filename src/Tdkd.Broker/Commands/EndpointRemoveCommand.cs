@@ -32,12 +32,16 @@ internal static class EndpointRemoveCommand
             profile,
             new ServiceOption(),
         };
-        command.SetAction((parsed, _) => OpenVault.RunAsync(
-            parsed, environment(), vault => Remove(vault, parsed.GetRequiredValue(profile), parsed.GetRequiredValue(name))));
+        command.SetAction((parsed, _) =>
+        {
+            var surroundings = environment();
+            return OpenVault.RunAsync(parsed, surroundings, vault => Remove(
+                vault, surroundings.Paths.ConfigFile, parsed.GetRequiredValue(profile), parsed.GetRequiredValue(name)));
+        });
         return command;
     }
 
-    private static void Remove(OpenVault vault, string profileName, string name)
+    private static void Remove(OpenVault vault, string configPath, string profileName, string name)
     {
         var profile = vault.RequireProfile(profileName);
         var binding = OpenVault.RequireBinding(profile, name);
@@ -62,5 +66,7 @@ internal static class EndpointRemoveCommand
         {
             vault.Output.WriteLine(aboutDefault);
         }
+
+        vault.TellAboutModelOrder(configPath, profile, binding);
     }
 }

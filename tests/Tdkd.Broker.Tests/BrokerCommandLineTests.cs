@@ -18,6 +18,7 @@ public class BrokerCommandLineTests
             "model allow", "model rm", "model list",
             "budget set",
             "profile add", "profile rm", "profile list", "profile bind", "profile set-default", "profile set-provider",
+            "profile set-models",
             "vault change-passphrase", "vault accept-rollback",
         ];
 

@@ -65,8 +65,9 @@ internal static class ProfileAddCommand
 
         if (config is { DefaultProfile: null })
         {
-            if (vault.TrySetDefaultProfile(
-                config, name, $"{name} is not the default profile yet", $"tdkd-broker profile set-default {name}"))
+            if (vault.TryChangeSettings(
+                () => config.SetDefaultProfile(name),
+                $"{name} is not the default profile yet", $"tdkd-broker profile set-default {name}"))
             {
                 vault.Output.WriteLine(
                     $"{name} is now the default profile, because it is the first one. To change that:{Environment.NewLine}"

@@ -18,6 +18,8 @@ internal static class ProfileRemoveCommand
             """
             Shows what the profile holds and asks before it removes anything.
 
+            Its list of models in config.json is removed as well.
+
             This only removes the keys from the vault. A key keeps working until you revoke it at its provider.
             """)
         {
@@ -64,12 +66,23 @@ internal static class ProfileRemoveCommand
             return;
         }
 
-        if (config.DefaultProfile == name && vault.TrySetDefaultProfile(
-            config, null, $"{name} is still named as the default profile", "tdkd-broker profile set-default <name>"))
+        if (config.DefaultProfile == name && vault.TryChangeSettings(
+            () => config.SetDefaultProfile(null),
+            $"{name} is still named as the default profile",
+            "tdkd-broker profile set-default <name>"))
         {
             vault.Output.WriteLine(
                 $"{name} was the default profile, and there is none now. To choose one:{Environment.NewLine}"
                 + "  tdkd-broker profile set-default <name>");
+        }
+
+        // A list that stays would count again for a new profile of the same name.
+        if (config.ModelOrders.Any(order => order.Profile == name) && vault.TryChangeSettings(
+            () => config.RemoveModelOrder(name),
+            $"The list of models of {name} is still in the settings",
+            $"tdkd-broker profile set-models {name} --none"))
+        {
+            vault.Output.WriteLine($"Removed the list of models of {name} as well.");
         }
 
         foreach (var project in config.Projects.Where(project => project.Profile == name))
