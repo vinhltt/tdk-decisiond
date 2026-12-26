@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Mime;
 using System.Security.Authentication;
@@ -63,6 +65,8 @@ internal sealed class Forwarder(
     // Only for the audit log: in both cases there is no answer that could carry an error code.
     private const string ClientGoneError = "client_gone";
     private const string KeysWipedError = "keys_wiped";
+
+    private const string LimitResetHeader = "X-RateLimit-Reset";
 
     private readonly string _userAgent = $"tdkd-broker/{version}";
     private volatile bool _auditFailed;
@@ -298,6 +302,10 @@ internal sealed class Forwarder(
 
     private static bool IsIdentity(string coding) => coding.Equals("identity", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// How long the upstream asks to wait, in whole seconds. OpenRouter limits its free models by the minute and says only in another
+    /// header when that minute is over, as the milliseconds since the Unix epoch.
+    /// </summary>
     private long? SecondsToWait(HttpResponseMessage response)
     {
         var pause = response.Headers.RetryAfter switch
@@ -306,8 +314,22 @@ internal sealed class Forwarder(
             { Date: { } date } => date - clock.GetUtcNow(),
             _ => TimeSpan.Zero,
         };
+        if (pause <= TimeSpan.Zero && response.StatusCode == HttpStatusCode.TooManyRequests && ReadLimitReset(response) is { } reset)
+        {
+            pause = reset - clock.GetUtcNow();
+        }
+
         return pause > TimeSpan.Zero ? (long)Math.Ceiling(pause.TotalSeconds) : null;
     }
+
+    /// <summary>Null when the header is missing or holds no such time.</summary>
+    private static DateTimeOffset? ReadLimitReset(HttpResponseMessage response) =>
+        response.Headers.TryGetValues(LimitResetHeader, out var values)
+        && values.ToArray() is [var text]
+        && long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var milliseconds)
+        && milliseconds <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
+            ? DateTimeOffset.FromUnixTimeMilliseconds(milliseconds)
+            : null;
 
     /// <summary>
     /// A route that names its model in the path uses that one. Otherwise the body has to name exactly one model; null when it
