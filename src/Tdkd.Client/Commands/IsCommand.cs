@@ -12,6 +12,7 @@ internal static class IsCommand
         var model = ClientOptions.Model();
         var provider = ClientOptions.Provider();
         var profile = ClientOptions.Profile();
+        var noFallback = ClientOptions.NoFallback();
 
         var command = new Command("is", "Ask how likely a statement is true")
         {
@@ -20,18 +21,18 @@ internal static class IsCommand
             model,
             provider,
             profile,
+            noFallback,
         };
         command.SetAction((parsed, cancellationToken) => AnswerOutput.AskAndPrintAsync(
             context,
             parsed,
-            ClientOptions.RequestFrom(
+            () => ClientOptions.RequestFrom(
                 DecisionKind.Noul,
                 parsed.GetRequiredValue(question),
                 null,
                 parsed.GetValue(stateFile),
                 parsed.GetValue(model)),
-            parsed.GetValue(provider),
-            parsed.GetValue(profile),
+            new DecisionTarget(parsed.GetValue(provider), parsed.GetValue(profile), parsed.GetValue(noFallback)),
             cancellationToken));
         return command;
     }

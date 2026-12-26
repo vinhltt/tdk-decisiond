@@ -38,6 +38,12 @@ internal abstract record DecisionAnswer
 
     /// <summary>Absent when the provider reports no usage.</summary>
     public TokenUsage? Usage { get; init; }
+
+    /// <summary>
+    /// The models of the profile's list that came before this one and gave no answer, in order. Absent when the first model
+    /// answered or no list was used.
+    /// </summary>
+    public IReadOnlyList<SkippedModel>? FallbackFrom { get; init; }
 }
 
 internal sealed record NoulAnswer : DecisionAnswer
@@ -59,6 +65,23 @@ internal sealed record ScoreAnswer : DecisionAnswer
     /// <summary>Expected level, counted from 0; it may fall between two levels.</summary>
     [JsonPropertyOrder(-2)]
     public required double Answer { get; init; }
+}
+
+internal sealed record SkippedModel
+{
+    public required string Provider { get; init; }
+
+    /// <summary>The model that was asked for. Absent when the entry names none and its provider is not available.</summary>
+    public string? Model { get; init; }
+
+    /// <summary>One of <see cref="Fallback.FallbackReason"/>.</summary>
+    public required string Reason { get; init; }
+
+    /// <summary>HTTP status; absent when the provider sent none.</summary>
+    public int? Status { get; init; }
+
+    /// <summary>The provider's own error code; absent when it sent none.</summary>
+    public string? ProviderCode { get; init; }
 }
 
 internal sealed record TokenUsage

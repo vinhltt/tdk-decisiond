@@ -54,6 +54,12 @@ internal sealed class ClientHarness : IDisposable
 
     public string? NewerVersion { get; set; }
 
+    /// <summary>Stands still, apart from the pauses, so that a test decides how long a command takes.</summary>
+    public ManualClock Clock { get; } = new();
+
+    /// <summary>Called when the client opens its standard input, which can take any time.</summary>
+    public Action OnStandardInput { get; set; } = () => { };
+
     /// <summary>The pauses the client asked for. They end at once.</summary>
     public List<TimeSpan> Pauses { get; } = [];
 
@@ -106,15 +112,21 @@ internal sealed class ClientHarness : IDisposable
     {
         User = User,
         CurrentDirectory = () => WorkingDirectory,
-        OpenStandardInput = () => new MemoryStream(Encoding.UTF8.GetBytes(input)),
+        OpenStandardInput = () =>
+        {
+            OnStandardInput();
+            return new MemoryStream(Encoding.UTF8.GetBytes(input));
+        },
         BrokerAddresses = Addresses,
         Transport = OperatingSystem.IsWindows() ? CreatePipeTransport(Trust) : new UnixSocketTransport(Trust),
         HasService = HasService,
         Host = new FixedHost(Host),
         Updates = new FixedUpdate(NewerVersion),
+        Clock = Clock,
         Delay = async (pause, _) =>
         {
             Pauses.Add(pause);
+            Clock.Advance(pause);
             await OnPause();
         },
     };

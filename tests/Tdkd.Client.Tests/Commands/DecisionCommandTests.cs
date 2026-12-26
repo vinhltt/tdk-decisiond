@@ -294,6 +294,25 @@ public sealed class DecisionCommandTests : IDisposable
         Assert.Empty(broker.Forwarded);
     }
 
+    [Fact]
+    public async Task Models_shows_the_list_of_the_profile_and_what_is_wrong_with_it()
+    {
+        await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
+        broker.Status = FakeBroker.StatusWith(FakeBroker.ProfileWith(
+            "sample-dev", FakeBroker.Binding(ProviderNames.OpenRouter) with { AllowedModels = ["sample-model-1", "sample-model-2"] }));
+        _client.WriteConfig("""{"model_order":[{"profile":"sample-dev","models":[{"provider":"openrouter","model":"sample-model-1"},{"provider":"openrouter"},{"provider":"typesafe"},{"provider":"typesafe","model":"sample-model-3"}]}]}""");
+
+        var all = _client.Run("models");
+        var one = _client.Run("models", "--provider", "openrouter");
+
+        Assert.Equal((ExitCodes.Success, ExitCodes.Success), (all.ExitCode, one.ExitCode));
+        Assert.EndsWith(
+            ""","model_order":[{"provider":"openrouter","model":"sample-model-1"},{"provider":"openrouter","model":"typesafe/jev-1.16","problem":"model_not_allowed"},{"provider":"typesafe","problem":"provider_not_available"},{"provider":"typesafe","model":"sample-model-3","problem":"provider_not_available"}]}""",
+            all.Output.TrimEnd());
+        Assert.DoesNotContain("model_order", one.Output);
+        Assert.Empty(broker.Forwarded);
+    }
+
     private static JsonNode BodyOf(RecordedRequest request) => JsonNode.Parse(request.Body)!;
 
     private static string CriteriaOf(RecordedRequest request) =>

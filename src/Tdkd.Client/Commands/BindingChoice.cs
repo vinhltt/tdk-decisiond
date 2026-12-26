@@ -24,15 +24,22 @@ internal static class BindingChoice
         var known = profile.Bindings.Count == 0
             ? $"It has none yet; {guidance.AddKey(profile.Name)}"
             : $"It has: {SafeText.OneLine(string.Join(", ", profile.Bindings.Select(binding => binding.Name)))}";
-        throw new ClientException(ExitCodes.NotAllowed, $"{problem}. {known}");
+        throw new ClientException(ExitCodes.NotAllowed, problem)
+        {
+            Kind = FailureKind.ProviderNotAvailable,
+            Advice = known,
+        };
     }
 
     /// <exception cref="ClientException">The broker knows a provider that this version of the client does not.</exception>
     public static BuiltInAdapter AdapterFor(BindingStatus binding) => binding.Kind == BindingKind.Endpoint
         ? ProviderCatalog.ForEndpoint(binding.Format)
         : ProviderCatalog.FindBuiltIn(binding.Name) ?? throw new ClientException(
-            ExitCodes.NotAllowed,
-            $"this version of tdkd does not support the provider {SafeText.OneLine(binding.Name)}. Ask the user to update it");
+            ExitCodes.NotAllowed, $"this version of tdkd does not support the provider {SafeText.OneLine(binding.Name)}")
+        {
+            Kind = FailureKind.ProviderNotAvailable,
+            Advice = "Ask the user to update it",
+        };
 
     /// <summary>
     /// Model for a request that names none. When the user allowed exactly one, every other model would be refused, so that one

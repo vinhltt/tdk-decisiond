@@ -27,6 +27,10 @@ internal sealed class ClientSession : IDisposable
 
     public IReadOnlyList<LocalEndpoint> LocalEndpoints => _config.LocalEndpoints;
 
+    /// <summary>The list of models of the selected profile; null when it has none.</summary>
+    public IReadOnlyList<ModelChoice>? ModelOrder =>
+        _config.ModelOrder.FirstOrDefault(order => order.Profile == Selected?.Name)?.Models;
+
     public void Dispose() => Broker.Dispose();
 
     /// <summary>Returns the selected profile as the broker reports it.</summary>

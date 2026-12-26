@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.Text.Json;
 using Tdkd.Client.Decisions;
+using Tdkd.Client.Fallback;
 using Tdkd.Client.Providers;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Configuration;
@@ -35,13 +36,15 @@ internal static class ModelsCommand
         using var session = new ClientSession(context, profile);
         var models = provider is not null && session.FindLocalEndpoint(provider) is var (endpoint, _)
             ? new ModelList { Profile = session.Selected?.Name, Providers = [Describe(endpoint)] }
-            : Describe(await session.RequireProfileAsync(cancellationToken), provider, session.Broker.Guidance);
+            : Describe(
+                await session.RequireProfileAsync(cancellationToken), provider, session.ModelOrder, session.Broker.Guidance);
         parsed.InvocationConfiguration.Output.WriteLine(
             JsonSerializer.Serialize(models, DecisionJsonContext.Default.ModelList));
         return ExitCodes.Success;
     }
 
-    private static ModelList Describe(UnlockedProfile profile, string? provider, BrokerGuidance guidance) => new()
+    private static ModelList Describe(
+        UnlockedProfile profile, string? provider, IReadOnlyList<ModelChoice>? order, BrokerGuidance guidance) => new()
     {
         Profile = profile.Name,
         Providers =
@@ -54,7 +57,14 @@ internal static class ModelsCommand
                     AllowedModels = binding.AllowedModels,
                 }),
         ],
+        ModelOrder = provider is null ? order?.Select(choice => Describe(choice, profile, guidance)).ToList() : null,
     };
+
+    private static ListedModel Describe(ModelChoice choice, UnlockedProfile profile, BrokerGuidance guidance)
+    {
+        var entry = ModelOrderEntry.Resolve(choice, profile, guidance);
+        return new ListedModel { Provider = entry.Provider, Model = entry.Model, Problem = entry.ProblemReason };
+    }
 
     private static ProviderModels Describe(LocalEndpoint endpoint) => new()
     {

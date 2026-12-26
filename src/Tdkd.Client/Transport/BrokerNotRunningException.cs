@@ -13,7 +13,12 @@ internal sealed class BrokerNotRunningException : ClientException
     }
 
     private BrokerNotRunningException(string state, string guidance)
-        : base(ExitCodes.BrokerLocked, $"the broker is {state}. {guidance}") => State = $"{state}. {guidance}";
+        : base(ExitCodes.BrokerLocked, $"the broker is {state}")
+    {
+        Kind = FailureKind.BrokerUnusable;
+        Advice = guidance;
+        State = $"{state}. {guidance}";
+    }
 
     /// <summary>The message without its subject, for a line that already names the broker.</summary>
     public string State { get; }

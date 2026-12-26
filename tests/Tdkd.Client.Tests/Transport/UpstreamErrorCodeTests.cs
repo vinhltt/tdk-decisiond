@@ -1,6 +1,5 @@
 using Tdkd.Contracts;
 using Tdkd.Contracts.Upstream;
-using Tdkd.TestSupport;
 using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.Client.Tests.Transport;
@@ -82,7 +81,7 @@ public sealed class UpstreamErrorCodeTests : IDisposable
         Assert.Equal(4, broker.Forwarded.Count);
     }
 
-    /// <summary>A text in the place of a code may hold anything, so it is neither read nor shown.</summary>
+    /// <summary>A text in the place of a code may hold anything, so it does not count as one. The body still shows it.</summary>
     [Theory]
     [InlineData("""{"error":{"code":"Sample text","message":"sample reason"}}""")]
     [InlineData("""{"error":{"code":"\ud800","message":"sample reason"}}""")]
@@ -90,46 +89,41 @@ public sealed class UpstreamErrorCodeTests : IDisposable
     [InlineData("""{"error":"sample reason"}""")]
     [InlineData("""["sample reason"]""")]
     [InlineData("sample reason")]
-    public async Task A_limit_without_a_code_is_tried_again_and_its_text_is_not_shown(string body)
+    public async Task A_limit_without_a_code_is_tried_again_and_shown_as_it_came(string body)
     {
         await using var broker = await StartAsync(ProviderNames.OpenAi, new FakeResponse(429, body));
 
         var result = Ask();
 
         Assert.Equal(ExitCodes.UpstreamFailed, result.ExitCode);
-        Assert.DoesNotContain("sample", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith($"tdkd: openai answered with HTTP 429: {body}. The provider still limits the rate", result.Error);
         Assert.Equal(4, broker.Forwarded.Count);
     }
 
     [Theory]
     [InlineData("permission_denied")]
     [InlineData("authentication")]
-    public async Task A_forbidden_request_that_no_filter_blocked_is_still_a_problem_of_the_key(string type)
+    public async Task A_forbidden_request_that_no_filter_blocked_can_be_a_problem_of_the_key_or_of_the_model(string type)
     {
-        var sentinel = SentinelKey.Create();
-        await using var broker = await StartAsync(ProviderNames.OpenRouter, new FakeResponse(
-            403, $$"""{"error":{"metadata":{"error_type":"{{type}}"},"code":403,"message":"{{sentinel.Value}}"} }"""));
+        var body = $$"""{"error":{"metadata":{"error_type":"{{type}}"},"code":403,"message":"sample reason"} }""";
+        await using var broker = await StartAsync(ProviderNames.OpenRouter, new FakeResponse(403, body));
 
         var result = Ask();
 
         Assert.Equal(ExitCodes.UpstreamAuthRejected, result.ExitCode);
-        Assert.False(sentinel.IsIn(result.Output + result.Error), "The key was repeated");
+        Assert.StartsWith(
+            $"tdkd: openrouter answered with HTTP 403 ({type}): {body}. The provider refuses this key or this model.", result.Error);
     }
 
     [Fact]
-    public async Task The_text_of_a_blocked_request_is_not_shown_because_the_body_of_this_status_may_quote_the_key()
+    public async Task A_blocked_request_is_shown_with_what_the_filter_says_about_it()
     {
-        var sentinel = SentinelKey.Create();
-        await using var broker = await StartAsync(ProviderNames.OpenRouter, new FakeResponse(
-            403, $$"""{"error":{"metadata":{"error_type":"refusal"},"message":"{{sentinel.Value}}"} }"""));
+        const string Body = """{"error":{"metadata":{"error_type":"refusal"},"message":"sample reason"}}""";
+        await using var broker = await StartAsync(ProviderNames.OpenRouter, new FakeResponse(403, Body));
 
-        var result = Ask();
-
-        Assert.Contains("refusal", result.Error);
-        Assert.False(sentinel.IsIn(result.Output + result.Error), "The key was repeated");
+        Assert.StartsWith($"tdkd: openrouter answered with HTTP 403 (refusal): {Body}; the model or a content filter", Ask().Error);
     }
 
-    /// <summary>The bodies of these statuses may quote a part of the key, and a key can look like a code.</summary>
     [Theory]
     [InlineData(ProviderNames.OpenAi, 401, """{"error":{"code":"sample_unknown","message":"sample"}}""")]
     [InlineData(ProviderNames.OpenAi, 402, """{"error":{"code":"sample_unknown","type":"insufficient_quota"}}""")]
@@ -138,15 +132,23 @@ public sealed class UpstreamErrorCodeTests : IDisposable
     [InlineData(ProviderNames.Cloudflare, 403, """{"errors":[{"code":12345678,"message":"sample"}]}""")]
     [InlineData(ProviderNames.OpenRouter, 403, """{"error":{"metadata":{"error_type":"sample_unknown","patterns":["sample"]}}}""")]
     [InlineData(ProviderNames.OpenRouter, 402, """{"error":{"metadata":{"error_type":"sample_unknown","limit_source":"sample_unknown"}}}""")]
-    public async Task A_code_that_is_not_known_is_not_shown_for_a_credential_error(string provider, int status, string body)
+    public async Task A_code_that_is_not_known_is_shown_for_a_credential_error_too(string provider, int status, string body)
     {
         await using var broker = await StartAsync(provider, new FakeResponse(status, body));
 
-        var error = Ask().Error;
+        var code = body.Contains("sample_unknown", StringComparison.Ordinal) ? "sample_unknown" : "12345678";
+        Assert.StartsWith($"tdkd: {provider} answered with HTTP {status} ({code}): {body}", Ask().Error);
+    }
 
-        Assert.NotEmpty(error);
-        Assert.DoesNotContain("sample_unknown", error);
-        Assert.DoesNotContain("12345678", error);
+    [Theory]
+    [InlineData("""{"error":{"code":403,"message":"sample"}}""")]
+    [InlineData("""{"errors":[{"code":403,"message":"sample"}]}""")]
+    [InlineData("""{"error":{"code":"Sample_Code","message":"sample"}}""")]
+    public async Task A_code_that_only_repeats_the_status_or_has_another_form_is_seen_in_the_body_alone(string body)
+    {
+        await using var broker = await StartAsync(ProviderNames.OpenAi, new FakeResponse(403, body));
+
+        Assert.StartsWith($"tdkd: openai answered with HTTP 403: {body}. ", Ask().Error);
     }
 
     [Fact]
@@ -158,8 +160,37 @@ public sealed class UpstreamErrorCodeTests : IDisposable
         var result = Ask();
 
         Assert.Equal(ExitCodes.UpstreamFailed, result.ExitCode);
-        Assert.Contains("provider_unavailable", result.Error);
+        Assert.Contains("openrouter answered with HTTP 200 (provider_unavailable): {\"id\":\"sample\",\"error\":", result.Error);
         Assert.Single(broker.Forwarded);
+    }
+
+    /// <summary>The documentation of these providers shows no such answer, but a body that holds an error is one.</summary>
+    [Theory]
+    [InlineData(ProviderNames.OpenAi, ExitCodes.UpstreamFailed, """{"error":{"code":"sample_code","message":"sample"}}""")]
+    [InlineData(ProviderNames.Cloudflare, ExitCodes.UpstreamFailed, """{"success":false,"errors":[{"code":3036,"message":"sample"}]}""")]
+    [InlineData(ProviderNames.OpenAi, ExitCodes.ModelRefused, """{"error":{"code":"misalignment_policy_violation","message":"sample"}}""")]
+    public async Task An_error_inside_a_successful_response_is_shown_as_it_came(string provider, int exitCode, string body)
+    {
+        await using var broker = await StartAsync(provider, new FakeResponse(200, body));
+
+        var result = Ask();
+
+        Assert.Equal((exitCode, ""), (result.ExitCode, result.Output));
+        Assert.Contains($"{provider} answered with HTTP 200 (", result.Error);
+        Assert.Contains($"): {body}", result.Error);
+    }
+
+    /// <summary>An agent could take the judgment from the message and use it, although it cannot be trusted.</summary>
+    [Fact]
+    public async Task A_judgment_that_contradicts_itself_is_not_shown()
+    {
+        await using var broker = await StartAsync(ProviderNames.TypeSafe, new FakeResponse(
+            200, """{"answers":{"answer":{"type":"noul","noul":7.25}}}"""));
+
+        var error = Ask().Error;
+
+        Assert.Contains("typesafe answered with HTTP 200 but gave no usable answer: the answer has a probability outside", error);
+        Assert.DoesNotContain("7.25", error);
     }
 
     private async Task<FakeBroker> StartAsync(string provider, FakeResponse response)

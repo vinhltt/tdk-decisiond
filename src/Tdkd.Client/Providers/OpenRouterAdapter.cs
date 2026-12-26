@@ -35,10 +35,9 @@ internal sealed class OpenRouterAdapter(string question = ProviderCatalog.Questi
         // A provider behind OpenRouter can still fail after the status was sent, so a successful status may bring an error.
         if (WireJson.Find(response, "error") is not null)
         {
-            var error = ReadError(response);
-            throw error.Kind == UpstreamErrorKind.Refusal
-                ? new ModelRefusedException($"the model or a content filter declined the request{error.Note}")
-                : new UpstreamAnswerException($"the provider failed after it had accepted the request{error.Note}");
+            throw ReadError(response) == UpstreamErrorKind.Refusal
+                ? new ModelRefusedException("the model or a content filter declined the request")
+                : new UpstreamAnswerException("the provider failed after it had accepted the request");
         }
 
         // "True when the provider read only a prefix of the state": the answer is about another text than the one that was sent.
@@ -50,28 +49,21 @@ internal sealed class OpenRouterAdapter(string question = ProviderCatalog.Questi
         return _wire.ReadResponse(request, source, ModelOf(request), response);
     }
 
-    public UpstreamError ReadError(JsonElement response)
+    public UpstreamErrorKind ReadError(JsonElement response)
     {
         if (WireJson.Find(response, "error") is not { } error || WireJson.Find(error, "metadata") is not { } details)
         {
-            return UpstreamError.Unknown;
+            return UpstreamErrorKind.Other;
         }
 
-        if (WireJson.FindCode(details, "limit_source") is { } limit && AccountLimits.Contains(limit))
+        if (AccountLimits.Contains(WireJson.FindCode(details, "limit_source")))
         {
-            return new UpstreamError(UpstreamErrorKind.AccountLimit, limit);
+            return UpstreamErrorKind.AccountLimit;
         }
 
-        var type = WireJson.FindCode(details, "error_type");
-        if (Refusals.Contains(type))
-        {
-            return new UpstreamError(UpstreamErrorKind.Refusal, type);
-        }
-
-        var isFiltered = FindingsOfFilters.Any(name => WireJson.Find(details, name) is { ValueKind: JsonValueKind.Array });
-        return isFiltered
-            ? new UpstreamError(UpstreamErrorKind.Refusal, null)
-            : new UpstreamError(UpstreamErrorKind.Other, type);
+        var isRefused = Refusals.Contains(WireJson.FindCode(details, "error_type"))
+            || FindingsOfFilters.Any(name => WireJson.Find(details, name) is { ValueKind: JsonValueKind.Array });
+        return isRefused ? UpstreamErrorKind.Refusal : UpstreamErrorKind.Other;
     }
 
     private static string ModelOf(DecisionRequest request) => request.Model ?? DefaultModel;

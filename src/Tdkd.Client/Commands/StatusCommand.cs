@@ -1,5 +1,6 @@
 using System.CommandLine;
 using System.Globalization;
+using Tdkd.Client.Fallback;
 using Tdkd.Client.Profiles;
 using Tdkd.Client.Protection;
 using Tdkd.Client.Transport;
@@ -50,6 +51,7 @@ internal static class StatusCommand
         {
             session = new ClientSession(context, profileOption);
             WriteProfiles(output, context.User.Os, session.Selected, broker);
+            WriteModelOrder(output, context.User.Os, session, broker);
         }
         catch (ClientException exception)
         {
@@ -142,6 +144,29 @@ internal static class StatusCommand
             {
                 output.WriteLine($"    {Describe(binding, isDefault: binding.Name == profile.DefaultBinding)}");
             }
+        }
+    }
+
+    /// <summary>Which entries cannot be asked is known only while the profile is unlocked.</summary>
+    private static void WriteModelOrder(TextWriter output, OsFamily os, ClientSession session, ConnectedBroker? broker)
+    {
+        if (session.ModelOrder is not { } order)
+        {
+            return;
+        }
+
+        output.WriteLine($"models of {session.Selected!.Name}, in the order to ask:");
+        var profile = broker?.Status.Profiles.FirstOrDefault(item => item.Name == session.Selected.Name);
+        for (var index = 0; index < order.Count; index++)
+        {
+            var entry = profile is null
+                ? null
+                : ModelOrderEntry.Resolve(order[index], profile, new BrokerGuidance(broker!.Address.Level, os));
+            var name = order[index].Model is null
+                ? $"{order[index].Provider}, default model{(entry?.Model is { } model ? $" {SafeText.OneLine(model)}" : "")}"
+                : ModelOrderEntry.NameOf(order[index].Provider, order[index].Model);
+            var problem = entry?.ProblemReason is { } reason ? $"; skipped: {reason}" : "";
+            output.WriteLine($"  {index + 1}. {name}{problem}");
         }
     }
 
