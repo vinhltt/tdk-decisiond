@@ -154,6 +154,22 @@ public partial class SkillContentTests
         }
     }
 
+    /// <summary>Every place that names it speaks of the user, so an agent does not take the list for something it may change.</summary>
+    [Fact]
+    public void The_list_of_models_is_changed_only_by_the_user()
+    {
+        const string Command = "tdkd-broker profile set-models";
+        var errors = Read("references/errors.md");
+
+        Assert.Contains(Command, Section(errors, "More commands for the user"));
+        Assert.All(
+            Directory.EnumerateFiles(Folder, "*.md", SearchOption.AllDirectories)
+                .SelectMany(File.ReadAllLines)
+                .Where(line => line.Contains(Command, StringComparison.Ordinal)),
+            line => Assert.True(line.StartsWith('|') || line.Contains("the user runs", StringComparison.Ordinal), line));
+        Assert.Contains("change the list of models", Section(Read("SKILL.md"), "Never"));
+    }
+
     [Fact]
     public void Commands_of_the_broker_are_never_in_a_runnable_example()
     {
