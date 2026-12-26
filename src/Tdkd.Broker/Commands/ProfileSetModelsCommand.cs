@@ -70,7 +70,7 @@ internal static class ProfileSetModelsCommand
     }
 
     /// <summary>Returns an empty list for <c>--none</c>.</summary>
-    /// <remarks>An entry is named by its place and never repeated, because it could be a key in the wrong place.</remarks>
+    /// <remarks>A refused entry is named by its place and not repeated, because it could be a key in the wrong place.</remarks>
     private static List<ModelChoice> Parse(string[] entries, bool none)
     {
         if (none == entries.Length > 0)

@@ -48,6 +48,7 @@ public sealed class ModelOrderTests : IDisposable
     [InlineData(302, "upstream_failed", null, 1, "")]
     [InlineData(200, "unusable_answer", null, 1, "<html>")]
     [InlineData(200, "unusable_answer", null, 1, """{"answers":{"answer":{"type":"noul","noul":7}}}""")]
+    [InlineData(200, "unusable_answer", null, 1, """{"answers":{"answer":{"type":"choice","\ud800":1}}}""")]
     [InlineData(200, "unusable_answer", "provider_unavailable", 1, """{"error":{"code":502,"metadata":{"error_type":"provider_unavailable"}}}""")]
     public async Task A_failure_of_one_model_leads_to_the_next_one_of_the_same_provider(
         int status, string reason, string? code, int attempts, string body)
@@ -126,6 +127,30 @@ public sealed class ModelOrderTests : IDisposable
         Assert.Equal(
             $"tdkd: {Second} is skipped: the failure before was one of the whole account at this provider. Asking the next model",
             lines[1]);
+    }
+
+    [Fact]
+    public async Task A_property_name_that_is_not_valid_text_does_not_hide_an_answer()
+    {
+        await using var broker = await StartAsync(
+            First, new FakeResponse(200, """{"answers":{"answer":{"type":"noul","noul":0.9}},"\ud800 a name that is long enough":1}"""));
+
+        var result = _client.Run(Ask);
+
+        Assert.Equal((ExitCodes.Success, ""), (result.ExitCode, result.Error));
+        Assert.Equal([First], AskedIn(broker));
+    }
+
+    [Fact]
+    public async Task A_property_name_that_is_not_valid_text_does_not_hide_a_refusal()
+    {
+        await using var broker = await StartAsync(First, new FakeResponse(
+            403, """{"error":{"metadata":{"error_type":"content_policy_violation","\ud800 a name that is long enough":1}}}"""));
+
+        var result = _client.Run(Ask);
+
+        Assert.Equal(ExitCodes.ModelRefused, result.ExitCode);
+        Assert.Equal([First], AskedIn(broker));
     }
 
     [Fact]

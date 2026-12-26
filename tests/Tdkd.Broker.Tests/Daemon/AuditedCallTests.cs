@@ -144,7 +144,8 @@ public sealed class AuditedCallTests
     [InlineData(400, """{"success":false,"errors":[{"code":7003,"message":"free text"}]}""", "7003")]
     [InlineData(403, """{"error":{"code":"free text","type":"free text"}}""", null)]
     [InlineData(500, "free text", null)]
-    [InlineData(200, """{"error":{"code":"sample_code"}}""", null)]
+    [InlineData(200, """{"error":{"code":"sample_code"}}""", "sample_code")]
+    [InlineData(200, """{"answers":{},"error":null}""", null)]
     public async Task Only_the_code_of_an_error_is_logged(int status, string body, string? code)
     {
         await using var upstream = await FakeUpstream.StartAsync();

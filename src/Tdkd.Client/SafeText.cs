@@ -23,11 +23,23 @@ internal static class SafeText
                 return line.Append("...").ToString();
             }
 
-            var isHidden = Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format
-                or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
-            line.Append(isHidden ? " " : rune.ToString());
+            line.Append(IsHidden(rune) ? " " : rune.ToString());
         }
 
         return line.ToString().Trim();
     }
+
+    private static bool IsHidden(Rune rune) =>
+        Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format
+            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+            or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned
+        || IsInvisibleLetterOrMark(rune.Value);
+
+    /// <summary>Characters that show nothing although their category is one of letters, marks or symbols.</summary>
+    private static bool IsInvisibleLetterOrMark(int value) => value is
+        0x034F // combining grapheme joiner
+        or 0x115F or 0x1160 or 0x3164 or 0xFFA0 // Hangul fillers
+        or 0x17B4 or 0x17B5 // Khmer inherent vowels
+        or (>= 0x180B and <= 0x180F) or (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF) // variation selectors
+        or 0x2800; // empty Braille pattern
 }

@@ -46,7 +46,7 @@ internal sealed record AuditEntry
 
     /// <summary>
     /// The provider's own code for its error, as <see cref="BodyInspector.ReadErrorCode"/> finds it; absent when there is none or
-    /// the answer was withheld.
+    /// the answer was withheld. An answer with a successful status can have one too.
     /// </summary>
     public string? ProviderCode { get; init; }
 

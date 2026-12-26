@@ -203,7 +203,8 @@ internal sealed class Forwarder(
             }
 
             // Read only here, so that an answer that may hold the key leaves nothing in the log.
-            var providerCode = status >= 400 ? BodyInspector.ReadErrorCode(answer, status) : null;
+            // A provider can still fail after it sent a successful status, so every answer is looked at.
+            var providerCode = BodyInspector.ReadErrorCode(answer, status);
             var outcome = new ForwardOutcome
             {
                 Status = status,

@@ -18,7 +18,8 @@ internal static class ProfileRemoveCommand
             """
             Shows what the profile holds and asks before it removes anything.
 
-            Its list of models in config.json is removed as well.
+            Its list of models in your config.json is removed as well. With --service it stays, because every user of the service
+            has their own.
 
             This only removes the keys from the vault. A key keeps working until you revoke it at its provider.
             """)
@@ -50,6 +51,9 @@ internal static class ProfileRemoveCommand
         }
 
         vault.Terminal.RequireConsent($"Remove profile {name}?");
+
+        // Read again, because the settings can have changed while the question was waiting for its answer.
+        config = config is null ? null : UserConfigFile.Load(configPath);
         vault.Payload.Profiles.Remove(profile);
         try
         {
@@ -63,6 +67,9 @@ internal static class ProfileRemoveCommand
         vault.Output.WriteLine($"Removed profile {name}.");
         if (config is null)
         {
+            vault.Output.WriteLine(
+                $"A list of models of {name} in the settings of a user stays there. Each user removes their own, without administrator "
+                + $"rights:{Environment.NewLine}  tdkd-broker profile set-models {name} --none");
             return;
         }
 

@@ -147,6 +147,23 @@ public sealed class ModelOrderCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task A_list_that_was_set_while_the_command_waited_for_an_answer_is_kept()
+    {
+        _world.WithProfile();
+        await SetAsync("openrouter/sample-1");
+        var user = _world.UserWithPassphrase.Answers("Remove profile", () =>
+        {
+            UserConfigFile.Load(_world.Paths.ConfigFile).SetModelOrder("sample-work", [new ModelChoice("openai")]);
+            return "y";
+        });
+
+        var removed = await _world.RunAsync(user, "profile", "rm", "sample-dev");
+
+        Assert.Equal(ExitCodes.Success, removed.ExitCode);
+        Assert.Equal("sample-work", Assert.Single(ReadOrders()).Profile);
+    }
+
+    [Fact]
     public async Task Removing_a_profile_without_a_list_does_not_mention_one()
     {
         _world.WithProfile();
@@ -227,15 +244,17 @@ public sealed class ModelOrderCommandTests : IDisposable
 
         await RunAsync(new UserAtTerminal().Answers("Remove the key", "y"), "key rm openrouter --profile sample-dev");
         await RunAsync(new UserAtTerminal().Answers("Remove endpoint", "y"), "endpoint rm sample-gw --profile sample-dev");
-        await RunAsync(new UserAtTerminal().Answers("Remove profile", "y"), "profile rm sample-dev");
+        var removed = await RunAsync(new UserAtTerminal().Answers("Remove profile", "y"), "profile rm sample-dev", saysNothing: false);
 
+        Assert.Contains("tdkd-broker profile set-models sample-dev --none", removed.Output);
         Assert.Equal(OwnList, _world.ReadConfig());
 
-        async Task RunAsync(UserAtTerminal user, string command)
+        async Task<CommandResult> RunAsync(UserAtTerminal user, string command, bool saysNothing = true)
         {
             var result = await _world.RunAsync(user, [.. command.Split(' '), "--service"]);
             Assert.True(result.ExitCode == ExitCodes.Success, result.Everything);
-            Assert.DoesNotContain("list of models", result.Output);
+            Assert.Equal(saysNothing, !result.Output.Contains("list of models", StringComparison.Ordinal));
+            return result;
         }
     }
 
