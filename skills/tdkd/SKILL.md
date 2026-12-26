@@ -57,7 +57,7 @@ A running broker takes over a new key or limit only with the next unlock. `refer
 
 1. Pick the kind and write one judgment per call. Split a question that joins two with "and" or "or". `references/request-design.md` explains the wording.
 2. Write the content to judge as a redacted excerpt (see "Redact everything") to a file outside the repository, for example in the scratch folder of the session. The same holds for a request file. Delete the file after the answer.
-3. Before a series of calls, check that both limits in `tdkd status` leave room for all of them, at the provider asked (with a list, also a later one unless `--no-fallback`); `references/request-design.md` explains how to count. Otherwise do not start; treat it as a used-up budget.
+3. Before a series of calls, check that both limits in `tdkd status` leave room for all of them, at the provider asked (with a list, or at a later one unless `--no-fallback`); `references/request-design.md` explains how to count. Otherwise do not start; treat it as a used-up budget.
 4. Run `tdkd` from the project directory, which selects the profile. Use a time limit of at least 6 minutes, because it waits out rate limits. In bash, single quotes keep `$` and backticks from expanding:
 
    ```bash
