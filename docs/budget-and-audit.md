@@ -19,10 +19,12 @@ tdkd status
 
 When a limit is reached, `tdkd` stops with exit code 30 until the next day begins in UTC. To raise the limit, run `budget set` again and unlock.
 
+With a [list of models](profiles.md#give-a-profile-a-list-of-models), a used-up budget does not stop `tdkd` at once. It goes on with the next provider of the list, which has its own budget. So set a limit for every provider in the list.
+
 How it counts:
 
 - Each profile and provider has its own count.
-- A request is counted before it is sent, so a failed one counts too. `tdkd` tries up to three times more after a rate limit, and each try counts.
+- A request is counted before it is sent, so a failed one counts too. `tdkd` tries up to three times more after a rate limit, and each try counts. With a list of models, so does each request to another model, at the provider that gets it.
 - With a token limit, the broker books an estimate before it sends a request: one token for each byte of the request. When the answer says how many input tokens it was, that number replaces the estimate. So requests that are still running already count, and `tdkd status` includes them.
 - A request goes out as long as the count is below the limit. The one that reaches the limit is still sent, and the next one is refused.
 - The estimate stays when nobody can say what the request cost: after a timeout, after a connection that broke off, when the answer is too large, and when the provider answers without a number of tokens. It is taken back when there was no connection, and when the provider answers with an error and reports no tokens.
@@ -36,6 +38,8 @@ How it counts:
 A review with many questions can use a whole budget at once. [Use tdkd with tdk-judge](tdk-judge.md#choose-a-budget) has an example with numbers.
 
 ## Limit the models
+
+This section is about the models that are allowed at all, not about the [list of models to ask one after the other](profiles.md#give-a-profile-a-list-of-models). An entry there that is not allowed here is skipped.
 
 Without a list, every model of a provider is allowed. The first model you allow starts a list, and from then on every other model is refused with exit code 31:
 
@@ -65,7 +69,7 @@ tail ~/.local/state/tdkd/audit.log
 ```
 
 ```json
-{"time":"2026-12-17T15:02:53.4715565+00:00","event":"forward","profile":"sample-dev","binding":"openrouter","method":"POST","path":"/api/v1/decisions","upstream_status":200,"input_tokens":12,"usage":"reported","caller_pid":4711,"caller_cwd":"/home/sample/work/sample"}
+{"time":"2026-12-17T15:02:53.4715565+00:00","event":"forward","profile":"sample-dev","binding":"openrouter","method":"POST","path":"/api/v1/decisions","model":"typesafe/jev-1.16","upstream_status":200,"input_tokens":12,"usage":"reported","caller_pid":4711,"caller_cwd":"/home/sample/work/sample"}
 ```
 
 | Field | Meaning |
@@ -74,12 +78,16 @@ tail ~/.local/state/tdkd/audit.log
 | `event` | `forward` for a call, `started` or `stopped` for the broker |
 | `profile`, `binding` | Profile, and the provider or endpoint |
 | `method`, `path` | The path as the broker lists it; an account id in it is not shown |
+| `model` | The model that the request asked for. Missing when the request names none, when the text cannot be a model id, and when the call ended before the request was read. A model id has up to 200 visible characters, without spaces or accents |
 | `upstream_status` | HTTP status of the provider; missing when there was no answer |
+| `provider_code` | The provider's own code for its error, when the status is 400 or higher. Missing when there is none, when it only repeats the HTTP status, and when the answer was withheld. A code has up to 64 lowercase letters, digits and underscores; anything else is left out |
 | `error` | Why the broker refused or ended the call. `client_gone` means that the program that asked went away, and `keys_wiped` that the keys were wiped before there was an answer to pass on, for example by `tdkd-broker lock`. For `stopped`, the reason: `lock`, `expired` after 12 hours, `signal` when the system or a program ended it, or `unreachable` when [its socket was gone](setup-and-unlock.md#when-you-log-out) |
 | `input_tokens`, `usage` | Tokens the provider reported; `usage` is `unknown` when it reported none. An estimate is not written here, so the sum of the log can be lower than the count in `tdkd status` |
 | `caller_pid`, `caller_cwd` | Process and folder of the program that asked |
 
-The log never contains a question, an answer, a header, a key or an account id. So it tells you that a project asked a provider something, but not what.
+The log never contains a question, an answer, the message of an error, a header or an account id. So it tells you that a project asked a model something, but not what.
+
+The broker writes no key into it either. `model` and `provider_code` are the only texts it takes from a request or an answer, and it checks only their form. **If somebody puts a key where a model id belongs, the key is in the log.** Replace such a key at its provider.
 
 Two limits to know:
 

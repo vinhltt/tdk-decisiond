@@ -37,7 +37,7 @@ Everything below describes Linux, and the sections about [macOS](#macos) and [Wi
 - **Variables do not steer it.** Settings for preloaded libraries, proxies, certificates and the .NET runtime have no effect on the broker, because it drops every variable it does not need before anything else runs. The Linux programs are static, so there is no loader that would load a library into them.
 - **It follows no redirect and uses no proxy**, and it downloads no certificate that a server left out.
 - **It asks you.** Unlocking, adding a key and changing a limit need your passphrase, typed in a terminal. There is no option and no variable for it. Without a terminal these commands refuse to run, which stops an agent that tries them by mistake. A program can create a terminal for itself, but it still does not know the passphrase. Any program of yours can lock the broker.
-- **Limits are enforced in the broker**, not in the client: the [daily budget and the list of models](budget-and-audit.md).
+- **Limits are enforced in the broker**, not in the client: the [daily budget and the allowed models](budget-and-audit.md).
 - **The client checks whom it talks to.** It sends a request only to a broker that runs under your account or under the account of the service.
 
 ## What L1 stops, and what it does not
@@ -143,6 +143,8 @@ A key in the vault (`local-vault`) has none of the limits in this section. [Key 
 
 - **A changed copy of the key is not found.** The broker looks for the key itself in an answer. An endpoint that sends it back in another form, such as Base64, gets it past the check. Keys shorter than 16 characters are not searched for at all.
 - **Plain http on this machine proves nothing.** If you declare [an endpoint with `http` and a key](custom-endpoints.md#plain-http-works-only-on-this-machine), the program that answers at that port gets the key. While your server is not running, any program on the machine can take the port, also one of another account. L2 does not help, because the service sends the key to the same port. `tdkd-broker` asks before it accepts such an endpoint. With `https` and a certificate of your own authority, the gap is closed.
+- **An error can show a part of a key.** `tdkd` prints the error of a provider [as it came](providers.md#when-a-call-fails), so that you see the real reason. Some providers quote a part of the key in it. The broker withholds only an answer with the whole key, so that part can end up in your terminal, in the transcript of an agent and at the company that runs the agent.
+- **A refusal can look like another error.** With a [list of models](profiles.md#give-a-profile-a-list-of-models), `tdkd` stops when a model or a content filter refuses, but it knows that only from the code of the provider. TypeSafe and Cloudflare document none. At OpenRouter, `permission_denied` can come from a guardrail of your account as well as from a missing right. In these cases, the same content goes to the next model of the list.
 - **No check for revoked certificates.** A certificate that was revoked but has not expired is accepted.
 - **The certificate authorities of the system are trusted**, including those your administrator added. On macOS the broker reads only the list in `/etc/ssl/cert.pem`, so an authority from a keychain does not count there. An endpoint of your own can be limited to [its own authority](custom-endpoints.md#use-a-private-certificate-authority).
 - **The provider sees everything you send.** Redact before you ask. [Providers](providers.md#what-leaves-your-machine) says who receives what.
@@ -152,6 +154,7 @@ A key in the vault (`local-vault`) has none of the limits in this section. [Key 
 `config.json` and `.agents/.tdkd.json` hold no secret, and an agent can change them.
 
 - It can select another profile. Every unlocked profile can be reached by name anyway, so a profile is not a boundary between projects. Unlock only what you need.
+- It can change the [list of models](profiles.md#give-a-profile-a-list-of-models) of a profile, and the change stays. Your content can then go to any provider whose key is in an unlocked profile. An agent can do the same for one question with `--provider`. The allowed models and the budgets still hold, because the broker checks them.
 - It can add or change a [local endpoint](custom-endpoints.md#a-model-on-this-machine-without-a-key). `tdkd` looks there first when `--provider` names one, so a false entry can receive a question and invent the answer. It never gets a key, and it cannot take the name of a built-in provider.
 
 ### Installing
@@ -163,6 +166,10 @@ A key in the vault (`local-vault`) has none of the limits in this section. [Key 
 
 It is not rotated and grows until you move it away. At L1 it belongs to you, so your programs can change it. [Budget and audit log](budget-and-audit.md) has more.
 
+### A key in the wrong place
+
+A key is protected only when you type it at the prompt that asks for it. `tdkd-broker profile set-models` cannot know that a word is a key and not a name, so a key given there as a provider or a model can end up in `config.json` as plain text. A key that is used as a model id is also sent to the provider and written into the [audit log](budget-and-audit.md#the-audit-log). Replace such a key at its provider, and delete it from these files.
+
 ## How these statements are checked
 
 The tests below run on every change, on Linux x64 and arm64, most of them also on macOS x64 and arm64, and those for Windows on Windows Server 2025. The end-to-end tests attack the published programs.
@@ -173,8 +180,8 @@ The tests below run on every change, on Linux x64 and arm64, most of them also o
 | No key in output, files or logs | [KeyExposureTests](../tests/Tdkd.E2E.Tests/Leak/KeyExposureTests.cs), [DaemonProcessTests](../tests/Tdkd.E2E.Tests/Leak/DaemonProcessTests.cs) |
 | Variables have no effect | [LibraryVariableTests](../tests/Tdkd.E2E.Tests/EnvHijack/LibraryVariableTests.cs), [NetworkVariableTests](../tests/Tdkd.E2E.Tests/EnvHijack/NetworkVariableTests.cs), [RuntimeVariableTests](../tests/Tdkd.E2E.Tests/EnvHijack/RuntimeVariableTests.cs) |
 | Fixed addresses and paths | [RouteTests](../tests/Tdkd.E2E.Tests/Routes/RouteTests.cs), [FixedBindingTests](../tests/Tdkd.E2E.Tests/Routes/FixedBindingTests.cs) |
-| Answers that repeat the key | [RepeatedKeyTests](../tests/Tdkd.E2E.Tests/CustomEndpoint/RepeatedKeyTests.cs), [JsonEscapesTests](../tests/Tdkd.Broker.Tests/Daemon/JsonEscapesTests.cs) |
-| Limits and the list of models | [BudgetTests](../tests/Tdkd.E2E.Tests/Budget/BudgetTests.cs), [ModelListTests](../tests/Tdkd.E2E.Tests/Routes/ModelListTests.cs) |
+| Answers that repeat the key | [RepeatedKeyTests](../tests/Tdkd.E2E.Tests/CustomEndpoint/RepeatedKeyTests.cs), [JsonEscapesTests](../tests/Tdkd.Broker.Tests/Daemon/JsonEscapesTests.cs), with a list of models: [FallbackTests](../tests/Tdkd.E2E.Tests/ModelOrder/FallbackTests.cs) |
+| Limits and the allowed models | [BudgetTests](../tests/Tdkd.E2E.Tests/Budget/BudgetTests.cs), [ModelListTests](../tests/Tdkd.E2E.Tests/Routes/ModelListTests.cs) |
 | No download of certificates | [IntermediateCertificateTests](../tests/Tdkd.Broker.Tests/Daemon/IntermediateCertificateTests.cs) |
 | False brokers | [OtherUserListenerTests](../tests/Tdkd.E2E.Tests/FakeBroker/OtherUserListenerTests.cs), [SocketTakeoverTests](../tests/Tdkd.E2E.Tests/FakeBroker/SocketTakeoverTests.cs) |
 | macOS: memory, debugger and crash dump | [BrokerMemoryTests](../tests/Tdkd.E2E.Tests/MacOS/BrokerMemoryTests.cs) |

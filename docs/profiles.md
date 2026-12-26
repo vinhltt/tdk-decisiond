@@ -1,6 +1,6 @@
 # Profiles
 
-A profile is a named set of keys with its own budget and model lists. Use one for each purpose that should have its own key or its own limit, for example `sample-dev` and `sample-prod`.
+A profile is a named set of keys with its own budgets and its own choice of models. Use one for each purpose that should have its own key or its own limit, for example `sample-dev` and `sample-prod`.
 
 ```sh
 tdkd-broker profile add sample-prod
@@ -48,6 +48,48 @@ tdkd-broker profile set-provider sample-dev openrouter
 
 The default profile applies at once. The default provider is part of the vault and applies after the next `tdkd-broker unlock`.
 
+## Give a profile a list of models
+
+With a list, a profile can use another model than the [default one](providers.md#choose-a-model), and other models can step in when the first one gives no answer:
+
+```sh
+tdkd-broker profile set-models sample-dev openrouter/typesafe/jev-1.16 typesafe openrouter/microsoft/microsoft-decision-1.1
+```
+
+`tdkd` asks the first entry, and each of the others only when those before it gave no answer. [Providers](providers.md#when-a-model-of-the-list-gives-no-answer) explains when that happens.
+
+- An entry is `<provider>/<model>`. The first slash ends the name of the provider, and the rest is the id of the model as the provider writes it.
+- An entry without a model stands for the default model of the provider.
+- An [endpoint of your own](custom-endpoints.md) works like a provider, but not one that is declared without a key in `config.json`.
+- A list has one to four entries. With one entry, you only choose the model, and nothing steps in.
+- The command replaces the earlier list. With `--none` instead of the entries, it removes the list.
+
+If a second provider has the same model, put it right behind the first entry, as in the example. Then the judgments change as little as possible when it steps in.
+
+The list applies at once, without an unlock. The [broker service](provision-l2.md) does not change that: run the command as yourself, without `sudo`. It is stored in `config.json`, which you can also edit:
+
+```json
+{
+  "schema_version": 1,
+  "model_order": [
+    {
+      "profile": "sample-dev",
+      "models": [
+        { "provider": "openrouter", "model": "typesafe/jev-1.16" },
+        { "provider": "typesafe" },
+        { "provider": "openrouter", "model": "microsoft/microsoft-decision-1.1" }
+      ]
+    }
+  ]
+}
+```
+
+`tdkd` stops with exit code 22 when a profile has two lists in this file, when a list has no entry or more than four, or when a name or a model id is not valid.
+
+The command does not open the vault, so it cannot tell whether the profile has these providers and allows these models. `tdkd status` shows the list of the selected profile and, while the profile is unlocked, which entries are skipped and why. `tdkd models` shows the same as JSON.
+
+Removing the profile with `profile rm` removes its list too. After `key rm` or `endpoint rm`, the list stays as it is. The command tells you when an entry still names what you removed; `tdkd` skips that entry. With `--service`, none of them touches a list, because every user of the service has their own.
+
 ## Undo a binding
 
 There is no command for this. Open `config.json` (on Linux `~/.config/tdkd/config.json`) in an editor and delete the entry of the folder from `projects`:
@@ -66,7 +108,7 @@ To use another profile for the folder, run `tdkd-broker profile bind` again with
 
 ## A profile is not a boundary
 
-The rules above are there for convenience. An agent in one project can name any other profile that is unlocked, and it can edit `config.json` and `.agents/.tdkd.json`. A profile that is not unlocked cannot be used by anybody. So unlock only the profiles you need now:
+The rules above are there for convenience. An agent in one project can name any other profile that is unlocked, and it can edit `config.json`, with the lists of models in it, and `.agents/.tdkd.json`. A profile that is not unlocked cannot be used by anybody. So unlock only the profiles you need now:
 
 ```sh
 tdkd-broker unlock --profile sample-dev
