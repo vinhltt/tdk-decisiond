@@ -18,7 +18,10 @@ internal sealed class RequestPacer(BatchLimits limits, SendWindow window, TimePr
 
     private static readonly TimeSpan Minute = TimeSpan.FromSeconds(60);
 
-    /// <summary>For a provider that does not say how long to wait. The last one counts for every further pause.</summary>
+    /// <summary>
+    /// The shortest pauses, also when the provider asks for less: one that names a second again and again would otherwise use up all
+    /// pauses while its limit still lasts. The last one counts for every further pause.
+    /// </summary>
     private static readonly TimeSpan[] Backoff =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60)];
 
@@ -132,8 +135,8 @@ internal sealed class RequestPacer(BatchLimits limits, SendWindow window, TimePr
                 return false;
             }
 
-            var pause = asked is { } wanted && wanted > TimeSpan.Zero ? wanted : Backoff[Math.Min(_pausesInRow, Backoff.Length - 1)];
-            pause += jitter();
+            var pause = Backoff[Math.Min(_pausesInRow, Backoff.Length - 1)];
+            pause = (asked > pause ? asked.Value : pause) + jitter();
             if (!window.IsOpenAfter(pause))
             {
                 return false;

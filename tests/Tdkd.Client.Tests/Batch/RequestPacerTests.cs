@@ -100,6 +100,19 @@ public class RequestPacerTests
         Assert.Equal((false, null), Start(pacer, running: 1));
     }
 
+    [Theory]
+    [InlineData(1, 5)]
+    [InlineData(5, 5)]
+    [InlineData(6, 6)]
+    public void The_provider_can_lengthen_a_pause_and_not_shorten_it(int asked, int pause)
+    {
+        var pacer = Create();
+        pacer.TryStart(0, out var limited, out _);
+        pacer.TryPause(limited, TimeSpan.FromSeconds(asked));
+
+        Assert.Equal((false, pause), Start(pacer));
+    }
+
     /// <summary>The oldest start of the last minute is longer ago than a minute, so there is nothing to wait for but no time either.</summary>
     [Fact]
     public async Task A_request_that_wants_to_start_again_after_the_end_gets_no_turn()

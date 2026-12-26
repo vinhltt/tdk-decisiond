@@ -177,6 +177,8 @@ public class SkillClaimsTests
             + $"{BatchRun.MaxDuration.TotalSeconds} seconds",
             design);
         Assert.Contains($"A batch has 1 to {BatchInput.MaxQuestions} questions", design);
+        Assert.Equal(6, RequestPacer.MaxPausesInRow);
+        Assert.Contains("After six pauses in a row without an answer it gives up.", design);
         Assert.True(BatchRun.MaxDuration < TimeSpan.FromMinutes(10));
         Assert.Contains("of 10 minutes for a batch", Read("SKILL.md"));
     }

@@ -72,7 +72,7 @@ A score places the content on an ordered scale. It takes 2 to 10 levels. Give th
 
 ## Several questions
 
-Send two or more questions with one `tdkd decide-batch`. It keeps to the user's limits and pauses all questions together when the provider limits the rate. Several `tdkd` processes at once cannot do that, so never start them for one series.
+Send two or more questions with one `tdkd decide-batch`. It keeps to the user's limits and pauses all questions together when the provider limits the rate: for 5, 15, 30 and then 60 seconds, or as long as the provider asks when that is longer. After six pauses in a row without an answer it gives up. Several `tdkd` processes at once cannot do that, so never start them for one series.
 
 Write one request on each line, in a file or on standard input. A line is the request JSON of `tdkd decide` with an `id`:
 

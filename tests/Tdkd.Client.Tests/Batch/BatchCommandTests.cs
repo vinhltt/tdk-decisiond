@@ -125,6 +125,21 @@ public sealed class BatchCommandTests : IDisposable
         AssertPauses(120);
     }
 
+    /// <summary>A real limit lasts longer than the second that some providers name every time.</summary>
+    [Fact]
+    public async Task A_provider_that_asks_for_one_second_again_and_again_does_not_use_up_the_pauses()
+    {
+        _client.WriteConfig("""{"rate_limits":{"max_parallel":4}}""");
+        await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
+        broker.Forward = _ =>
+            TimeSpan.FromTicks(_client.Clock.GetTimestamp()) < TimeSpan.FromSeconds(25) ? Busy(1) : FakeBroker.Noul(0.9);
+
+        var batch = Ask(Questions(8));
+
+        Assert.Equal((ExitCodes.Success, 8), (batch.ExitCode, batch.Lines.Count));
+        AssertPauses(5, 15, 30);
+    }
+
     [Fact]
     public async Task Questions_that_are_limited_together_make_one_pause()
     {
@@ -178,7 +193,7 @@ public sealed class BatchCommandTests : IDisposable
 
         Assert.Equal(ExitCodes.UpstreamFailed, batch.ExitCode);
         Assert.All(batch.Outcomes, outcome => Assert.EndsWith(" 40 rate_limited", outcome));
-        AssertPauses(1, 1, 1, 1, 1, 1);
+        AssertPauses(5, 15, 30, 60, 60, 60);
         Assert.Equal(7, broker.Forwarded.Count);
     }
 
@@ -191,7 +206,7 @@ public sealed class BatchCommandTests : IDisposable
 
         Assert.Equal(ExitCodes.Success, Ask(Questions(3)).ExitCode);
 
-        Assert.Equal(9, _client.Pauses.Count);
+        AssertPauses(5, 15, 30, 5, 15, 30, 5, 15, 30);
     }
 
     [Fact]

@@ -118,7 +118,7 @@ It prints one line for each question as soon as there is an answer, so the order
 
 ## Limit how fast a batch asks
 
-Providers limit how many requests you may send in a minute. When a batch meets such a limit, all of its questions pause: as long as the provider asks, or else 5, 15, 30 and then 60 seconds. After the pause, one question goes first, and the others follow when it is answered. The batch gives up when the pause does not fit in its time, or after six pauses in a row without an answer.
+Providers limit how many requests you may send in a minute. When a batch meets such a limit, all of its questions pause: for 5 seconds the first time, then for 15, 30 and 60, or for as long as the provider asks when that is longer. After the pause, one question goes first, and the others follow when it is answered. The batch gives up when the pause does not fit in its time, or after six pauses in a row without an answer.
 
 It is faster not to meet the limit at all. Without a setting, a batch asks 2 questions at a time, with no limit per minute. You can change both numbers:
 
