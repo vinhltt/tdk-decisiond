@@ -424,7 +424,7 @@ public sealed class ForwardingTests
         Assert.Equal(Environment.ProcessId, entry.GetProperty("caller_pid").GetInt32());
         Assert.Equal(OperatingSystem.IsWindows() ? null : Environment.CurrentDirectory, Text("caller_cwd")(entry));
         string[] fields =
-            ["binding", "caller_cwd", "caller_pid", "error", "event", "input_tokens", "method", "path", "profile", "time", "upstream_status", "usage"];
+            ["binding", "caller_cwd", "caller_pid", "error", "event", "input_tokens", "method", "model", "path", "profile", "time", "upstream_status", "usage"];
         Assert.Empty(entry.EnumerateObject().Select(property => property.Name).Except(fields));
     }
 

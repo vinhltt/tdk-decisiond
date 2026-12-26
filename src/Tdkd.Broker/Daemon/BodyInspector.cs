@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Tdkd.Contracts.Upstream;
 
@@ -20,6 +21,7 @@ internal enum ModelLookup
 internal static class BodyInspector
 {
     private const string ModelProperty = "model";
+    private const int MaxCodeLength = 64;
 
     /// <summary>
     /// Finds the model a request asks for. A body that names it twice is ambiguous: this reader and the upstream could
@@ -134,6 +136,68 @@ internal static class BodyInspector
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Returns the code that a provider gave its error, the most specific one first, or null when there is none. The HTTP status
+    /// repeated as a code says nothing new, so it is passed over.
+    /// </summary>
+    public static string? ReadErrorCode(ReadOnlyMemory<byte> body, int status)
+    {
+        var repeatedStatus = status.ToString(CultureInfo.InvariantCulture);
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            return ErrorCodes(document.RootElement).FirstOrDefault(code => code is not null && code != repeatedStatus);
+        }
+        catch (Exception exception) when (IsUnreadable(exception))
+        {
+            return null;
+        }
+    }
+
+    private static IEnumerable<string?> ErrorCodes(JsonElement root)
+    {
+        if (Find(root, "error") is { } error)
+        {
+            if (Find(error, "metadata") is { } metadata)
+            {
+                yield return FindCode(metadata, "limit_source");
+                yield return FindCode(metadata, "error_type");
+            }
+
+            yield return FindCode(error, "code");
+            yield return FindCode(error, "type");
+        }
+
+        if (Find(root, "errors") is { ValueKind: JsonValueKind.Array } errors)
+        {
+            foreach (var item in errors.EnumerateArray())
+            {
+                yield return FindCode(item, "code");
+            }
+        }
+    }
+
+    private static JsonElement? Find(JsonElement parent, string name) =>
+        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) ? value : null;
+
+    /// <summary>
+    /// Returns a number or a name in snake case. Anything else is free text, which may hold whatever the provider quotes, so it
+    /// counts as absent. The client has the same rule for the codes that it shows.
+    /// </summary>
+    private static string? FindCode(JsonElement parent, string name)
+    {
+        if (Find(parent, name) is not { ValueKind: JsonValueKind.String or JsonValueKind.Number } value)
+        {
+            return null;
+        }
+
+        var code = value.GetRawText().Trim('"');
+        return code.Length is > 0 and <= MaxCodeLength
+            && code.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_')
+            ? code
+            : null;
     }
 
     /// <summary>

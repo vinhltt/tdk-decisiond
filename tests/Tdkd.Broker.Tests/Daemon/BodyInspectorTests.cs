@@ -52,4 +52,44 @@ public class BodyInspectorTests
     {
         Assert.Equal(tokens, BodyInspector.ReadInputTokens(format, Encoding.UTF8.GetBytes(body)));
     }
+
+    [Theory]
+    [InlineData("""{"errors":[{"code":"e"}],"error":{"type":"d","code":"c","metadata":{"error_type":"b","limit_source":"a"}}}""", "a")]
+    [InlineData("""{"errors":[{"code":"e"}],"error":{"type":"d","code":"c","metadata":{"error_type":"b"}}}""", "b")]
+    [InlineData("""{"errors":[{"code":"e"}],"error":{"type":"d","code":"c","metadata":{}}}""", "c")]
+    [InlineData("""{"errors":[{"code":"e"}],"error":{"type":"d"}}""", "d")]
+    [InlineData("""{"errors":[{"message":"sample"},{"code":"e"},{"code":"f"}],"error":"sample"}""", "e")]
+    [InlineData("""{"error":{"code":403,"type":"permission_denied"}}""", "permission_denied")]
+    [InlineData("""{"error":{"code":"403"},"errors":[{"code":403},{"code":10000}]}""", "10000")]
+    [InlineData("""{"error":{"code":403}}""", null)]
+    [InlineData("""{"error":{"code":1010}}""", "1010")]
+    [InlineData("""{"error":{"code":"Not allowed: sample","type":"sample_type"}}""", "sample_type")]
+    [InlineData("""{"error":{"code":"Sample"}}""", null)]
+    [InlineData("""{"error":{"code":"sample-code"}}""", null)]
+    [InlineData("""{"error":{"code":"s\u0061mple"}}""", null)]
+    [InlineData("""{"error":{"code":""}}""", null)]
+    [InlineData("""{"error":{"code":-1}}""", null)]
+    [InlineData("""{"error":{"code":null,"type":true}}""", null)]
+    [InlineData("""{"error":{"code":{"code":"sample"}}}""", null)]
+    [InlineData("""{"error":{"message":"sample"}}""", null)]
+    [InlineData("""{"error":"sample","errors":{"code":"sample"}}""", null)]
+    [InlineData("""{"code":"sample"}""", null)]
+    [InlineData("""{"error":{"\ud800":1}}""", null)]
+    [InlineData("""["sample"]""", null)]
+    [InlineData("sample", null)]
+    [InlineData("", null)]
+    public void The_code_of_an_error_is_the_first_one_that_looks_like_a_code(string body, string? code)
+    {
+        Assert.Equal(code, BodyInspector.ReadErrorCode(Encoding.UTF8.GetBytes(body), 403));
+    }
+
+    [Fact]
+    public void A_code_has_at_most_64_characters()
+    {
+        Assert.Equal(new string('x', 64), Read(64));
+        Assert.Null(Read(65));
+
+        static string? Read(int length) => BodyInspector.ReadErrorCode(
+            Encoding.UTF8.GetBytes($$$"""{"error":{"code":"{{{new string('x', length)}}}"}}"""), 403);
+    }
 }
