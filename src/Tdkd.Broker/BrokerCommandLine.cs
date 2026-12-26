@@ -58,6 +58,7 @@ internal static class BrokerCommandLine
                 ProfileBindCommand.Create(environment),
                 ProfileSetDefaultCommand.Create(environment),
                 ProfileSetProviderCommand.Create(environment),
+                ProfileSetModelsCommand.Create(environment),
             },
             new Command("vault", "Change the passphrase of the vault, or accept an older copy of it")
             {

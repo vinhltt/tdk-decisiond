@@ -90,6 +90,43 @@ public sealed class StatusCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task The_list_of_models_is_shown_with_its_problems_while_the_broker_can_tell_them()
+    {
+        _client.WriteConfig("""{"default_profile":"sample-dev","model_order":[{"profile":"sample-dev","models":[{"provider":"openrouter","model":"sample/model-1"},{"provider":"openrouter"},{"provider":"openrouter","model":"typesafe/jev-1.16"},{"provider":"gemini","model":"sample-model-2"}]}]}""");
+        var ofLocked = _client.Run("status");
+        await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
+        broker.Status = FakeBroker.StatusWith(FakeBroker.ProfileWith(
+            "sample-dev",
+            FakeBroker.Binding(ProviderNames.OpenRouter) with { AllowedModels = ["typesafe/jev-1.16", "sample/model-3"] },
+            FakeBroker.Binding(ProviderNames.TypeSafe)));
+        var ofUnlocked = _client.Run("status");
+        var ofOther = _client.Run("status", "--profile", "sample-other");
+
+        Assert.Equal((ExitCodes.Success, ExitCodes.Success), (ofLocked.ExitCode, ofUnlocked.ExitCode));
+        Assert.Contains(
+            """
+            models of sample-dev, in the order to ask:
+              1. openrouter/sample/model-1
+              2. openrouter, default model
+              3. openrouter/typesafe/jev-1.16
+              4. gemini/sample-model-2
+            built-in providers:
+            """.ReplaceLineEndings("\n"),
+            ofLocked.Output.ReplaceLineEndings("\n"));
+        Assert.Contains(
+            """
+            models of sample-dev, in the order to ask:
+              1. openrouter/sample/model-1; skipped: model_not_allowed
+              2. openrouter, default model typesafe/jev-1.16
+              3. openrouter/typesafe/jev-1.16; skipped: duplicate
+              4. gemini/sample-model-2; skipped: provider_not_available
+            built-in providers:
+            """.ReplaceLineEndings("\n"),
+            ofUnlocked.Output.ReplaceLineEndings("\n"));
+        Assert.DoesNotContain("in the order to ask", ofOther.Output);
+    }
+
+    [Fact]
     public async Task A_selected_profile_that_the_service_does_not_have_is_not_to_be_unlocked()
     {
         await using var service = await FakeBroker.StartAsync(_client.ServiceSocket);

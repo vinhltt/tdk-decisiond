@@ -3,8 +3,10 @@ using Tdkd.Client.Commands;
 using Tdkd.Client.Decisions;
 using Tdkd.Client.Providers;
 using Tdkd.Client.Tests.Transport;
+using Tdkd.Contracts;
 using Tdkd.Contracts.Upstream;
 using Tdkd.TestSupport;
+using Tdkd.TestSupport.Upstream;
 
 namespace Tdkd.Client.Tests.Skill;
 
@@ -87,9 +89,52 @@ public class SkillClaimsTests
 
         const string Usage = "used today: 12 of 200 requests, 3000 of 500000 input tokens";
         Assert.Contains(Usage, harness.Run("status").Output);
-        Assert.All(
-            ["SKILL.md", "references/request-design.md"],
-            file => Assert.Contains(Usage, File.ReadAllText(RepositoryRoot.PathOf("skills", "tdkd", file))));
+        Assert.All(["SKILL.md", "references/request-design.md"], file => Assert.Contains(Usage, Read(file)));
+    }
+
+    /// <summary>The skill decides by these words whether another model answered, and whether a command may be repeated.</summary>
+    [Fact]
+    public async Task The_output_with_a_list_of_models_has_the_words_that_the_skill_looks_for()
+    {
+        using var harness = new ClientHarness();
+        harness.WriteConfig(
+            """{"default_profile":"sample-dev","model_order":[{"profile":"sample-dev","models":[{"provider":"openrouter","model":"sample-1"},{"provider":"openrouter","model":"sample-2"}]}]}""");
+        await using var broker = await FakeBroker.StartAsync(harness.UserSocket);
+        broker.Status = FakeBroker.StatusWith(FakeBroker.ProfileWith("sample-dev", FakeBroker.Binding(ProviderNames.OpenRouter)));
+        broker.Forward = _ => new FakeResponse(403, "{}");
+
+        var status = harness.Run("status");
+        var models = harness.Run("models");
+        var failed = harness.Run("is", "--question", "Sample?");
+        broker.Forward = _ => broker.Forwarded.Count % 2 == 1 ? new FakeResponse(403, "{}") : FakeBroker.Noul(0.9);
+        var answered = harness.Run("is", "--question", "Sample?");
+
+        Assert.Contains("models of sample-dev, in the order to ask:", status.Output);
+        Assert.Contains("`models of <name>, in the order to ask:`", Read("SKILL.md"));
+        Assert.Contains("\"model_order\":", models.Output);
+        Assert.Contains("`model_order`", Read("references/request-design.md"));
+        Assert.Contains("no model in the list of the profile", failed.Error.TrimEnd().Split('\n')[^1]);
+        Assert.Contains("`no model in the list of the profile`", Read("references/errors.md"));
+        Assert.Contains("\"fallback_from\":[{", answered.Output);
+        Assert.Contains("\"reason\":", answered.Output);
+        Assert.Contains("- `fallback_from`: ", Read("SKILL.md"));
+    }
+
+    [Fact]
+    public async Task A_refused_model_is_not_blamed_on_the_key_alone()
+    {
+        using var harness = new ClientHarness();
+        harness.WriteConfig("""{"default_profile":"sample-dev"}""");
+        await using var broker = await FakeBroker.StartAsync(harness.UserSocket);
+        broker.Status = FakeBroker.StatusWith(FakeBroker.ProfileWith("sample-dev", FakeBroker.Binding(ProviderNames.OpenRouter)));
+        broker.Forward = _ => new FakeResponse(403, "{}");
+
+        var result = harness.Run("is", "--question", "Sample?");
+
+        Assert.Equal(ExitCodes.UpstreamAuthRejected, result.ExitCode);
+        Assert.Contains("refuses this key or this model", result.Error);
+        var row = Read("references/errors.md").Split('\n').Single(line => line.StartsWith("| 41 |", StringComparison.Ordinal));
+        Assert.Contains("the provider may refuse the key or only this model", row);
     }
 
     [Fact]
@@ -106,6 +151,8 @@ public class SkillClaimsTests
         Assert.Contains("edited by hand", help.Output);
         Assert.Contains("another version of tdkd", help.Output);
     }
+
+    private static string Read(string file) => File.ReadAllText(RepositoryRoot.PathOf("skills", "tdkd", file));
 
     private static JsonElement Serialize(ProviderModels models) => JsonSerializer.SerializeToElement(
         new ModelList { Providers = [models] }, DecisionJsonContext.Default.ModelList)

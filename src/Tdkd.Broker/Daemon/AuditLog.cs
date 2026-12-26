@@ -1,13 +1,18 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Tdkd.Contracts.Configuration;
 
 namespace Tdkd.Broker.Daemon;
 
 /// <summary>
 /// One line of the audit log. It records that a call happened and how it ended, never what was said: there is no field
-/// for a body, a header or a key. Profile, binding, method and path come from the broker's own table, not from the
-/// request; the caller's process id and working directory come from the kernel.
+/// for a body, a header or a key. Profile, binding, method and path come from the broker's own table, and the caller's
+/// process id and working directory from the kernel.
 /// </summary>
+/// <remarks>
+/// Two fields hold text that somebody else chose: the caller chose <see cref="Model"/>, and the provider
+/// <see cref="ProviderCode"/>. Each has a narrow form, and a value that does not fit is left out.
+/// </remarks>
 internal sealed record AuditEntry
 {
     public const string Forward = "forward";
@@ -30,8 +35,20 @@ internal sealed record AuditEntry
     /// <summary>The route as the table lists it, so an account id never appears.</summary>
     public string? Path { get; init; }
 
+    /// <summary>
+    /// The model that the request asked for; absent when it named none, when that is no valid <see cref="ModelId"/>, and when
+    /// the call ended before its body was read.
+    /// </summary>
+    public string? Model { get; init; }
+
     /// <summary>Status the upstream answered with; absent when the request never got an answer.</summary>
     public int? UpstreamStatus { get; init; }
+
+    /// <summary>
+    /// The provider's own code for its error, as <see cref="BodyInspector.ReadErrorCode"/> finds it; absent when there is none or
+    /// the answer was withheld. An answer with a successful status can have one too.
+    /// </summary>
+    public string? ProviderCode { get; init; }
 
     /// <summary>Broker error code when the broker itself ended the call; for <see cref="Stopped"/>, the reason.</summary>
     public string? Error { get; init; }

@@ -42,6 +42,7 @@ public sealed class VaultProtectionTests : IDisposable
         "vault accept-rollback",
         "profile bind . sample-dev",
         "profile set-default sample-dev",
+        "profile set-models sample-dev openrouter",
     ];
 
     public static TheoryData<string> CommandsOfTheService { get; } =

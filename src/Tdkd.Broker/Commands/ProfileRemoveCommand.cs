@@ -18,6 +18,9 @@ internal static class ProfileRemoveCommand
             """
             Shows what the profile holds and asks before it removes anything.
 
+            Its list of models in your config.json is removed as well. With --service it stays, because every user of the service
+            has their own.
+
             This only removes the keys from the vault. A key keeps working until you revoke it at its provider.
             """)
         {
@@ -48,6 +51,9 @@ internal static class ProfileRemoveCommand
         }
 
         vault.Terminal.RequireConsent($"Remove profile {name}?");
+
+        // Read again, because the settings can have changed while the question was waiting for its answer.
+        config = config is null ? null : UserConfigFile.Load(configPath);
         vault.Payload.Profiles.Remove(profile);
         try
         {
@@ -61,15 +67,29 @@ internal static class ProfileRemoveCommand
         vault.Output.WriteLine($"Removed profile {name}.");
         if (config is null)
         {
+            vault.Output.WriteLine(
+                $"A list of models of {name} in the settings of a user stays there. Each user removes their own, without administrator "
+                + $"rights:{Environment.NewLine}  tdkd-broker profile set-models {name} --none");
             return;
         }
 
-        if (config.DefaultProfile == name && vault.TrySetDefaultProfile(
-            config, null, $"{name} is still named as the default profile", "tdkd-broker profile set-default <name>"))
+        if (config.DefaultProfile == name && vault.TryChangeSettings(
+            () => config.SetDefaultProfile(null),
+            $"{name} is still named as the default profile",
+            "tdkd-broker profile set-default <name>"))
         {
             vault.Output.WriteLine(
                 $"{name} was the default profile, and there is none now. To choose one:{Environment.NewLine}"
                 + "  tdkd-broker profile set-default <name>");
+        }
+
+        // A list that stays would count again for a new profile of the same name.
+        if (config.ModelOrders.Any(order => order.Profile == name) && vault.TryChangeSettings(
+            () => config.RemoveModelOrder(name),
+            $"The list of models of {name} is still in the settings",
+            $"tdkd-broker profile set-models {name} --none"))
+        {
+            vault.Output.WriteLine($"Removed the list of models of {name} as well.");
         }
 
         foreach (var project in config.Projects.Where(project => project.Profile == name))

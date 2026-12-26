@@ -1,6 +1,6 @@
 # Exit codes
 
-Both programs tell you with the exit code what kind of problem there was, and print the details on standard error. A published code never changes its meaning, so scripts can rely on it.
+Both programs tell you with the exit code what kind of problem there was, and print the details on standard error. A published code never changes its meaning, so scripts can rely on it. The code of a failed question can come from [a list of models](#with-a-list-of-models).
 
 | Code | Name | Program | Meaning | What to do |
 |---|---|---|---|---|
@@ -9,11 +9,11 @@ Both programs tell you with the exit code what kind of problem there was, and pr
 | 20 | BrokerLocked | tdkd | The broker is locked or not running | Run `tdkd-broker unlock` in your terminal. On a machine with the [broker service](provision-l2.md), run the command in the message, which starts the service again; a service without a key does not run, so [provision one](provision-l2.md) first. |
 | 21 | ProfileNotUnlocked | tdkd | The profile is not unlocked, or does not exist | Unlock the profile the message names. The [broker service](provision-l2.md) has no unlock: there the profile is missing from its vault, and the message names the command that adds it. If you did not expect that name or misspelled it, see [which profile is used](profiles.md#which-profile-is-used). |
 | 22 | ProfileInvalid | tdkd | No valid profile is selected, or config.json or .agents/.tdkd.json is invalid | Correct the file or the name in the message, or [bind the folder to a profile](profiles.md#choose-the-profile-for-a-project). |
-| 30 | BudgetExhausted | tdkd | The daily budget is used up | Wait for the next UTC day, or raise [the limit](budget-and-audit.md#limit-requests-and-tokens) with the command in the message. |
+| 30 | BudgetExhausted | tdkd | The daily budget is used up | Wait for the next UTC day, or raise [the limit](budget-and-audit.md#limit-requests-and-tokens) for the provider that the message names. |
 | 31 | NotAllowed | tdkd | The route, model or provider is not allowed | Compare with `tdkd models`. Allow the model, or add the provider to the profile. |
 | 40 | UpstreamFailed | tdkd | The upstream failed or gave no usable answer (5xx, 408, 409, timeout, or still 429 after retries) | Try again in a minute. The same code comes when the broker itself does not answer within three minutes. If the message says `upstream_response_withheld`, do not: the answer repeated your key or could not be searched for it. Check what runs at that address. |
-| 41 | UpstreamAuthRejected | tdkd | The upstream rejected the credentials or the account, so the user has to act (401, 402, 403, or 429 for a used-up credit or quota) | Check the key, the credit, the limits and the rights of your account at the provider. The message names the provider's own error code when it is a limit. |
-| 42 | UpstreamRequestRejected | tdkd | The upstream rejected the request itself (a 4xx that is not listed above); the same request fails again | Read the reason in the message and change the request. |
+| 41 | UpstreamAuthRejected | tdkd | The upstream rejected the credentials or the account, so the user has to act (401, 402, 403, or 429 for a used-up credit or quota) | Read what the provider answered. Check the key, the credit, the limits and the rights of your account at the provider. A 403 can also be [about the model alone](providers.md#when-a-call-fails). |
+| 42 | UpstreamRequestRejected | tdkd | The upstream rejected the request itself (a 4xx that is not listed above); the same request fails again | Read the reason in the message and change the request. If the reason is the model, choose another one. |
 | 43 | ModelRefused | tdkd | The model or a content filter refused to answer, so there is no judgment | Do not read this as a no. Do not reword the question to get past the refusal; decide without the model. |
 | 50 | ProtocolMismatch | tdkd | The client and the broker speak different protocol versions | Run `tdkd-broker update`, then unlock again. For the broker service, run the command in the message; the service starts again by itself. |
 | 60 | NoTerminal | tdkd-broker | No controlling terminal | Run the command yourself in a terminal window. |
@@ -25,5 +25,15 @@ Both programs tell you with the exit code what kind of problem there was, and pr
 | 70 | InternalError | both | Internal error | Read the message. If it does not help, [open an issue](https://github.com/vinhltt/tdk-decisions/issues) without your question, your settings or any key in it. |
 | 130 | Interrupted | tdkd | Stopped by SIGINT, for example with Ctrl+C | Nothing is wrong. A request that was already sent may still count towards the budget and cost money, so think before you send it again. |
 | 143 | Terminated | tdkd | Stopped by SIGTERM, for example by a time limit | As for 130. Give the command more time if a time limit ended it: `tdkd` can wait for several minutes. |
+
+## With a list of models
+
+When a profile has a [list of models](profiles.md#give-a-profile-a-list-of-models), a failure of one model does not end the command as long as [another one may be asked](providers.md#when-a-model-of-the-list-gives-no-answer).
+
+- **A later model answered:** the code is 0. The lines on standard error are about the models before it.
+- **No model gave an answer:** the code is that of the first entry. The last line says that no model in the list gave an answer, and the lines above it give the reason for each model. Read all of them before you act, because the code tells only the first.
+- **One model stopped the list:** the code and the last message are about that model. This is always so for code 43, and for code 40 when the certificate was not valid or the answer was withheld.
+
+## For agents
 
 Agents get their own instructions for each code with the skill, which `tdkd skill install` writes.

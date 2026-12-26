@@ -166,18 +166,18 @@ internal sealed class OpenVault(IVaultSession session, IUserTerminal terminal, T
     }
 
     /// <summary>
-    /// Changes the default profile after the vault was saved. When that fails, running the command again is no way out, because
+    /// Changes the user's settings after the vault was saved. When that fails, running the command again is no way out, because
     /// its change of the vault is in force. So the failure is reported at the end, with the command that does the rest.
     /// </summary>
-    /// <param name="profile">Null leaves no default.</param>
+    /// <param name="change">Changes a <see cref="UserConfigFile"/> and saves it.</param>
     /// <param name="consequence">What the user has to know when the file stays as it is.</param>
     /// <param name="remedy">The command that does the rest.</param>
     /// <returns>False when the file could not be written.</returns>
-    public bool TrySetDefaultProfile(UserConfigFile config, string? profile, string consequence, string remedy)
+    public bool TryChangeSettings(Action change, string consequence, string remedy)
     {
         try
         {
-            config.SetDefaultProfile(profile);
+            change();
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

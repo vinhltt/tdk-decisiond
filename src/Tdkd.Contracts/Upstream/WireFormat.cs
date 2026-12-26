@@ -4,8 +4,8 @@ namespace Tdkd.Contracts.Upstream;
 
 /// <summary>Request and response shapes the client can speak. A declared endpoint picks one of them.</summary>
 /// <remarks>
-/// The broker reads only the names at the top of the request and the value of <c>model</c>, and from the response only the
-/// input token count in <c>usage</c>.
+/// The broker reads only the names at the top of the request and the value of <c>model</c>. From the response it reads only the
+/// input token count in <c>usage</c> and, when the provider reports an error, the code of that error.
 /// </remarks>
 [JsonConverter(typeof(JsonStringEnumConverter<WireFormat>))]
 public enum WireFormat

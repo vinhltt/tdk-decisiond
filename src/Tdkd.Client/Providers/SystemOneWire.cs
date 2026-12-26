@@ -123,11 +123,23 @@ internal sealed class SystemOneWire(SystemOneDialect dialect, string question)
         {
             foreach (var item in reported.EnumerateObject())
             {
-                probabilities[item.Name] = WireJson.NumberOf(item.Value, "probabilities");
+                probabilities[NameOf(item)] = WireJson.NumberOf(item.Value, "probabilities");
             }
         }
 
         return probabilities;
+    }
+
+    private static string NameOf(JsonProperty item)
+    {
+        try
+        {
+            return item.Name;
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new UpstreamAnswerException("the answer has a name that is not valid text in \"probabilities\"", exception);
+        }
     }
 
     private TokenUsage? ReadUsage(JsonElement response) =>

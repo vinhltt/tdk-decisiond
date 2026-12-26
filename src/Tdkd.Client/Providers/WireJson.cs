@@ -44,10 +44,40 @@ internal static class WireJson
 
     /// <summary>Returns a property that is present and not null.</summary>
     public static JsonElement? Find(JsonElement parent, string name) =>
-        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value)
-            && value.ValueKind != JsonValueKind.Null
+        parent.ValueKind == JsonValueKind.Object && FindProperty(parent, name) is { ValueKind: not JsonValueKind.Null } value
             ? value
             : null;
+
+    private static JsonElement? FindProperty(JsonElement parent, string name)
+    {
+        try
+        {
+            return parent.TryGetProperty(name, out var value) ? value : null;
+        }
+        catch (InvalidOperationException)
+        {
+            // Another property has a name with half a surrogate pair. It must not hide this one, which can be a refusal.
+            return FindAmongReadableNames(parent, name);
+        }
+    }
+
+    private static JsonElement? FindAmongReadableNames(JsonElement parent, string name)
+    {
+        JsonElement? found = null;
+        foreach (var property in parent.EnumerateObject())
+        {
+            try
+            {
+                found = property.NameEquals(name) ? property.Value : found;
+            }
+            catch (InvalidOperationException)
+            {
+                // Not a name this program looks for.
+            }
+        }
+
+        return found;
+    }
 
     public static string? FindText(JsonElement parent, string name)
     {

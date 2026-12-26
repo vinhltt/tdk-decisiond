@@ -43,6 +43,16 @@ tdkd-broker unlock --profile sample-dev
 
 `tdkd status` shows how much of it is used today.
 
+## Keep the judge to one model
+
+If the profile has a [list of models](profiles.md#give-a-profile-a-list-of-models), another model can answer when the first one does not. Probabilities of different models cannot be compared, so the skill tells the agent to ask only the first model of the list for `tdk-judge`. An agent without the skill does not know that. To be sure, say it in the line that declares the judge:
+
+```text
+Judge: use `tdkd` with `--no-fallback`.
+```
+
+You can also name the model yourself, for example with `--provider openrouter` and `--model typesafe/jev-1.16`. If that model gives no answer, the review goes on without the judge.
+
 ## Check that it works
 
 Ask for a judgment directly in your agent:
@@ -67,4 +77,4 @@ The review goes on without the judge and uses its own fallback. At the end, the 
 
 We ran red-team reviews with TDK 1.146.0, Claude Code and OpenRouter, with the line above written into the conversation and with `--judge`. The agent accepted `tdkd` as the judge in every run. The run with an unlocked broker showed the complete table. The runs with a locked broker went on with the fallback and asked for the unlock at the end. In one run, the limit on requests was reached in the middle: the review used its fallback, made up no answers, and asked for a higher limit at the end.
 
-Not tested: a review with more than 6 findings, the other review steps of TDK, `/tdk-judge` on its own, the line in your personal instructions and the judge without `--judge`, the skill installed with `--global`, and a limit on tokens that runs out in the middle.
+Not tested: a profile with a list of models, a review with more than 6 findings, the other review steps of TDK, `/tdk-judge` on its own, the line in your personal instructions and the judge without `--judge`, the skill installed with `--global`, and a limit on tokens that runs out in the middle.

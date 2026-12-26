@@ -4,6 +4,7 @@ using System.Net.Mime;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text.Unicode;
+using Tdkd.Contracts.Configuration;
 using Tdkd.Contracts.Protocol;
 using Tdkd.Contracts.Upstream;
 
@@ -86,17 +87,18 @@ internal sealed class Forwarder(
 
         if (call.Profile is null || call.Binding is null || call.Method is null || call.Path is null)
         {
-            return Record(call, default, Refused(BrokerErrorCodes.InvalidRequest), null);
+            return Record(call, default, Refused(BrokerErrorCodes.InvalidRequest));
         }
 
         var match = table.Find(call.Profile, call.Binding, call.Method, call.Path);
         if (match.Error is not null)
         {
-            return Record(call, match, Refused(match.Error), null);
+            return Record(call, match, Refused(match.Error));
         }
 
         var binding = match.Binding!;
         var route = match.Route!;
+        string? model = null;
 
         byte[]? content;
         using var noRequest = CancellationTokenSource.CreateLinkedTokenSource(clientGone, keyUse.Ended);
@@ -113,18 +115,22 @@ internal sealed class Forwarder(
 
         if (content is null)
         {
-            return Record(call, match, Refused(BrokerErrorCodes.RequestTooLarge), null);
+            return Record(call, match, Refused(BrokerErrorCodes.RequestTooLarge));
         }
 
         var sendsBody = route.Method != HttpMethod.Get.Method;
         if (!sendsBody && content.Length > 0)
         {
-            return Record(call, match, Refused(BrokerErrorCodes.InvalidRequest), null);
+            return Record(call, match, Refused(BrokerErrorCodes.InvalidRequest));
         }
 
-        if (sendsBody && !ModelIsAllowed(binding, route, content))
+        if (sendsBody)
         {
-            return Record(call, match, Refused(BrokerErrorCodes.ModelNotAllowed), null);
+            model = RequestedModel(route, content);
+            if (!ModelIsAllowed(binding, model, content))
+            {
+                return Record(call, match, Refused(BrokerErrorCodes.ModelNotAllowed), model);
+            }
         }
 
         // Counts the request before it is sent. Check and count are one step, so requests that arrive together cannot
@@ -136,12 +142,12 @@ internal sealed class Forwarder(
         }
         catch (BudgetLedgerException)
         {
-            return Record(call, match, Refused(BrokerErrorCodes.InternalError), null);
+            return Record(call, match, Refused(BrokerErrorCodes.InternalError), model);
         }
 
         if (counted is null)
         {
-            return Record(call, match, Refused(BrokerErrorCodes.BudgetExhausted), null);
+            return Record(call, match, Refused(BrokerErrorCodes.BudgetExhausted), model);
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Parse(route.Method), route.Target);
@@ -196,6 +202,9 @@ internal sealed class Forwarder(
                 return Finish(Refused(BrokerErrorCodes.UpstreamResponseWithheld), status, usage, tokens);
             }
 
+            // Read only here, so that an answer that may hold the key leaves nothing in the log.
+            // A provider can still fail after it sent a successful status, so every answer is looked at.
+            var providerCode = BodyInspector.ReadErrorCode(answer, status);
             var outcome = new ForwardOutcome
             {
                 Status = status,
@@ -205,7 +214,7 @@ internal sealed class Forwarder(
                 RetryAfter = SecondsToWait(response),
                 Body = answer,
             };
-            return Finish(outcome, status, usage, tokens);
+            return Finish(outcome, status, usage, tokens, providerCode);
         }
         catch (OperationCanceledException)
         {
@@ -232,7 +241,8 @@ internal sealed class Forwarder(
         }
 
         // Where there is no answer to pass on, the real reason counts: first the end of the keys, and then that of the client.
-        ForwardOutcome Finish(ForwardOutcome outcome, int? status = null, string? usage = null, long? tokens = null)
+        ForwardOutcome Finish(
+            ForwardOutcome outcome, int? status = null, string? usage = null, long? tokens = null, string? providerCode = null)
         {
             var isClientGone = outcome.ClientGone || clientGone.IsCancellationRequested;
             if (isClientGone || outcome.Error is not null)
@@ -242,7 +252,7 @@ internal sealed class Forwarder(
                     : outcome;
             }
 
-            return Record(call, match, outcome, status, usage, tokens);
+            return Record(call, match, outcome, model, status, usage, tokens, providerCode);
         }
     }
 
@@ -300,37 +310,41 @@ internal sealed class Forwarder(
     }
 
     /// <summary>
-    /// A route that names its model in the path uses that one. Otherwise the body has to name exactly one model. With an
-    /// allowlist, a body that cannot be read counts as a model that is not allowed, and so does one with a field the broker
-    /// does not know, because that field could name further models.
+    /// A route that names its model in the path uses that one. Otherwise the body has to name exactly one model; null when it
+    /// does not or cannot be read.
     /// </summary>
-    private static bool ModelIsAllowed(UnlockedBinding binding, UpstreamRoute route, byte[] content)
+    private static string? RequestedModel(UpstreamRoute route, byte[] content) =>
+        route.FixedModel ?? BodyInspector.ReadModel(content).Model;
+
+    /// <summary>
+    /// With an allowlist, a request without a clear model counts as one for a model that is not allowed, and so does a body with
+    /// a field the broker does not know, because that field could name further models.
+    /// </summary>
+    private static bool ModelIsAllowed(UnlockedBinding binding, string? model, byte[] content)
     {
         if (binding.AllowedModels is null)
         {
             return true;
         }
 
-        if (!BodyInspector.HasOnlyFields(content, WireFormats.RequestFields(binding.Format)))
-        {
-            return false;
-        }
-
-        if (route.FixedModel is not null)
-        {
-            return binding.AllowsModel(route.FixedModel);
-        }
-
-        var (lookup, model) = BodyInspector.ReadModel(content);
-        return lookup == ModelLookup.Found && binding.AllowsModel(model!);
+        return BodyInspector.HasOnlyFields(content, WireFormats.RequestFields(binding.Format))
+            && model is not null
+            && binding.AllowsModel(model);
     }
 
     /// <summary>
-    /// Writes the audit entry of a call and returns its outcome. Names come from the frozen table, never from the call, so
-    /// the log holds nothing a caller chose freely.
+    /// Writes the audit entry of a call and returns its outcome. Names come from the frozen table, never from the call. Of what
+    /// the caller chose, only a well-formed model id gets into the log.
     /// </summary>
     private ForwardOutcome Record(
-        ForwardCall call, RouteMatch match, ForwardOutcome outcome, int? upstreamStatus, string? usage = null, long? tokens = null)
+        ForwardCall call,
+        RouteMatch match,
+        ForwardOutcome outcome,
+        string? model = null,
+        int? upstreamStatus = null,
+        string? usage = null,
+        long? tokens = null,
+        string? providerCode = null)
     {
         var entry = new AuditEntry
         {
@@ -340,7 +354,9 @@ internal sealed class Forwarder(
             Binding = match.Binding?.Name,
             Method = match.Route?.Method,
             Path = match.Route?.TemplatePath,
+            Model = model is not null && ModelId.IsValid(model) ? model : null,
             UpstreamStatus = upstreamStatus,
+            ProviderCode = providerCode,
             Error = outcome.KeysWiped ? KeysWipedError : outcome.ClientGone ? ClientGoneError : outcome.Error,
             InputTokens = tokens,
             Usage = usage,

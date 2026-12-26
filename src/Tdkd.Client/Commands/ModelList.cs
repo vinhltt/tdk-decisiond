@@ -14,6 +14,26 @@ internal sealed record ModelList
     public string? Profile { get; init; }
 
     public required IReadOnlyList<ProviderModels> Providers { get; init; }
+
+    /// <summary>
+    /// The models that a request without a provider and a model asks one after the other. Absent when the profile has no list
+    /// or one provider was asked for.
+    /// </summary>
+    public IReadOnlyList<ListedModel>? ModelOrder { get; init; }
+}
+
+internal sealed record ListedModel
+{
+    public required string Provider { get; init; }
+
+    /// <summary>
+    /// With the default of the provider where the entry names no model. Absent when that is not known, because the provider is
+    /// not available.
+    /// </summary>
+    public string? Model { get; init; }
+
+    /// <summary>Why the entry is skipped, in the words of <c>fallback_from</c>. Absent when it is asked.</summary>
+    public string? Problem { get; init; }
 }
 
 internal sealed record ProviderModels

@@ -58,6 +58,7 @@ public sealed class ProfileCommandTests : IDisposable
         foreach (var args in new string[][]
         {
             ["profile", "add", "--", name], ["profile", "bind", "--", _world.PathOf(), name], ["profile", "set-default", "--", name],
+            ["profile", "set-models", "--", name, "openrouter"],
         })
         {
             var result = await _world.RunAsync(new UserAtTerminal(), args);
@@ -187,6 +188,7 @@ public sealed class ProfileCommandTests : IDisposable
             (["profile", "set-provider", "sample-dev", "openrouter"], [_world.TypePassphrase()], "is now the default provider"),
             (["profile", "set-default", "sample-work"], [], "sample-work is now the default profile."),
             (["profile", "bind", _world.PathOf(), "sample-dev"], [], "now uses profile sample-dev."),
+            (["profile", "set-models", "sample-dev", "openrouter/sample-1"], [], "1. openrouter/sample-1"),
             (["profile", "list"], [_world.TypePassphrase()], "sample-work  yes      none"),
             (["profile", "rm", "sample-work"], [_world.TypePassphrase(), PtyStep.TypeText("[y/N] ", "y\n")], "Removed profile sample-work."),
         ];

@@ -30,10 +30,13 @@ internal sealed class CloudflareAdapter(string question = ProviderCatalog.Questi
 
     public UpstreamRequest BuildRequest(DecisionRequest request)
     {
-        if (request.Model is not (null or DefaultModel or ModelInBody))
+        if (request.Model is { } model && FullIdOf(model) is null)
         {
             throw new ClientException(
-                ExitCodes.NotAllowed, $"this version can use only the model {DefaultModel} on Cloudflare Workers AI");
+                ExitCodes.NotAllowed, $"this version can use only the model {DefaultModel} on Cloudflare Workers AI")
+            {
+                Kind = FailureKind.ModelNotAllowed,
+            };
         }
 
         ClefStateLimit.RequireFits(request);
@@ -47,12 +50,11 @@ internal sealed class CloudflareAdapter(string question = ProviderCatalog.Questi
         return _wire.ReadResponse(request, source, DefaultModel, output);
     }
 
-    public UpstreamError ReadError(JsonElement response)
-    {
-        var code = WireJson.Find(response, "errors") is { ValueKind: JsonValueKind.Array } errors
-            ? errors.EnumerateArray().Select(error => WireJson.FindCode(error, "code")).FirstOrDefault(code => code is not null)
-            : null;
-        return new UpstreamError(
-            code == DailyAllocationUsedUp ? UpstreamErrorKind.AccountLimit : UpstreamErrorKind.Other, code);
-    }
+    public UpstreamErrorKind ReadError(JsonElement response) =>
+        WireJson.Find(response, "errors") is { ValueKind: JsonValueKind.Array } errors
+            && errors.EnumerateArray().Any(error => WireJson.FindCode(error, "code") == DailyAllocationUsedUp)
+            ? UpstreamErrorKind.AccountLimit
+            : UpstreamErrorKind.Other;
+
+    public string? FullIdOf(string model) => model is DefaultModel or ModelInBody ? DefaultModel : null;
 }

@@ -365,11 +365,34 @@ public sealed class BrokerConnectionTests : IDisposable
         await broker.GetStatusAsync(TestContext.Current.CancellationToken);
         await first.DisposeAsync();
 
-        var response = await broker.ForwardAsync("sample-dev", "openrouter", Question, TestContext.Current.CancellationToken);
+        var response = await broker.ForwardAsync(
+            "sample-dev", "openrouter", Question, new SendWindow(TimeProvider.System), TestContext.Current.CancellationToken);
 
         Assert.Equal(200, response.Status);
         Assert.NotNull(second);
         Assert.Equal((0, 2), (first.Forwarded.Count, second.Forwarded.Count));
+        await second.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_new_broker_that_comes_too_late_gets_no_question()
+    {
+        var first = await FakeBroker.StartAsync(_client.UserSocket);
+        FakeBroker? second = null;
+        _client.OnPause = async () =>
+        {
+            _client.Clock.Advance(TimeSpan.FromSeconds(271));
+            second ??= await FakeBroker.StartAsync(_client.UserSocket);
+        };
+        using var broker = CreateBrokerClient();
+        await broker.GetStatusAsync(TestContext.Current.CancellationToken);
+        await first.DisposeAsync();
+
+        await Assert.ThrowsAsync<BrokerNotRunningException>(() => broker.ForwardAsync(
+            "sample-dev", "openrouter", Question, new SendWindow(_client.Clock), TestContext.Current.CancellationToken));
+
+        Assert.NotNull(second);
+        Assert.Empty(second.Requests);
         await second.DisposeAsync();
     }
 
@@ -395,9 +418,10 @@ public sealed class BrokerConnectionTests : IDisposable
         using var broker = CreateBrokerClient(TimeSpan.FromMilliseconds(500));
 
         var failure = await Assert.ThrowsAsync<ClientException>(
-            () => broker.ForwardAsync("sample-dev", "openrouter", Question, TestContext.Current.CancellationToken));
+            () => broker.ForwardAsync(
+                "sample-dev", "openrouter", Question, new SendWindow(TimeProvider.System), TestContext.Current.CancellationToken));
 
-        Assert.Equal(ExitCodes.UpstreamFailed, failure.ExitCode);
+        Assert.Equal((ExitCodes.UpstreamFailed, FailureKind.BrokerUnusable), (failure.ExitCode, failure.Kind));
         Assert.Contains("either the broker hangs or the upstream is slow", failure.Message);
         Assert.Contains("may still cost money", failure.Message);
         Assert.Single(silent.Forwarded);

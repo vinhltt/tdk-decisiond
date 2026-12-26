@@ -18,7 +18,7 @@ internal sealed class TypeSafeAdapter(string question = ProviderCatalog.Question
         _wire.ReadResponse(request, source, ModelOf(request), WireJson.ParseObject(body));
 
     // The provider documents what each status means and no code for a refusal or for an account without credit.
-    public UpstreamError ReadError(JsonElement response) => UpstreamError.Unknown;
+    public UpstreamErrorKind ReadError(JsonElement response) => UpstreamErrorKind.Other;
 
     private static string ModelOf(DecisionRequest request) => request.Model ?? DefaultModel;
 }

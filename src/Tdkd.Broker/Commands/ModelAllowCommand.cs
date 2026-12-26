@@ -1,10 +1,13 @@
 using System.CommandLine;
+using Tdkd.Contracts.Configuration;
 
 namespace Tdkd.Broker.Commands;
 
 internal static class ModelAllowCommand
 {
-    private const int MaxModelLength = 200;
+    /// <summary>Said by every command that takes a model id.</summary>
+    public static readonly string ModelIdRule =
+        $"A model id has 1 to {ModelId.MaxLength} visible characters, without spaces or accents.";
 
     public static Command Create(Func<CommandEnvironment> environment)
     {
@@ -57,10 +60,9 @@ internal static class ModelAllowCommand
                 throw new CommandException("Name the models to allow, or use --any to allow all of them, but not both.");
             }
 
-            if (!added.All(IsModelId))
+            if (!added.All(ModelId.IsValid))
             {
-                throw new CommandException(
-                    $"A model id has 1 to {MaxModelLength} visible characters, without spaces or accents.");
+                throw new CommandException(ModelIdRule);
             }
 
             return OpenVault.RunAsync(parsed, environment(), vault =>
@@ -78,7 +80,4 @@ internal static class ModelAllowCommand
         });
         return command;
     }
-
-    private static bool IsModelId(string text) =>
-        text.Length is > 0 and <= MaxModelLength && text.All(c => c is > ' ' and <= '~');
 }

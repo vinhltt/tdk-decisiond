@@ -71,7 +71,7 @@ internal static class SampleQuestions
         {
             var text = Result.ExitCode == ExitCodes.Success
                 ? Result.StandardOutput
-                : $"exit code {Result.ExitCode}: {Result.StandardError}";
+                : $"exit code {Result.ExitCode}: {PublicLog.ErrorOf(Result)}";
             var milliseconds = Time.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture);
             return $"| {binding} | {Question.Command} | {milliseconds} ms | `{text.ReplaceLineEndings(" ").Trim()}` |";
         }

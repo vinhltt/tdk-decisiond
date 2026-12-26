@@ -33,6 +33,8 @@ internal sealed class UserConfigFile
 
     public IReadOnlyList<ProjectMapping> Projects => _config.Projects;
 
+    public IReadOnlyList<ModelOrder> ModelOrders => _config.ModelOrder;
+
     /// <summary>Returns the defaults when the file does not exist; the first change creates it.</summary>
     /// <exception cref="CommandException">The file is damaged. It is never overwritten in that state.</exception>
     public static UserConfigFile Load(string path)
@@ -52,7 +54,8 @@ internal sealed class UserConfigFile
         {
             var root = JsonNode.Parse(content, documentOptions: ReadOptions) as JsonObject;
             var config = root.Deserialize(ContractsJsonContext.Default.UserConfig);
-            if (root is null || config is null || config.Projects.Any(project => project is null))
+            if (root is null || config is null || config.Projects.Any(project => project is null)
+                || config.ModelOrder.Any(order => order is null || order.Models.Any(choice => choice is null)))
             {
                 throw Damaged(path, "does not hold the settings of this program");
             }
@@ -64,6 +67,11 @@ internal sealed class UserConfigFile
         catch (JsonException exception)
         {
             throw Damaged(path, exception.LineNumber is { } line ? $"is not valid near line {line + 1}" : "is not valid");
+        }
+        catch (InvalidOperationException)
+        {
+            // A name or text with half a surrogate pair is valid JSON, and this is noticed only when it is read.
+            throw Damaged(path, "is not valid");
         }
     }
 
@@ -103,6 +111,67 @@ internal sealed class UserConfigFile
 
         entry[NameOf(nameof(ProjectMapping.Profile))] = profile;
         Save();
+    }
+
+    /// <summary>Makes a profile ask these models. Replaces its earlier list and leaves those of other profiles alone.</summary>
+    /// <param name="models">1 to <see cref="ModelOrder.MaxModels"/> choices, the first one first.</param>
+    public void SetModelOrder(string profile, IReadOnlyList<ModelChoice> models)
+    {
+        var field = NameOf(nameof(UserConfig.ModelOrder));
+        if (_root[field] is not JsonArray orders)
+        {
+            _root[field] = orders = [];
+        }
+
+        var known = OrdersOf(orders, profile);
+        var order = known.FirstOrDefault();
+        if (order is null)
+        {
+            order = new JsonObject { [NameOf(nameof(ModelOrder.Profile))] = profile };
+            orders.Add((JsonNode)order);
+        }
+
+        // A profile has one list. A file that somebody edited can hold more, and then nobody could tell which one counts.
+        foreach (var other in known.Skip(1))
+        {
+            orders.Remove(other);
+        }
+
+        order[NameOf(nameof(ModelOrder.Models))] = new JsonArray([.. models.Select(ToJson)]);
+        Save();
+    }
+
+    /// <returns>False when the profile had no list; the file stays as it is then.</returns>
+    public bool RemoveModelOrder(string profile)
+    {
+        var field = NameOf(nameof(UserConfig.ModelOrder));
+        if (_root[field] is not JsonArray orders || OrdersOf(orders, profile) is not { Count: > 0 } known)
+        {
+            return false;
+        }
+
+        known.ForEach(order => orders.Remove(order));
+        if (orders.Count == 0)
+        {
+            _root.Remove(field);
+        }
+
+        Save();
+        return true;
+    }
+
+    private static List<JsonObject> OrdersOf(JsonArray orders, string profile) =>
+        [.. orders.OfType<JsonObject>().Where(order => (string?)order[NameOf(nameof(ModelOrder.Profile))] == profile)];
+
+    private static JsonNode ToJson(ModelChoice choice)
+    {
+        var node = new JsonObject { [NameOf(nameof(ModelChoice.Provider))] = choice.Provider };
+        if (choice.Model is not null)
+        {
+            node[NameOf(nameof(ModelChoice.Model))] = choice.Model;
+        }
+
+        return node;
     }
 
     private static string NameOf(string property) => JsonNamingPolicy.SnakeCaseLower.ConvertName(property);

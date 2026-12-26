@@ -42,7 +42,10 @@ internal sealed class UserAtTerminal : IUserTerminal
     /// <param name="type">Called when the prompt appears, so it can use what was shown before.</param>
     public UserAtTerminal Types(string prompt, Func<string> type) => Expect(new Reply(prompt, true, type));
 
-    public UserAtTerminal Answers(string prompt, string text) => Expect(new Reply(prompt, false, () => text));
+    public UserAtTerminal Answers(string prompt, string text) => Answers(prompt, () => text);
+
+    /// <param name="answer">Called when the prompt appears, so something else can happen while the command waits.</param>
+    public UserAtTerminal Answers(string prompt, Func<string> answer) => Expect(new Reply(prompt, false, answer));
 
     /// <summary>Ends the input at a prompt, as Ctrl-D does.</summary>
     public UserAtTerminal LeavesAt(string prompt, bool isHidden = false) => Expect(new Reply(prompt, isHidden, () => null));

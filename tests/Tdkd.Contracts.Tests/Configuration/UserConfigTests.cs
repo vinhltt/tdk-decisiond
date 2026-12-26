@@ -36,12 +36,28 @@ public class UserConfigTests
         Assert.Null(config.DefaultProfile);
         Assert.Empty(config.Projects);
         Assert.Empty(config.LocalEndpoints);
+        Assert.Empty(config.ModelOrder);
+    }
+
+    [Fact]
+    public void Reads_the_models_of_a_profile_in_their_order()
+    {
+        var config = Read(
+            """{"model_order":[{"profile":"sample-dev","models":[{"provider":"openrouter","model":"sample/one"},{"provider":"sample-gw"}]}]}""");
+
+        var order = Assert.Single(config.ModelOrder);
+        Assert.Equal("sample-dev", order.Profile);
+        Assert.Equal([new ModelChoice("openrouter", "sample/one"), new ModelChoice("sample-gw")], order.Models);
     }
 
     [Theory]
     [InlineData("""{"projects":[{"path":"/home/sample"}]}""")]
     [InlineData("""{"projects":null}""")]
     [InlineData("""{"local_endpoints":[{"name":"sample-local","origin":"http://127.0.0.1:1","format":"sample"}]}""")]
+    [InlineData("""{"model_order":null}""")]
+    [InlineData("""{"model_order":[{"profile":"sample-dev"}]}""")]
+    [InlineData("""{"model_order":[{"profile":"sample-dev","models":null}]}""")]
+    [InlineData("""{"model_order":[{"profile":"sample-dev","models":[{"model":"sample"}]}]}""")]
     public void Incomplete_entries_are_rejected(string json)
     {
         Assert.Throws<JsonException>(() => Read(json));

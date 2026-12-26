@@ -18,9 +18,9 @@ A request is one judgment about some content. Provider-independent, it has a `ki
 
 - Field names use snake case. An unknown field and a field that appears twice are errors, so a mistake is not silently ignored.
 - `state` is a JSON string, object or array. It must not be empty, so `{}` and `[]` are refused too. Use an object with named fields when the content has parts, for example `{"claim": "...", "excerpt": "..."}`.
-- `model` is an optional field with a model id; `tdkd decide` has no `--model` flag. Leave it out to use `default_model` from `tdkd models`.
+- `model` is an optional field with a model id; `tdkd decide` has no `--model` flag. Leave it out, so that the user's settings decide: `model_order` in the output of `tdkd models`, or without one `default_model`.
 - Send it with `tdkd decide` on standard input, or with `--request-file <path>`. The size limit is 10 MiB, far more than a question needs.
-- The Clef models of Cloudflare cut off the end of a long state without an error, so `tdkd` refuses a state that might be cut, with exit code 2. The message names the limit in bytes. Shorten the state to what the question needs; do not switch to another model.
+- The Clef models of Cloudflare cut off the end of a long state without an error, so `tdkd` refuses a state that might be cut, with exit code 2. The message names the limit in bytes. Shorten the state to what the question needs; do not switch to another model. With a list of models, `tdkd` skips such a model and asks the next one.
 
 The shortcuts build the same request: `tdkd is`, `tdkd choose` and `tdkd score` take `--question`, `--option` and `--state-file`. The file becomes a string state. Without `--state-file`, the question is sent as the state too, because providers refuse a request without content.
 
@@ -68,7 +68,7 @@ A score places the content on an ordered scale. It takes 2 to 10 levels. Give th
 ## Running the command
 
 - Quote the text of `--question` and `--option` in single quotes. The shell expands `$` and backticks inside double quotes before `tdkd` runs, which can send the value of a variable. When a text holds a single quote, when options need descriptions, and in PowerShell, which has other rules for quotes, write the request to a file and send it with `tdkd decide --request-file <path>`.
-- Give the command at least 6 minutes. After a rate limit it tries up to three times more, with pauses of up to 30 seconds, and the broker waits up to 60 seconds for each answer. A call you cut off may still use budget.
+- Give the command at least 6 minutes. After a rate limit it tries up to three times more, with pauses of up to 30 seconds, and the broker waits up to 60 seconds for each answer. It sends nothing later than 270 seconds after the start, also with a list of models. A call you cut off may still use budget.
 
 ## Before a series of calls
 
@@ -77,9 +77,11 @@ Compare the whole series with what is left today. `tdkd status` prints it for ea
 - What is left is the second number minus the first, here 188 requests and 497000 input tokens. A number without `of` has no limit. Check both.
 - Count every request: a choice with its companion noul is two. Each new try after a rate limit counts as well, so leave a reserve.
 - For the tokens, take one for each byte of all requests together.
+- Each provider has its own budget. When `tdkd status` shows a list of models, start when the first provider in it, or one of the others, has room for the whole series. Do not count an entry that is marked as skipped. When only another provider has the room, expect answers of different models, and say so before you start.
+- With `--no-fallback`, only the first provider in the list counts.
 
 ## Reading the probability
 
-- A probability from one model is not comparable with one from another model. Providers calibrate differently. Always report `model`, `provider` and `profile` with it, and never apply a threshold that was set for one model to another.
+- A probability from one model is not comparable with one from another model. Providers calibrate differently. Always report `model`, `provider` and `profile` with it, and never apply a threshold that was set for one model to another. An answer with `fallback_from` comes from another model than the first one, so a threshold tuned for the first one does not hold for it.
 - **The unsettled zone.** A noul with a probability of yes from 0.3 to 0.7 is not settled; report it as unsettled and not as yes or no. Above 0.7 reads as yes and below 0.3 as no. For a choice, when the top two probabilities differ by less than 0.15, report both options as a low separation. These are starting points; use the thresholds of the workflow that called you when it has its own, and do not fit them again to a handful of cases.
 - When `p` is absent, the provider did not report a probability. Say so; do not invent one.

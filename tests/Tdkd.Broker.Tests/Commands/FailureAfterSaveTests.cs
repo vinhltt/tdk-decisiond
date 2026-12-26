@@ -91,6 +91,30 @@ public sealed class FailureAfterSaveTests : IDisposable
     }
 
     [Fact]
+    public async Task A_profile_is_removed_although_its_list_of_models_stays()
+    {
+        _world.WithProfile();
+        await _world.RunAsync(new UserAtTerminal(), "profile", "set-models", "sample-dev", "openrouter", "typesafe");
+        var repair = BreakWritesOfSettings();
+
+        var removed = await _world.RunAsync(
+            _world.UserWithPassphrase.Answers("Remove profile sample-dev?", "y"), "profile", "rm", "sample-dev");
+
+        Assert.Empty(_world.Read(payload => payload.Profiles));
+        Assert.Equal(ExitCodes.InternalError, removed.ExitCode);
+        Assert.Contains("Removed profile sample-dev", removed.Output);
+        Assert.DoesNotContain("list of models", removed.Output);
+        Assert.Contains("The vault is saved, so do not run this command again.", removed.Error);
+        Assert.Contains("The list of models of sample-dev is still in the settings", removed.Error);
+        Assert.Contains("'tdkd-broker profile set-models sample-dev --none'", removed.Error);
+
+        repair();
+        var remedy = await _world.RunAsync(new UserAtTerminal(), "profile", "set-models", "sample-dev", "--none");
+        Assert.Equal(ExitCodes.Success, remedy.ExitCode);
+        Assert.DoesNotContain("model_order", _world.ReadConfig());
+    }
+
+    [Fact]
     public async Task Both_failures_after_a_save_are_reported()
     {
         _world.WithVault();
