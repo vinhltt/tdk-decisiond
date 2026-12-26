@@ -11,12 +11,12 @@
     {
       "name": "tdkd",
       "description": "Teaches an agent to ask decision models for a probability, a pick or a score through tdkd, while tdkd-broker, which only the user runs, holds the keys. Install the tdkd programs first.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "source": {
         "source": "url",
         "url": "https://github.com/vinhltt/tdk-decisions.git",
-        "ref": "v1.0.0",
-        "sha": "d0d3adf52943c7759e3db12d0069b11f4a851f3c"
+        "ref": "v1.1.0",
+        "sha": "502a451edd0a5a2c0a1afbc57b8901a6c4180e68"
       },
       "homepage": "https://github.com/vinhltt/tdk-decisions",
       "license": "MIT"
