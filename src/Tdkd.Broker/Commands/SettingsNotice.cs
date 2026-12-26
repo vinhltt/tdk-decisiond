@@ -37,11 +37,16 @@ internal static class SettingsNotice
                 + $"{Environment.NewLine}  tdkd-broker profile set-models {profile.Name} <entry>...");
         }
 
-        if (config.Profiles.GetValueOrDefault(profile.Name)?.Providers.Keys
-            .Any(name => BindingNames.Canonical(name) == removed.Name) == true)
+        var limited = config.Profiles.GetValueOrDefault(profile.Name)?.Providers.Keys
+            .Where(name => BindingNames.Canonical(name) == removed.Name).ToList() ?? [];
+        if (limited.Count > 0)
         {
+            // Like an entry of a list, limits count only for the name as the vault has it.
+            var effect = limited.Contains(removed.Name)
+                ? "They count again when it comes back."
+                : $"tdkd ignores them, because they are written for {limited[0]}.";
             vault.Output.WriteLine(
-                $"The settings of {profile.Name} still have batch limits for {removed.Name}. They count again when it comes back. To "
+                $"The settings of {profile.Name} still have batch limits for {removed.Name}. {effect} To "
                 + $"remove them:{Environment.NewLine}  tdkd-broker rate-limit rm --profile {profile.Name} --provider {removed.Name}");
         }
     }

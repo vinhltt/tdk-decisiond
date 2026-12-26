@@ -161,7 +161,7 @@ The limits count from the next batch on, without an unlock. They are stored in y
 }
 ```
 
-The name of a provider can also be an [endpoint of your own](custom-endpoints.md), with or without a key. A name that your vault does not have does no harm. `tdkd` stops with exit code 22 when a number is out of range, when an entry is empty, when a name is not valid, or when it appears twice.
+The name of a provider can also be an [endpoint of your own](custom-endpoints.md), with or without a key. Write a name exactly as `tdkd status` shows it. A name that your vault does not have, such as `OpenRouter` with capital letters, does no harm, but its limits do not count. `tdkd` stops with exit code 22 when a number is out of range, when an entry is empty, when a name is not valid, or when it appears twice.
 
 Know these limits of the limits:
 

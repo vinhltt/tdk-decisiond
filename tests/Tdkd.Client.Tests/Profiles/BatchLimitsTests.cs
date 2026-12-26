@@ -30,6 +30,12 @@ public class BatchLimitsTests
     public void Each_number_comes_from_the_most_exact_level_that_has_it(string provider, string? profile, string limits) =>
         Assert.Equal(limits, Read(Documented, provider, profile));
 
+    /// <summary>A list of models skips an entry in another spelling, so limits in one do not count either.</summary>
+    [Fact]
+    public void A_name_counts_only_as_the_vault_spells_it() => Assert.Equal(
+        "2 at a time (default), no limit per minute (default)",
+        Read("""{"providers":{"OpenRouter":{"rate_limits":{"max_parallel":4}}}}""", "openrouter", null));
+
     [Theory]
     [InlineData("{}")]
     [InlineData("""{"rate_limits":{},"providers":{"openrouter":{}},"profiles":{"sample-dev":{}}}""")]

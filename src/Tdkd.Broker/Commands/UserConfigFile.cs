@@ -196,13 +196,23 @@ internal sealed class UserConfigFile
         }
     }
 
-    /// <summary>Removes the limits of one level, and every object around them that is empty then.</summary>
+    /// <summary>
+    /// Removes the limits of one level, and every object around them that is empty then. A person can have written the file, so the
+    /// provider is removed in every spelling.
+    /// </summary>
     /// <returns>False when the level had no limits; the file stays as it is then.</returns>
-    public bool RemoveRateLimits(string? profile, string? provider) => Remove(PathTo(profile, provider));
+    public bool RemoveRateLimits(string? profile, string? provider)
+    {
+        var providers = profile is null ? _config.Providers : _config.Profiles.GetValueOrDefault(profile)?.Providers;
+        List<string?> spellings = provider is null
+            ? [null]
+            : [.. providers?.Keys.Where(name => BindingNames.Canonical(name) == provider) ?? []];
+        return SaveIf(spellings.Count(spelling => Remove(PathTo(profile, spelling))) > 0);
+    }
 
     /// <summary>Removes everything that counts for one profile alone, apart from its list of models.</summary>
     /// <returns>False when there was nothing; the file stays as it is then.</returns>
-    public bool RemoveProfileSettings(string profile) => Remove([NameOf(nameof(UserConfig.Profiles)), profile]);
+    public bool RemoveProfileSettings(string profile) => SaveIf(Remove([NameOf(nameof(UserConfig.Profiles)), profile]));
 
     private static bool HasEmptyEntry(IReadOnlyDictionary<string, ProviderSettings> providers) =>
         providers.Values.Any(provider => provider is null);
@@ -225,6 +235,17 @@ internal sealed class UserConfigFile
         return path;
     }
 
+    private bool SaveIf(bool isChanged)
+    {
+        if (isChanged)
+        {
+            Save();
+        }
+
+        return isChanged;
+    }
+
+    /// <summary>Removes what the path leads to, and every object around it that is empty then. The caller saves.</summary>
     private bool Remove(IReadOnlyList<string> path)
     {
         List<JsonObject> around = [_root];
@@ -248,7 +269,6 @@ internal sealed class UserConfigFile
             around[depth - 1].Remove(path[depth - 1]);
         }
 
-        Save();
         return true;
     }
 

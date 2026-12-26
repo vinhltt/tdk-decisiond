@@ -202,6 +202,38 @@ public sealed class RateLimitCommandTests : IDisposable
         Assert.Equal(before, _world.ReadConfig());
     }
 
+    /// <summary>The client does not read another spelling as the provider, but the user can still get rid of it.</summary>
+    [Fact]
+    public async Task Limits_in_another_spelling_are_removed_by_the_command_that_the_notice_names()
+    {
+        _world.WithProfile(CommandWorld.Provider("openrouter", _world.NewSecret()));
+        _world.WriteConfig(OwnLimits.Replace("openrouter", "OpenRouter", StringComparison.Ordinal));
+
+        var removed = await _world.RunAsync(
+            _world.UserWithPassphrase.Answers("Remove", "y"), "key", "rm", "openrouter", "--profile", CommandWorld.Profile);
+        Assert.Contains("tdkd ignores them, because they are written for OpenRouter.", removed.Output);
+        var command = removed.Output.ReplaceLineEndings("\n").Split('\n').Single(line => line.Contains("rate-limit rm", StringComparison.Ordinal));
+
+        var result = await _world.RunAsync(new UserAtTerminal(), command.Trim().Split(' ')[1..]);
+
+        Assert.Contains("Removed the batch limits for openrouter in profile sample-dev.", result.Output);
+        AssertConfig(
+            """{"schema_version":1,"rate_limits":{"max_parallel":3},"providers":{"OpenRouter":{"rate_limits":{"requests_per_minute":20}}}}""");
+        await RunAsync("rm --provider openrouter");
+        AssertConfig("""{"schema_version":1,"rate_limits":{"max_parallel":3}}""");
+    }
+
+    [Fact]
+    public async Task Every_spelling_of_a_provider_is_removed()
+    {
+        _world.WriteConfig(
+            """{"schema_version":1,"providers":{"OpenRouter":{"rate_limits":{"max_parallel":2}},"openrouter":{"rate_limits":{"max_parallel":3}}}}""");
+
+        await RunAsync("rm --provider OPENROUTER");
+
+        AssertConfig("""{"schema_version":1}""");
+    }
+
     private Task<CommandResult> RunAsync(string command) =>
         _world.RunAsync(new UserAtTerminal(), ["rate-limit", .. command.Split(' ')]);
 
