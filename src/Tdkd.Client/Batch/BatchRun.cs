@@ -40,6 +40,13 @@ internal sealed class BatchRun(
     /// <summary>Set once the batch sends nothing any more: what a question gets that is open then.</summary>
     private BatchError? _ending;
 
+    /// <summary>
+    /// For a question whose broker ended before it passed on the answer, when it is too late to ask again. Another broker may be
+    /// running by then, so nobody has to unlock one.
+    /// </summary>
+    public static ClientException LostWithoutTimeLeft() => OutOfTime(
+        "the broker ended before it passed on an answer, and there was no time left to ask again");
+
     /// <summary>Returns when every question is settled.</summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -98,19 +105,18 @@ internal sealed class BatchRun(
                 ? new Outcome(question.ReadAnswer(response), null)
                 : new Outcome(null, question.ReadError(response), response.RetryAfter);
         }
+        catch (BrokerNotRunningException) when (!window.IsOpen)
+        {
+            return new Outcome(null, LostWithoutTimeLeft());
+        }
         catch (ClientException failure)
         {
             return new Outcome(null, failure);
         }
         catch (OperationCanceledException) when (end.IsCancellationRequested)
         {
-            return new Outcome(null, new ClientException(
-                ExitCodes.UpstreamFailed,
-                $"no answer came until the batch had to end, {MaxDuration.TotalSeconds} seconds after its start. The question may "
-                + "still cost money")
-            {
-                Kind = FailureKind.OutOfTime,
-            });
+            return new Outcome(null, OutOfTime(
+                $"no answer came until the batch had to end, {MaxDuration.TotalSeconds} seconds after its start"));
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -119,6 +125,9 @@ internal sealed class BatchRun(
             return new Outcome(null, new ClientException(exitCode, message, exception));
         }
     }
+
+    private static ClientException OutOfTime(string problem) =>
+        new(ExitCodes.UpstreamFailed, $"{problem}. The question may still cost money") { Kind = FailureKind.OutOfTime };
 
     private void Settle(RunningQuestion question, Outcome outcome)
     {

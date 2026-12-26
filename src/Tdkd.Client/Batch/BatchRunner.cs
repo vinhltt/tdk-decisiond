@@ -43,7 +43,13 @@ internal sealed class BatchRunner(ClientContext context, SendWindow window, Canc
                     pacer = CreatePacer(session, route);
                     questions = Prepare(entries, route, upstream =>
                     {
-                        var client = broker.ForQuestion(stop => pacer.StartAgainAsync(context.Delay, stop));
+                        var client = broker.ForQuestion(async stop =>
+                        {
+                            if (!await pacer.StartAgainAsync(context.Delay, stop))
+                            {
+                                throw BatchRun.LostWithoutTimeLeft();
+                            }
+                        });
                         return (
                             stop => client.ForwardAsync(route.Source.Profile, route.Source.Provider, upstream, window, stop),
                             client);

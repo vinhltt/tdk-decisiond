@@ -17,7 +17,9 @@ internal static class BatchReason
     public const string BrokerUnusable = "broker_unusable";
     public const string ProfileInvalid = "profile_invalid";
 
-    public static string Of(ClientException failure) => FallbackRule.Decide(failure).Reason ?? failure switch
+    public static string Of(ClientException failure) => failure.Kind == FailureKind.OutOfTime
+        ? OutOfTime
+        : FallbackRule.Decide(failure).Reason ?? failure switch
     {
         { Kind: FailureKind.Refusal } => Refused,
         { Kind: FailureKind.BrokerError, BrokerCode: { } code } when BrokerErrorCodes.Find(code) is not null => code,

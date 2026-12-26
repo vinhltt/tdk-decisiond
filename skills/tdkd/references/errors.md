@@ -47,7 +47,7 @@ With `--no-fallback`, only the first model is asked, and the table applies to it
 
 - `not_sent`: the batch stopped, because every other question would fail too. Look at the question whose failure stopped it, and do what the table says for its code.
 - `rate_limited`: `tdkd` waited as long as it could. Do not send the questions again yourself. Tell the user, who can slow the batch down with `tdkd-broker rate-limit set --provider <name> --requests-per-minute <count>`.
-- `out_of_time`: the time was up before the question was sent. Send those questions in one more batch.
+- `out_of_time`: the time was up before the question got an answer. Send those questions in one more batch. When the `message` says that a question may still cost money, it was sent already, so ask it again only when the answer matters.
 - `timeout`, `unreachable`, `upstream_failed` or `unusable_answer`: the question may already be charged, so `tdkd` did not repeat it. Ask it again only once, and only when the answer matters.
 - `refused`: the model or a content filter declined this question, as for code 43.
 - Anything else: do what the table says for the `exit_code`.

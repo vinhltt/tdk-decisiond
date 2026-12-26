@@ -147,13 +147,18 @@ internal sealed class RequestPacer(BatchLimits limits, SendWindow window, TimePr
         }
     }
 
+    /// <returns>Never negative: that would look like time that is left, and nothing can wait for it.</returns>
     private TimeSpan TimeToWait()
     {
-        var untilPauseEnds = _pauseEnd - Now;
-        var untilNextMinute = limits.RequestsPerMinute.Value > 0 && _starts.Count >= limits.RequestsPerMinute.Value
-            ? _starts.Peek() + Minute - Now
-            : TimeSpan.Zero;
-        return untilPauseEnds > untilNextMinute ? untilPauseEnds : untilNextMinute;
+        var next = _pauseEnd;
+        if (limits.RequestsPerMinute.Value > 0 && _starts.Count >= limits.RequestsPerMinute.Value
+            && _starts.Peek() + Minute is var minuteEnd && minuteEnd > next)
+        {
+            next = minuteEnd;
+        }
+
+        var left = next - Now;
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
 
     private void CountStart()

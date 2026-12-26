@@ -70,8 +70,8 @@ internal sealed class BrokerClient : IDisposable
     /// <summary>Longer than a broker waits for an upstream, so that the broker's own answer normally arrives first.</summary>
     public TimeSpan ForwardTimeout { get; init; } = TimeSpan.FromMinutes(3);
 
-    /// <summary>Asked before a call is sent a second time, for example to wait for its turn. False keeps it from being sent.</summary>
-    public Func<CancellationToken, Task<bool>> MaySendAgainAsync { get; init; } = _ => Task.FromResult(true);
+    /// <summary>Runs before a call is sent a second time, for example to wait for its turn. A failure keeps it from being sent.</summary>
+    public Func<CancellationToken, Task> BeforeSendingAgainAsync { get; init; } = _ => Task.CompletedTask;
 
     /// <summary>What to tell the user about the broker that answered.</summary>
     public BrokerGuidance Guidance => new(_connected?.Level ?? ProtectionLevel.L1, _os);
@@ -82,10 +82,10 @@ internal sealed class BrokerClient : IDisposable
     /// Returns a client for one of several questions that are asked at the same time. It talks to the same broker, but it knows by
     /// itself what happened to its own question.
     /// </summary>
-    public BrokerClient ForQuestion(Func<CancellationToken, Task<bool>> maySendAgainAsync) => new(_context)
+    public BrokerClient ForQuestion(Func<CancellationToken, Task> beforeSendingAgainAsync) => new(_context)
     {
         ForwardTimeout = ForwardTimeout,
-        MaySendAgainAsync = maySendAgainAsync,
+        BeforeSendingAgainAsync = beforeSendingAgainAsync,
         _connected = _connected,
     };
 
@@ -143,9 +143,8 @@ internal sealed class BrokerClient : IDisposable
         // reports no status any more, so whoever does is the next broker.
         await _delay(WaitsForNewBroker[0], cancellationToken);
         await GetStatusAsync(failures: 1, cancellationToken);
-        return await MaySendAgainAsync(cancellationToken) && window.IsOpen
-            ? await ForwardOnceAsync(profile, binding, upstream, window, cancellationToken)
-            : throw lost;
+        await BeforeSendingAgainAsync(cancellationToken);
+        return window.IsOpen ? await ForwardOnceAsync(profile, binding, upstream, window, cancellationToken) : throw lost;
     }
 
     private Task<UpstreamResponse> ForwardOnceAsync(

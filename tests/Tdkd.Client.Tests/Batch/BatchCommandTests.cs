@@ -187,11 +187,11 @@ public sealed class BatchCommandTests : IDisposable
     {
         _client.WriteConfig(OneAtATime);
         await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
-        broker.Forward = _ => broker.Forwarded.Count % 6 == 0 ? FakeBroker.Noul(0.9) : Busy(1);
+        broker.Forward = _ => broker.Forwarded.Count % 4 == 0 ? FakeBroker.Noul(0.9) : Busy(1);
 
         Assert.Equal(ExitCodes.Success, Ask(Questions(3)).ExitCode);
 
-        Assert.Equal(15, _client.Pauses.Count);
+        Assert.Equal(9, _client.Pauses.Count);
     }
 
     [Fact]
@@ -226,6 +226,54 @@ public sealed class BatchCommandTests : IDisposable
         Assert.Empty(broker.Forwarded);
     }
 
+    /// <summary>The user has unlocked again shortly before the end, so nobody has to unlock anything.</summary>
+    [Fact]
+    public async Task A_question_that_lost_its_broker_and_cannot_wait_for_its_turn_is_out_of_time()
+    {
+        _client.WriteConfig("""{"rate_limits":{"max_parallel":1,"requests_per_minute":1}}""");
+        await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
+        broker.Forward = request =>
+        {
+            if (QuestionIn(request) != "q1")
+            {
+                return null;
+            }
+
+            _client.Clock.Advance(TimeSpan.FromSeconds(440));
+            return FakeBroker.Noul(0.9);
+        };
+
+        var batch = Ask(Questions(3));
+
+        Assert.Equal(ExitCodes.BatchIncomplete, batch.ExitCode);
+        Assert.Equal(["q1", "q2 40 out_of_time", "q3 40 out_of_time"], batch.Outcomes.Order());
+        Assert.Contains("The question may still cost money", (string)batch.ErrorOf("q2")["message"]!);
+        Assert.DoesNotContain("unlock", batch.Error + batch.Output);
+        Assert.Equal(2, broker.Forwarded.Count);
+    }
+
+    [Theory]
+    [InlineData(479.95, false)] // The time is up while the client looks for the next broker.
+    [InlineData(479.95, true)] // The same, and no other broker comes.
+    [InlineData(485, false)]
+    public async Task A_question_that_loses_its_broker_when_the_time_is_up_is_out_of_time(double seconds, bool isLastBroker)
+    {
+        _client.WriteConfig("""{"rate_limits":{"max_parallel":1,"requests_per_minute":1}}""");
+        await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
+        broker.Forward = _ =>
+        {
+            _client.Clock.Advance(TimeSpan.FromSeconds(seconds));
+            broker.IsStopping = isLastBroker;
+            return null;
+        };
+
+        var batch = Ask(Questions(2));
+
+        Assert.Equal(ExitCodes.UpstreamFailed, batch.ExitCode);
+        Assert.Equal(["q1 40 out_of_time", "q2 40 out_of_time"], batch.Outcomes.Order());
+        Assert.Single(broker.Forwarded);
+    }
+
     [Fact]
     public async Task A_question_that_is_still_running_after_540_seconds_is_given_up_on()
     {
@@ -247,7 +295,7 @@ public sealed class BatchCommandTests : IDisposable
         var batch = Ask(Questions(3));
         isGivenUpOn.Set();
 
-        Assert.Equal(["q1", "q2 40 timeout", "q3 40 out_of_time"], batch.Outcomes.Order());
+        Assert.Equal(["q1", "q2 40 out_of_time", "q3 40 out_of_time"], batch.Outcomes.Order());
         Assert.Contains("540 seconds after its start. The question may still cost money", (string)batch.ErrorOf("q2")["message"]!);
     }
 
@@ -423,7 +471,7 @@ public sealed class BatchCommandTests : IDisposable
     [Fact]
     public async Task No_more_requests_start_in_a_minute_than_the_settings_allow()
     {
-        _client.WriteConfig("""{"providers":{"openrouter":{"rate_limits":{"requests_per_minute":2}}}}""");
+        _client.WriteConfig("""{"providers":{"openrouter":{"rate_limits":{"max_parallel":1,"requests_per_minute":2}}}}""");
         await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
         var seconds = new List<double>();
         broker.Forward = _ =>

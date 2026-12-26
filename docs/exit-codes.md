@@ -53,7 +53,7 @@ Each line without an answer has the `exit_code` that `tdkd decide` would have en
 | `unusable_answer` | The answer is too large, cannot be read or contradicts itself | Yes |
 | `refused` | The model or a content filter refused to answer. This is not a no | Yes |
 | `rate_limited` | The provider limits the rate, and waiting did not help or would take too long | No |
-| `out_of_time` | The question could not be sent within 480 seconds after the start | No |
+| `out_of_time` | The time was up: the question could not be sent, or sent again, within 480 seconds after the start, or had no answer after 540. If it was sent, it may still cost money, and the message says so | No |
 | `unauthorized`, `account_limit`, `forbidden` | HTTP 401, 402 or 403, or a code for a used-up credit or quota | No |
 | `budget` | Your [daily budget](budget-and-audit.md#limit-requests-and-tokens) for the provider is used up | No |
 | `provider_not_available`, `model_not_allowed` | The profile does not have the provider or does not allow the model | No |

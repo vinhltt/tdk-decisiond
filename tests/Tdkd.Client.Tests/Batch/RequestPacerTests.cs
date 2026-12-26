@@ -72,8 +72,8 @@ public class RequestPacerTests
     {
         var pacer = Create();
         pacer.TryStart(0, out var limited, out _);
-        pacer.TryPause(limited, TimeSpan.FromSeconds(1));
-        Advance(1);
+        pacer.TryPause(limited, asked: null);
+        Advance(5);
         pacer.TryStart(0, out var probe, out _);
         pacer.Finish(probe, isAnswered: false);
 
@@ -98,6 +98,18 @@ public class RequestPacerTests
         Advance(15);
         Assert.True(Start(pacer, running: 0).IsStarted);
         Assert.Equal((false, null), Start(pacer, running: 1));
+    }
+
+    /// <summary>The oldest start of the last minute is longer ago than a minute, so there is nothing to wait for but no time either.</summary>
+    [Fact]
+    public async Task A_request_that_wants_to_start_again_after_the_end_gets_no_turn()
+    {
+        var pacer = Create(requestsPerMinute: 1);
+        pacer.TryStart(0, out _, out _);
+        Advance(481);
+
+        Assert.False(await pacer.StartAgainAsync(
+            (wait, _) => throw new InvalidOperationException($"It waits for {wait}"), TestContext.Current.CancellationToken));
     }
 
     [Fact]
