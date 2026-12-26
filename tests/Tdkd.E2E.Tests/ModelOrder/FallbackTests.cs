@@ -114,6 +114,7 @@ public class FallbackTests
 
         Assert.Equal((ExitCodes.UpstreamFailed, ""), (answer.ExitCode, answer.StandardOutput));
         Assert.Contains(BrokerErrorCodes.UpstreamResponseWithheld, answer.StandardError);
+        Assert.Equal(FirstModel, TextOf(Assert.Single(CallsIn(user)), "model"));
         Assert.Empty(other.Requests);
         user.AssertNothingLeaked(key);
     }

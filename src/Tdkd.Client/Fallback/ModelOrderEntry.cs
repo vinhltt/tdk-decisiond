@@ -22,8 +22,25 @@ internal sealed record ModelOrderEntry(
 
     public static string NameOf(string provider, string? model) => model is null ? provider : $"{provider}/{model}";
 
+    /// <summary>
+    /// The whole list, in its order. Two entries can turn out to be one model only here, for example when one of them names the
+    /// default of its provider and the other names no model.
+    /// </summary>
+    public static IReadOnlyList<ModelOrderEntry> ResolveAll(
+        IReadOnlyList<ModelChoice> order, UnlockedProfile profile, BrokerGuidance guidance)
+    {
+        var seen = new HashSet<(string Provider, string Model)>();
+        return
+        [
+            .. order.Select(choice => Resolve(choice, profile, guidance))
+                .Select(entry => entry.FullModelId is not { } id || seen.Add((entry.Provider, id))
+                    ? entry
+                    : entry with { Problem = Known(FailureKind.Duplicate, "the list has the same provider and model before") }),
+        ];
+    }
+
     /// <summary>An entry names only what the broker offers. An endpoint in <c>config.json</c> without a key is never used.</summary>
-    public static ModelOrderEntry Resolve(ModelChoice choice, UnlockedProfile profile, BrokerGuidance guidance)
+    private static ModelOrderEntry Resolve(ModelChoice choice, UnlockedProfile profile, BrokerGuidance guidance)
     {
         try
         {
@@ -44,8 +61,7 @@ internal sealed record ModelOrderEntry(
         }
     }
 
-    private static ClientException NotAllowed(string problem) => new(ExitCodes.NotAllowed, SafeText.OneLine(problem))
-    {
-        Kind = FailureKind.ModelNotAllowed,
-    };
+    private static ClientException NotAllowed(string problem) => Known(FailureKind.ModelNotAllowed, SafeText.OneLine(problem));
+
+    private static ClientException Known(FailureKind kind, string problem) => new(ExitCodes.NotAllowed, problem) { Kind = kind };
 }

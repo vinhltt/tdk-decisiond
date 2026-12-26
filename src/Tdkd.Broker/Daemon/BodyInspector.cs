@@ -179,8 +179,29 @@ internal static class BodyInspector
         }
     }
 
-    private static JsonElement? Find(JsonElement parent, string name) =>
-        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) ? value : null;
+    /// <summary>Another property whose name is not valid text does not hide the one that is looked for.</summary>
+    private static JsonElement? Find(JsonElement parent, string name)
+    {
+        if (parent.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        JsonElement? found = null;
+        foreach (var property in parent.EnumerateObject())
+        {
+            try
+            {
+                found = property.NameEquals(name) ? property.Value : found;
+            }
+            catch (InvalidOperationException)
+            {
+                // Not a name this program looks for.
+            }
+        }
+
+        return found;
+    }
 
     /// <summary>
     /// Returns a number or a name in snake case. Anything else is free text, which may hold whatever the provider quotes, so it

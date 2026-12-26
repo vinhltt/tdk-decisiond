@@ -36,13 +36,13 @@ public class LiveModelOrderTests
         await user.LockAsync();
         key.AssertNotLeakedBy(user);
         var output = TestContext.Current.TestOutputHelper!;
-        output.WriteLine($"exit code {answer.ExitCode}: {answer.StandardOutput}{answer.StandardError}");
+        output.WriteLine($"exit code {answer.ExitCode}: {answer.StandardOutput}{PublicLog.ErrorOf(answer)}");
         output.WriteLine(SharedFile.ReadAllText(user.AuditLog));
 
         Assert.Equal(ExitCodes.Success, answer.ExitCode);
         var skipped = Assert.Single(JsonDocument.Parse(answer.StandardOutput).RootElement.GetProperty("fallback_from").EnumerateArray());
         Assert.Equal((provider, MissingModel), (skipped.GetProperty("provider").GetString(), skipped.GetProperty("model").GetString()));
-        Assert.InRange(skipped.GetProperty("status").GetInt32(), 400, 499);
+        Assert.Equal("request_rejected", skipped.GetProperty("reason").GetString());
         Assert.Contains($"\"model\":\"{MissingModel}\"", SharedFile.ReadAllText(user.AuditLog));
     }
 }

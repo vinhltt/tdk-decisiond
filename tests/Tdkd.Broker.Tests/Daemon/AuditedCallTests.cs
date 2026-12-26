@@ -143,6 +143,7 @@ public sealed class AuditedCallTests
     [InlineData(429, """{"error":{"code":429,"metadata":{"limit_source":"key_limit","raw":"free text"}}}""", "key_limit")]
     [InlineData(400, """{"success":false,"errors":[{"code":7003,"message":"free text"}]}""", "7003")]
     [InlineData(403, """{"error":{"code":"free text","type":"free text"}}""", null)]
+    [InlineData(403, """{"error":{"code":"sample_code","\ud800 a name that is long enough":1}}""", "sample_code")]
     [InlineData(500, "free text", null)]
     [InlineData(200, """{"error":{"code":"sample_code"}}""", "sample_code")]
     [InlineData(200, """{"answers":{},"error":null}""", null)]

@@ -157,11 +157,12 @@ internal static class StatusCommand
 
         output.WriteLine($"models of {session.Selected!.Name}, in the order to ask:");
         var profile = broker?.Status.Profiles.FirstOrDefault(item => item.Name == session.Selected.Name);
+        var entries = profile is null
+            ? null
+            : ModelOrderEntry.ResolveAll(order, profile, new BrokerGuidance(broker!.Address.Level, os));
         for (var index = 0; index < order.Count; index++)
         {
-            var entry = profile is null
-                ? null
-                : ModelOrderEntry.Resolve(order[index], profile, new BrokerGuidance(broker!.Address.Level, os));
+            var entry = entries?[index];
             var name = order[index].Model is null
                 ? $"{order[index].Provider}, default model{(entry?.Model is { } model ? $" {SafeText.OneLine(model)}" : "")}"
                 : ModelOrderEntry.NameOf(order[index].Provider, order[index].Model);

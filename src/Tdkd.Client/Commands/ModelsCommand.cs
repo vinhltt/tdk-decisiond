@@ -57,14 +57,14 @@ internal static class ModelsCommand
                     AllowedModels = binding.AllowedModels,
                 }),
         ],
-        ModelOrder = provider is null ? order?.Select(choice => Describe(choice, profile, guidance)).ToList() : null,
+        ModelOrder = provider is null && order is not null
+            ?
+            [
+                .. ModelOrderEntry.ResolveAll(order, profile, guidance).Select(entry =>
+                    new ListedModel { Provider = entry.Provider, Model = entry.Model, Problem = entry.ProblemReason }),
+            ]
+            : null,
     };
-
-    private static ListedModel Describe(ModelChoice choice, UnlockedProfile profile, BrokerGuidance guidance)
-    {
-        var entry = ModelOrderEntry.Resolve(choice, profile, guidance);
-        return new ListedModel { Provider = entry.Provider, Model = entry.Model, Problem = entry.ProblemReason };
-    }
 
     private static ProviderModels Describe(LocalEndpoint endpoint) => new()
     {

@@ -17,7 +17,6 @@ internal sealed class ModelOrderWalk(
     UnlockedProfile profile, IReadOnlyList<ModelChoice> order, BrokerGuidance guidance, SendWindow window, TextWriter error)
 {
     private readonly List<SkippedModel> _skipped = [];
-    private readonly HashSet<(string Provider, string Model)> _seen = [];
     private readonly HashSet<string> _failedProviders = new(StringComparer.Ordinal);
 
     /// <param name="askAsync">Asks one model of one provider or endpoint of the profile.</param>
@@ -28,9 +27,8 @@ internal sealed class ModelOrderWalk(
         Func<BindingStatus, string, CancellationToken, Task<DecisionAnswer>> askAsync, CancellationToken cancellationToken)
     {
         (string Name, ClientException Failure)? first = null;
-        for (var index = 0; index < order.Count; index++)
+        foreach (var (index, entry) in ModelOrderEntry.ResolveAll(order, profile, guidance).Index())
         {
-            var entry = ModelOrderEntry.Resolve(order[index], profile, guidance);
             try
             {
                 RequireWorthAsking(entry);
@@ -58,14 +56,14 @@ internal sealed class ModelOrderWalk(
     /// <exception cref="ClientException">It is known without a request that the entry gives no answer.</exception>
     private void RequireWorthAsking(ModelOrderEntry entry)
     {
-        if (entry.FullModelId is { } id && !_seen.Add((entry.Provider, id)))
+        if (entry.Problem?.Kind != FailureKind.Duplicate && _failedProviders.Contains(entry.Provider))
         {
-            throw Known(FailureKind.Duplicate, "the list has the same provider and model before");
-        }
-
-        if (_failedProviders.Contains(entry.Provider))
-        {
-            throw Known(FailureKind.ProviderFailedBefore, "the failure before was one of the whole account at this provider");
+            // The exit code is never used, because the first entry has none before it.
+            throw new ClientException(
+                ExitCodes.NotAllowed, "the failure before was one of the whole account at this provider")
+            {
+                Kind = FailureKind.ProviderFailedBefore,
+            };
         }
 
         if (entry.Problem is { } problem)
@@ -110,8 +108,4 @@ internal sealed class ModelOrderWalk(
             first.Failure.ExitCode,
             $"no model in the list of the profile {profile.Name} gave an answer; the lines above say why.{notAsked}{advice}");
     }
-
-    // The exit code is never used, because the first entry has none before it.
-    private static ClientException Known(FailureKind kind, string problem) =>
-        new(ExitCodes.NotAllowed, problem) { Kind = kind };
 }

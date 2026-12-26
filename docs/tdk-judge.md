@@ -45,7 +45,7 @@ tdkd-broker unlock --profile sample-dev
 
 ## Keep the judge to one model
 
-If the profile has a [list of models](profiles.md#give-a-profile-a-list-of-models), another model can answer when the first one does not. Probabilities of different models cannot be compared. When every judgment has to come from one known model, say so in the line that declares the judge. This line allows only the first model of the list:
+If the profile has a [list of models](profiles.md#give-a-profile-a-list-of-models), another model can answer when the first one does not. Probabilities of different models cannot be compared, so the skill tells the agent to ask only the first model of the list for `tdk-judge`. An agent without the skill does not know that. To be sure, say it in the line that declares the judge:
 
 ```text
 Judge: use `tdkd` with `--no-fallback`.

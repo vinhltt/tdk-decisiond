@@ -92,7 +92,7 @@ public sealed class StatusCommandTests : IDisposable
     [Fact]
     public async Task The_list_of_models_is_shown_with_its_problems_while_the_broker_can_tell_them()
     {
-        _client.WriteConfig("""{"default_profile":"sample-dev","model_order":[{"profile":"sample-dev","models":[{"provider":"openrouter","model":"sample/model-1"},{"provider":"openrouter"},{"provider":"typesafe"},{"provider":"gemini","model":"sample-model-2"}]}]}""");
+        _client.WriteConfig("""{"default_profile":"sample-dev","model_order":[{"profile":"sample-dev","models":[{"provider":"openrouter","model":"sample/model-1"},{"provider":"openrouter"},{"provider":"openrouter","model":"typesafe/jev-1.16"},{"provider":"gemini","model":"sample-model-2"}]}]}""");
         var ofLocked = _client.Run("status");
         await using var broker = await FakeBroker.StartAsync(_client.UserSocket);
         broker.Status = FakeBroker.StatusWith(FakeBroker.ProfileWith(
@@ -108,7 +108,7 @@ public sealed class StatusCommandTests : IDisposable
             models of sample-dev, in the order to ask:
               1. openrouter/sample/model-1
               2. openrouter, default model
-              3. typesafe, default model
+              3. openrouter/typesafe/jev-1.16
               4. gemini/sample-model-2
             built-in providers:
             """.ReplaceLineEndings("\n"),
@@ -118,7 +118,7 @@ public sealed class StatusCommandTests : IDisposable
             models of sample-dev, in the order to ask:
               1. openrouter/sample/model-1; skipped: model_not_allowed
               2. openrouter, default model typesafe/jev-1.16
-              3. typesafe, default model jev-1.16.0
+              3. openrouter/typesafe/jev-1.16; skipped: duplicate
               4. gemini/sample-model-2; skipped: provider_not_available
             built-in providers:
             """.ReplaceLineEndings("\n"),

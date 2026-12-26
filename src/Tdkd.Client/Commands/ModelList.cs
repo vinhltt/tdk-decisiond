@@ -32,7 +32,7 @@ internal sealed record ListedModel
     /// </summary>
     public string? Model { get; init; }
 
-    /// <summary>Why the entry is skipped: <c>provider_not_available</c> or <c>model_not_allowed</c>. Absent when it is asked.</summary>
+    /// <summary>Why the entry is skipped, in the words of <c>fallback_from</c>. Absent when it is asked.</summary>
     public string? Problem { get; init; }
 }
 
