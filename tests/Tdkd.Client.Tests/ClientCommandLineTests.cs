@@ -9,7 +9,7 @@ public class ClientCommandLineTests
     public void Every_command_is_registered()
     {
         Assert.Equal(
-            ["choose", "decide", "is", "models", "score", "skill install", "skill print", "status"],
+            ["choose", "decide", "decide-batch", "is", "models", "score", "skill install", "skill print", "status"],
             LeafCommands(ClientCommandLine.CreateRoot()).Order(StringComparer.Ordinal));
     }
 

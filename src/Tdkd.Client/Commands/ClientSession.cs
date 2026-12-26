@@ -31,6 +31,10 @@ internal sealed class ClientSession : IDisposable
     public IReadOnlyList<ModelChoice>? ModelOrder =>
         _config.ModelOrder.FirstOrDefault(order => order.Profile == Selected?.Name)?.Models;
 
+    /// <summary>How fast a batch may ask a provider or an endpoint.</summary>
+    /// <param name="profile">Null when none is selected.</param>
+    public BatchLimits LimitsFor(string provider, string? profile) => BatchLimits.In(_config, provider, profile);
+
     public void Dispose() => Broker.Dispose();
 
     /// <summary>Returns the selected profile as the broker reports it.</summary>

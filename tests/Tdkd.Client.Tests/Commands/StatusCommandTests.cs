@@ -29,7 +29,21 @@ public sealed class StatusCommandTests : IDisposable
             ExpiresAt = new DateTimeOffset(2026, 1, 2, 10, 30, 0, TimeSpan.FromHours(7)),
         };
         _client.WriteProjectFile("""{"profile":"sample-dev"}""");
-        _client.WriteConfig("""{"local_endpoints":[{"name":"sample-local","origin":"http://127.0.0.1:1","format":"systemone"}]}""");
+        _client.WriteConfig(
+            """
+            {
+              "local_endpoints": [
+                {"name":"sample-local","origin":"http://127.0.0.1:1","format":"systemone"},
+                {"name":"openrouter","origin":"http://127.0.0.1:2","format":"systemone"}
+              ],
+              "rate_limits": {"requests_per_minute":0},
+              "providers": {
+                "openrouter": {"rate_limits":{"requests_per_minute":20}},
+                "sample-local": {"rate_limits":{"max_parallel":8}}
+              },
+              "profiles": {"sample-dev":{"providers":{"openrouter":{"rate_limits":{"max_parallel":4}}}}}
+            }
+            """);
         _client.Host = new HostFacts { Groups = ["lxd", "sudo"] };
         _client.NewerVersion = "9.9.9";
 
@@ -56,10 +70,14 @@ public sealed class StatusCommandTests : IDisposable
             unlocked profiles:
               sample-dev
                 openrouter (default): provider, https://upstream.example, key source local-vault, used today: 3 of 200 requests, 900 input tokens
+                  batch limits: 4 at a time (profile), 20 requests per minute (provider)
                 sample-endpoint: endpoint, openai-decisions, https://upstream.example, key source env, used today: 3 of 200 requests, 900 input tokens
+                  batch limits: 2 at a time (default), no limit per minute (root)
               sample-other
             built-in providers: typesafe, openrouter, openai, gemini, vercel-ai-gateway, cloudflare
             local endpoint: sample-local, systemone, http://127.0.0.1:1, no key
+              batch limits: 8 at a time (provider), no limit per minute (root)
+            local endpoint: openrouter, systemone, http://127.0.0.1:2, no key; ignored, because the name belongs to a provider
             """,
             result.Output.ReplaceLineEndings("\n").TrimEnd());
     }

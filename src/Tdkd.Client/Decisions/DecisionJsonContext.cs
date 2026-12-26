@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Tdkd.Client.Batch;
 using Tdkd.Client.Commands;
 
 namespace Tdkd.Client.Decisions;
@@ -16,5 +17,7 @@ namespace Tdkd.Client.Decisions;
 [JsonSerializable(typeof(DecisionRequest))]
 [JsonSerializable(typeof(DecisionAnswer))]
 [JsonSerializable(typeof(ModelList))]
+[JsonSerializable(typeof(BatchRequest))]
+[JsonSerializable(typeof(BatchLine))]
 [JsonSerializable(typeof(string))]
 internal sealed partial class DecisionJsonContext : JsonSerializerContext;

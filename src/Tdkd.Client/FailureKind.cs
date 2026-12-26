@@ -39,6 +39,12 @@ internal enum FailureKind
     /// <summary>An earlier entry of the same list has the same provider and model.</summary>
     Duplicate,
 
+    /// <summary>A local endpoint, which is called without the broker, took too long. It may have worked on the question.</summary>
+    EndpointTimeout,
+
+    /// <summary>A local endpoint does not run or broke off the connection.</summary>
+    EndpointUnreachable,
+
     /// <summary>The command has run for so long that it sends nothing any more.</summary>
     OutOfTime,
 }

@@ -24,7 +24,7 @@ public class ExitCodesTests
     [Fact]
     public void Published_numbers_do_not_change()
     {
-        int[] published = [0, 2, 20, 21, 22, 30, 31, 40, 41, 42, 43, 50, 60, 61, 62, 63, 64, 65, 70, 130, 143];
+        int[] published = [0, 2, 20, 21, 22, 30, 31, 40, 41, 42, 43, 44, 50, 60, 61, 62, 63, 64, 65, 70, 130, 143];
 
         Assert.Equal(published, ExitCodes.All.Select(info => info.Code));
     }

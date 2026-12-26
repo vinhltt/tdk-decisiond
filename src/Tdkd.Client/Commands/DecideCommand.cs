@@ -7,11 +7,7 @@ internal static class DecideCommand
 {
     public static Command Create(ClientContext context)
     {
-        var requestFile = new Option<string>("--request-file")
-        {
-            Description = "File with the request JSON; standard input is read when this is omitted",
-            HelpName = "path",
-        };
+        var requestFile = ClientOptions.RequestFile("the request JSON");
         var provider = ClientOptions.Provider();
         var profile = ClientOptions.Profile();
         var noFallback = ClientOptions.NoFallback();
@@ -26,20 +22,9 @@ internal static class DecideCommand
         command.SetAction((parsed, cancellationToken) => AnswerOutput.AskAndPrintAsync(
             context,
             parsed,
-            () => RequestInput.ParseRequest(ReadRequest(context, parsed.GetValue(requestFile))),
+            () => RequestInput.ParseRequest(RequestInput.ReadFileOrInput(context, parsed.GetValue(requestFile))),
             new DecisionTarget(parsed.GetValue(provider), parsed.GetValue(profile), parsed.GetValue(noFallback)),
             cancellationToken));
         return command;
-    }
-
-    private static string ReadRequest(ClientContext context, string? file)
-    {
-        if (file is not null)
-        {
-            return RequestInput.ReadFile(file);
-        }
-
-        using var input = context.OpenStandardInput();
-        return RequestInput.ReadText(input, "standard input");
     }
 }

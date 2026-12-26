@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Tdkd.Contracts;
 
 namespace Tdkd.Client.Decisions;
@@ -25,6 +26,19 @@ internal static class RequestInput
         {
             throw Unreadable($"cannot read {SafeText.OneLine(path)}", exception);
         }
+    }
+
+    /// <param name="path">Null reads standard input.</param>
+    /// <exception cref="ClientException">The same.</exception>
+    public static string ReadFileOrInput(ClientContext context, string? path)
+    {
+        if (path is not null)
+        {
+            return ReadFile(path);
+        }
+
+        using var input = context.OpenStandardInput();
+        return ReadText(input, "standard input");
     }
 
     /// <param name="name">Names the source in an error message.</param>
@@ -55,11 +69,15 @@ internal static class RequestInput
     }
 
     /// <summary>Parses the request JSON of <c>decide</c>.</summary>
-    public static DecisionRequest ParseRequest(string json)
+    public static DecisionRequest ParseRequest(string json) => Parse(json, DecisionJsonContext.Default.DecisionRequest);
+
+    /// <summary>Parses a request that may have more fields than the one of <c>decide</c>.</summary>
+    public static TRequest Parse<TRequest>(string json, JsonTypeInfo<TRequest> type)
+        where TRequest : DecisionRequest
     {
         try
         {
-            return JsonSerializer.Deserialize(json, DecisionJsonContext.Default.DecisionRequest)
+            return JsonSerializer.Deserialize(json, type)
                 ?? throw Unreadable("the request is invalid: it must be a JSON object");
         }
         catch (JsonException exception)

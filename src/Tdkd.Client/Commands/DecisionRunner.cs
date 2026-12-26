@@ -13,16 +13,13 @@ namespace Tdkd.Client.Commands;
 /// <param name="error">Gets a line for each model of a list that gave no answer.</param>
 internal sealed class DecisionRunner(ClientContext context, SendWindow window, TextWriter error)
 {
-    // A local endpoint uses no key and no budget, so its answers belong to no profile when none is selected.
-    private const string NoProfile = "none";
-
     public async Task<DecisionAnswer> RunAsync(
         DecisionRequest request, DecisionTarget target, CancellationToken cancellationToken)
     {
         DecisionRequestValidator.Validate(request);
         using var session = new ClientSession(context, target.Profile);
         return target.Provider is not null && session.FindLocalEndpoint(target.Provider) is var (endpoint, origin)
-            ? await AskLocalEndpointAsync(request, endpoint, origin, session.Selected?.Name ?? NoProfile, cancellationToken)
+            ? await AskLocalEndpointAsync(request, endpoint, origin, session.Selected?.Name, cancellationToken)
             : await AskThroughBrokerAsync(request, session, target, cancellationToken);
     }
 
@@ -42,9 +39,8 @@ internal sealed class DecisionRunner(ClientContext context, SendWindow window, T
         return await AskBindingAsync(binding, request.Model ?? BindingChoice.DefaultModel(binding), cancellationToken);
 
         Task<DecisionAnswer> AskBindingAsync(BindingStatus asked, string model, CancellationToken token) => AskAsync(
-            BindingChoice.AdapterFor(asked).Adapter,
-            request with { Model = model },
-            new AnswerSource(asked.Name, profile.Name),
+            DecisionRoute.To(asked, model, profile.Name),
+            request,
             (upstream, stop) => session.Broker.ForwardAsync(profile.Name, asked.Name, upstream, window, stop),
             token);
     }
@@ -53,35 +49,28 @@ internal sealed class DecisionRunner(ClientContext context, SendWindow window, T
         DecisionRequest request,
         LocalEndpoint endpoint,
         UpstreamOrigin origin,
-        string profile,
+        string? profile,
         CancellationToken cancellationToken)
     {
         using var client = new LocalEndpointClient(origin);
         return await AskAsync(
-            ProviderCatalog.ForEndpoint(endpoint.Format).Adapter,
-            request with { Model = request.Model ?? endpoint.Model },
-            new AnswerSource(endpoint.Name, profile),
-            client.SendAsync,
-            cancellationToken);
+            DecisionRoute.To(endpoint, request.Model, profile), request, client.SendAsync, cancellationToken);
     }
 
     private async Task<DecisionAnswer> AskAsync(
-        IProviderAdapter adapter,
+        DecisionRoute route,
         DecisionRequest request,
-        AnswerSource source,
         Func<UpstreamRequest, CancellationToken, Task<UpstreamResponse>> sendAsync,
         CancellationToken cancellationToken)
     {
-        var upstream = adapter.BuildRequest(request);
+        var upstream = route.BuildRequest(request);
         var response = await UpstreamCall.SendAsync(
-            source.Provider, token => sendAsync(upstream, token), adapter.ReadError, window, context.Delay, cancellationToken);
-        try
-        {
-            return adapter.ParseResponse(request, source, response.Body);
-        }
-        catch (ClientException reason) when (reason is UpstreamAnswerException or ModelRefusedException)
-        {
-            throw UpstreamFailure.InSuccess(source.Provider, response, adapter.ReadError, reason);
-        }
+            route.Source.Provider,
+            token => sendAsync(upstream, token),
+            route.Adapter.ReadError,
+            window,
+            context.Delay,
+            cancellationToken);
+        return route.ReadAnswer(request, response);
     }
 }

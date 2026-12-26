@@ -68,17 +68,45 @@ A score places the content on an ordered scale. It takes 2 to 10 levels. Give th
 ## Running the command
 
 - Quote the text of `--question` and `--option` in single quotes. The shell expands `$` and backticks inside double quotes before `tdkd` runs, which can send the value of a variable. When a text holds a single quote, when options need descriptions, and in PowerShell, which has other rules for quotes, write the request to a file and send it with `tdkd decide --request-file <path>`.
-- Give the command at least 6 minutes. After a rate limit it tries up to three times more, with pauses of up to 30 seconds, and the broker waits up to 60 seconds for each answer. It sends nothing later than 270 seconds after the start, also with a list of models. A call you cut off may still use budget.
+- Give a command with one question at least 6 minutes. After a rate limit it tries up to three times more. It waits 1, 2 and 4 seconds, or as long as the provider asks, up to 30 seconds. When the provider asks for more than that, the command does not wait: it fails at once with exit code 40. The broker waits up to 60 seconds for each answer. Nothing is sent later than 270 seconds after the start, also with a list of models. A call you cut off may still use budget.
+
+## Several questions
+
+Send two or more questions with one `tdkd decide-batch`. It keeps to the user's limits and pauses all questions together when the provider limits the rate. Several `tdkd` processes at once cannot do that, so never start them for one series.
+
+Write one request on each line, in a file or on standard input. A line is the request JSON of `tdkd decide` with an `id`:
+
+```json
+{"id":"finding-1.holds","kind":"noul","question":"The excerpt has no default for a missing file.","state":"..."}
+{"id":"finding-2.holds","kind":"noul","question":"The retry rule covers timeouts.","state":"..."}
+```
+
+- An `id` has 1 to 64 letters, digits, dots, underscores or dashes and is unique in the batch. A batch has 1 to 500 questions and at most 10 MiB.
+- One model answers the whole batch: name the same `model` in every line, or none. With a list of models, only the first one is asked, and no other one steps in. So the command has no `--no-fallback`.
+- When one line is wrong, the message names it, the exit code is 2, and nothing was sent. Fix that line and run the batch once more.
+- Use a time limit of 10 minutes. The command sends nothing later than 480 seconds after the start and ends within 540 seconds.
+- Write the output to a file in the scratch folder. A line is there as soon as its question is settled, so it is kept when the command is stopped.
+
+Every question gets one line, in any order. Find it by its `id`:
+
+```json
+{"id":"finding-2.holds","answer":{"kind":"noul","schema_version":1,"answer":true,"p":0.93,"model":"sample-model-1","provider":"openrouter","profile":"sample-dev"}}
+{"id":"finding-1.holds","error":{"exit_code":40,"reason":"rate_limited","message":"..."}}
+```
+
+- `answer` is what `tdkd decide` prints.
+- `error` means that there is no judgment. It is never a no or a low score.
+- Exit code 0 means that every question was answered, and 44 that only some were: use those answers and report the others as missing. Any other code means that there is no answer at all. `references/errors.md` says what to do about each `reason`.
 
 ## Before a series of calls
 
 Compare the whole series with what is left today. `tdkd status` prints it for each provider, for example `used today: 12 of 200 requests, 3000 of 500000 input tokens`.
 
 - What is left is the second number minus the first, here 188 requests and 497000 input tokens. A number without `of` has no limit. Check both.
-- Count every request: a choice with its companion noul is two. Each new try after a rate limit counts as well, so leave a reserve.
+- Count every request: a choice with its companion noul is two. Each new try after a rate limit counts as well, also in a batch, so leave a reserve.
 - For the tokens, take one for each byte of all requests together.
 - Each provider has its own budget. When `tdkd status` shows a list of models, start when the first provider in it, or one of the others, has room for the whole series. Do not count an entry that is marked as skipped. When only another provider has the room, expect answers of different models, and say so before you start.
-- With `--no-fallback`, only the first provider in the list counts.
+- With `--no-fallback` and with `tdkd decide-batch`, only the first provider in the list counts.
 
 ## Reading the probability
 

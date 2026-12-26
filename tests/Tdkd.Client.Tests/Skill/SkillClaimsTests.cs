@@ -1,8 +1,13 @@
+using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using Tdkd.Client.Batch;
 using Tdkd.Client.Commands;
 using Tdkd.Client.Decisions;
+using Tdkd.Client.Fallback;
 using Tdkd.Client.Providers;
 using Tdkd.Client.Tests.Transport;
+using Tdkd.Client.Transport;
 using Tdkd.Contracts;
 using Tdkd.Contracts.Upstream;
 using Tdkd.TestSupport;
@@ -118,6 +123,83 @@ public class SkillClaimsTests
         Assert.Contains("\"fallback_from\":[{", answered.Output);
         Assert.Contains("\"reason\":", answered.Output);
         Assert.Contains("- `fallback_from`: ", Read("SKILL.md"));
+    }
+
+    /// <summary>The skill tells by these words which questions of a batch have no answer, and what to do about them.</summary>
+    [Fact]
+    public async Task The_output_of_a_batch_has_the_words_that_the_skill_looks_for()
+    {
+        using var harness = new ClientHarness();
+        harness.WriteConfig("""{"default_profile":"sample-dev","rate_limits":{"max_parallel":1}}""");
+        await using var broker = await FakeBroker.StartAsync(harness.UserSocket);
+        broker.Status = FakeBroker.StatusWith(FakeBroker.ProfileWith("sample-dev", FakeBroker.Binding(ProviderNames.OpenRouter)));
+        broker.Forward = _ => broker.Forwarded.Count == 1 ? FakeBroker.Noul(0.9) : new FakeResponse(401, "{}");
+
+        var result = harness.RunWithInput(
+            string.Join('\n', new[] { "a", "b", "c" }.Select(id => $$"""{"id":"{{id}}","kind":"noul","question":"Sample?","state":"sample"}""")),
+            "decide-batch");
+
+        Assert.Equal(ExitCodes.BatchIncomplete, result.ExitCode);
+        Assert.Contains("{\"id\":\"a\",\"answer\":{\"kind\":\"noul\"", result.Output);
+        Assert.Contains("{\"id\":\"b\",\"error\":{\"exit_code\":41,\"reason\":\"unauthorized\",\"message\":", result.Output);
+        Assert.Contains("\"reason\":\"not_sent\"", result.Output);
+        var design = Read("references/request-design.md");
+        Assert.Contains("\"error\":{\"exit_code\":40,\"reason\":\"rate_limited\",\"message\":", design);
+        Assert.Contains("44 that only some were", design);
+        Assert.Contains("never a no", Read("SKILL.md"));
+    }
+
+    [Fact]
+    public void Every_reason_that_the_skill_explains_is_one_that_a_batch_prints()
+    {
+        var section = Read("references/errors.md").Split("## When a batch gives no answer to a question")[1].Split("\n## ")[0];
+        var explained = section.Split('\n').Where(line => line.StartsWith("- `", StringComparison.Ordinal))
+            .SelectMany(line => Regex.Matches(line.Split(':')[0], "`([a-z_]+)`").Select(match => match.Groups[1].Value))
+            .ToList();
+        var known = new[] { typeof(BatchReason), typeof(FallbackReason) }
+            .SelectMany(type => type.GetFields(BindingFlags.Public | BindingFlags.Static))
+            .Select(field => (string)field.GetRawConstantValue()!);
+
+        Assert.Contains(BatchReason.NotSent, explained);
+        Assert.Contains(BatchReason.OutOfTime, explained);
+        Assert.Empty(explained.Except(known));
+    }
+
+    /// <summary>The times that the skill gives an agent are the ones after which the program gives up.</summary>
+    [Fact]
+    public void The_times_in_the_skill_are_those_of_the_program()
+    {
+        var design = Read("references/request-design.md");
+
+        Assert.Contains($"Nothing is sent later than {SendWindow.Length.TotalSeconds} seconds after the start", design);
+        Assert.Contains(
+            $"sends nothing later than {SendWindow.BatchLength.TotalSeconds} seconds after the start and ends within "
+            + $"{BatchRun.MaxDuration.TotalSeconds} seconds",
+            design);
+        Assert.Contains($"A batch has 1 to {BatchInput.MaxQuestions} questions", design);
+        Assert.True(BatchRun.MaxDuration < TimeSpan.FromMinutes(10));
+        Assert.Contains("of 10 minutes for a batch", Read("SKILL.md"));
+    }
+
+    /// <summary>A single command does not wait out a long pause, which decides how an agent goes on.</summary>
+    [Theory]
+    [InlineData(30, 4)]
+    [InlineData(31, 1)]
+    public async Task A_single_command_waits_only_for_the_pauses_that_the_skill_names(int seconds, int attempts)
+    {
+        using var harness = new ClientHarness();
+        harness.WriteConfig("""{"default_profile":"sample-dev"}""");
+        await using var broker = await FakeBroker.StartAsync(harness.UserSocket);
+        broker.Forward = _ => new FakeResponse(429, "{}")
+        {
+            Headers = new Dictionary<string, string> { ["Retry-After"] = $"{seconds}" },
+        };
+
+        Assert.Equal(ExitCodes.UpstreamFailed, harness.Run("is", "--question", "Sample?").ExitCode);
+
+        Assert.Equal(attempts, broker.Forwarded.Count);
+        Assert.Contains(
+            "It waits 1, 2 and 4 seconds, or as long as the provider asks, up to 30 seconds.", Read("references/request-design.md"));
     }
 
     [Fact]

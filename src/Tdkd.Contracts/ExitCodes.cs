@@ -29,6 +29,7 @@ public static class ExitCodes
     public const int UpstreamAuthRejected = 41;
     public const int UpstreamRequestRejected = 42;
     public const int ModelRefused = 43;
+    public const int BatchIncomplete = 44;
     public const int ProtocolMismatch = 50;
     public const int NoTerminal = 60;
     public const int SignatureInvalid = 61;
@@ -60,6 +61,8 @@ public static class ExitCodes
             "The upstream rejected the request itself (a 4xx that is not listed above); the same request fails again"),
         new(ModelRefused, nameof(ModelRefused), ExitCodeUser.Client,
             "The model or a content filter refused to answer, so there is no judgment"),
+        new(BatchIncomplete, nameof(BatchIncomplete), ExitCodeUser.Client,
+            "Only some of the questions of a batch were answered"),
         new(ProtocolMismatch, nameof(ProtocolMismatch), ExitCodeUser.Client,
             "The client and the broker speak different protocol versions"),
         new(NoTerminal, nameof(NoTerminal), ExitCodeUser.Broker, "No controlling terminal"),

@@ -37,6 +37,8 @@ internal static class FallbackRule
         FailureKind.UnusableAnswer => new(NextStep.AskNext, FallbackReason.UnusableAnswer),
         FailureKind.UpstreamStatus => OnStatus(failure.Status),
         FailureKind.OutOfTime => new(NextStep.AskNext, FallbackReason.Timeout),
+        FailureKind.EndpointTimeout => new(NextStep.AskNext, FallbackReason.Timeout),
+        FailureKind.EndpointUnreachable => new(NextStep.AskNext, FallbackReason.Unreachable),
         FailureKind.StateTooLong => new(NextStep.Skip, FallbackReason.StateTooLong),
         FailureKind.ProviderNotAvailable => new(NextStep.Skip, FallbackReason.ProviderNotAvailable),
         FailureKind.ModelNotAllowed => new(NextStep.Skip, FallbackReason.ModelNotAllowed),
